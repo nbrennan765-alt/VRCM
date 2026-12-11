@@ -8,8 +8,8 @@ import * as THREE from 'three';
 export class HUD {
   constructor(camera) {
     this.cv = document.createElement('canvas');
-    this.cv.width = 640; this.cv.height = 240;
-    this.g = this.cv.getContext('2d');
+    this.cv.width = 1280; this.cv.height = 480; // 2K-sharp text
+    this.g = this.cv.getContext('2d'); this.g.scale(2, 2);
     this.tex = new THREE.CanvasTexture(this.cv);
     this.tex.colorSpace = THREE.SRGBColorSpace;
     this.mesh = new THREE.Mesh(

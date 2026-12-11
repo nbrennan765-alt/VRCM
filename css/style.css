@@ -44,3 +44,15 @@ details li { margin-bottom: 4px; }
 .dpad [data-act=right] { grid-column: 3; grid-row: 2; }
 .acts { position: absolute; right: 14px; bottom: 18px; display: grid; grid-template-columns: repeat(2, 76px); gap: 8px; }
 .acts .kick { grid-column: 1 / 3; min-height: 72px; background: rgba(253,224,71,0.85) !important; color: #111; font-size: 26px; }
+
+.maps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+.maps label { display: block; min-height: 44px; padding: 8px 10px; border-radius: 10px; border: 2px solid rgba(255,255,255,0.15);
+  background: rgba(255,255,255,0.06); cursor: pointer; }
+.maps input { position: absolute; opacity: 0; pointer-events: none; }
+.maps label:has(input:checked) { border-color: var(--accent); background: rgba(253,224,71,0.12); }
+.maps label:has(input:focus-visible) { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.maps b { display: block; font: 700 19px/1.1 "Barlow Condensed", sans-serif; }
+.maps small { display: block; font-size: 13px; color: #cfe8d6; line-height: 1.3; margin-top: 2px; }
+.maps .xmas { color: #fca5a5; }
+
+.lead { margin: 0 0 16px; color: #dbe7df; font-size: 15px; }

@@ -10,13 +10,15 @@ vrcm/
 └── js/
     ├── main.js         game loop: ties everything together
     ├── config.js       ALL tunable numbers (speeds, ball, feet, dash, ratings)
-    ├── world.js        pitch, lines, goals, nets, stands, lights
+    ├── world.js        the MAPS: Training stadium (starter), night stadium, club ground, training ground, Christmas (1 Dec–5 Jan)
     ├── ball.js         ball physics (drag, spin/curl, bounce, rolling)
     ├── feet.js         controllers → virtual boots, boot–ball contact
+    ├── legs.js         VRFS-style lower legs (shin above each boot)
     ├── input.js        reads Quest 3 controller buttons/sticks/positions
-    ├── locomotion.js   arm-swing running, sprint-with-ball, keeper dash
+    ├── locomotion.js   stick running, Grip sprint, sprint-with-ball limit, keeper dash
     ├── calibration.js  A+X calibration, boot height/spacing trims
     ├── hud.js          floating info panel in VR
+    ├── menu.js         the deep-blue VR menu (Career, Free play, Maps, Customise, Settings)
     └── desktop.js      Test mode for phone/laptop (no headset)
 ```
 Keep the folders exactly like this. Nothing to install: Three.js loads from a CDN.
@@ -44,20 +46,23 @@ Edit a file on GitHub (open it, then tap the pencil icon), then commit. Reload t
 | Action | Quest 3 |
 |---|---|
 | Calibrate boots | Stand straight, arms by your sides, hold A + X |
-| Run | Swing your arms (small swings jog, big swings sprint) |
-| Sprint with the ball | Hold Grip (10 s max, then jog only) |
+| Run | Left stick (you run the way you're looking) |
+| Sprint | Hold Grip (with the ball: 10 s max, then jog only) |
 | Dribble | Touch the ball with the controllers (your boots) |
+| Volleys / overhead kicks | Boots follow your controllers anywhere, even above your head |
+| Headers | The ball bounces off your head; nod into it for power |
 | Shoot | Hold Trigger near the ball, then swing through it |
 | Keeper dash | Trigger away from the ball, inside your own box only, 5 s cooldown |
 | Keeper practice shot | Click the left stick |
-| Ball to your feet | B |
+| Menu | Hold B (point with a controller, pull trigger) |
+| Ball to your feet | Tap B |
 | Snap turn | Right stick left/right |
 | Reset position | Click the right stick |
 | Boot height / spacing | Hold X + left stick up/down, or X + right stick left/right |
 
 ## Status (honest)
 - Tested in a desktop browser: the page loads, Test mode runs, kicks and ball physics work, and the keeper dash rules work.
-- **Not yet tested on a Quest 3.** The VR code follows the WebXR standard, but expect to tune the numbers in `config.js` (swing thresholds, kick gains) after your first session.
+- **Not yet tested on a Quest 3.** The VR code follows the WebXR standard, but expect to tune the numbers in `config.js` (running speeds, kick power) after your first session.
 - iPhone Safari has no WebXR, so on the phone you only get Test mode.
 
 ## Coming in later stages

@@ -11,6 +11,7 @@ export const BTN = { TRIGGER: 0, GRIP: 1, STICK: 3, A: 4, B: 5 }; // A=X on left
 class Hand {
   constructor() {
     this.grip = null;            // THREE.Group following the controller (rig-local)
+    this.ray = null;             // THREE.Group along the controller's pointing ray
     this.connected = false;
     this.now = [];               // pressed this frame
     this.was = [];               // pressed last frame
@@ -40,6 +41,13 @@ export class XRInput {
       });
       grip.addEventListener('disconnected', () => {
         for (const h of [this.left, this.right]) if (h.grip === grip) h.connected = false;
+      });
+      // pointing ray (used for the menu laser)
+      const ray = renderer.xr.getController(i);
+      rig.add(ray);
+      ray.addEventListener('connected', (e) => {
+        const h = e.data.handedness === 'left' ? this.left : this.right;
+        h.ray = ray;
       });
     }
   }

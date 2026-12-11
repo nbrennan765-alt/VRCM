@@ -37,17 +37,15 @@ export const CONFIG = {
     powerGain: 2.3,         // controller speed × this in power-kick mode (scaled by shooting)
     touchBounce: 0.55,      // how bouncy normal contact is
     softTouchSpeed: 2.0,    // foot speeds under this count as a "soft touch" (dribbling control)
-    heightScale: 1.0,       // controller height above rest → foot lift
+    heightScale: 1.6,       // raise a controller → boot rises 1.6× as much, so boots can go over your head
+    headRadius: 0.11,       // your head can head the ball
     powerKickRange: 1.1,    // trigger within this many metres of the ball = power-kick stance
   },
 
-  // ---- Arm-swing running ----
+  // ---- Movement (VRFS-style: left stick to run, controllers are your feet) ----
   move: {
-    swingDeadzone: 0.35,  // m/s of arm swing ignored (stops drifting while standing)
-    swingForJog: 1.25,    // arm-swing speed that gives full jogging speed
-    swingForSprint: 2.4,  // arm-swing speed that gives full sprint
-    jogSpeed: 4.2,        // m/s
-    baseSprint: 6.4,      // m/s top speed at 0 pace; pace adds on top
+    jogSpeed: 4.2,        // m/s with the stick pushed fully
+    baseSprint: 6.4,      // m/s sprint at 0 pace; pace adds on top
     paceBonus: 0.03,      // m/s per pace point (60 pace → 8.2 m/s)
     accel: 7,             // m/s² speeding up
     decel: 10,            // m/s² slowing down
@@ -59,7 +57,6 @@ export const CONFIG = {
     dashTime: 0.28,       // seconds the dash lasts
     dashCooldown: 5.0,    // seconds before the next dash
     snapTurnDegrees: 45,
-    stickMove: false,     // left-stick walking (off by default — swing your arms!)
   },
 
   // ---- Your role: 'outfield' or 'keeper' (switch on the start screen) ----

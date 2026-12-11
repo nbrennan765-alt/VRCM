@@ -73,6 +73,7 @@ export class Calibration {
       this.data.restY[side] = c.y;
     }
     this.data.heightTrim = 0; this.data.spacingTrim = 1; this.data.done = true;
+    this.data.headY = headWorld.y; // standing height → leg length
     this.save();
     this.flash('Calibrated! Your boots are set.');
   }

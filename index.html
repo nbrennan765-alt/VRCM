@@ -4,13 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>VRCM – Virtual Reality Career Mode</title>
-<meta name="claude:search" content="VRCM, Virtual Reality Career Mode: a first-person VR football (soccer) game for Meta Quest 3 built with WebXR and Three.js. Stage 1 is a training pitch where your controllers are your boots, you run by swinging your arms, and you dribble and shoot with real ball physics. Includes a keeper role with a box-only dash and a touch-screen test mode.">
+<meta name="claude:search" content="VRCM, Virtual Reality Career Mode: a first-person VR football (soccer) game for Meta Quest 3 built with WebXR and Three.js. Stage 1 is a training pitch where your controllers are your boots,  you run with the left stick, dribble with your feet and shoot with real ball physics. Includes a keeper role with a box-only dash and a touch-screen test mode.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 <!-- Three.js is loaded from a CDN, so there is nothing to install. -->
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
 </script>
 </head>
 <body>
@@ -19,15 +22,11 @@
 <!-- Start screen -->
 <section id="menu">
   <div class="card">
-    <p class="kicker">Stage 1 · Training pitch</p>
+    <p class="kicker">Free play · 4 maps</p>
     <h1>VRCM</h1>
     <p class="sub">Virtual Reality Career Mode</p>
 
-    <fieldset>
-      <legend>Play as</legend>
-      <label><input type="radio" name="role" value="outfield" checked> Outfield player</label>
-      <label><input type="radio" name="role" value="keeper"> Goalkeeper</label>
-    </fieldset>
+    <p class="lead">Maps, position, boots and settings are in the menu inside the game.</p>
 
     <div class="btns">
       <button id="enter-vr" class="primary" disabled>Enter VR</button>
@@ -39,13 +38,15 @@
       <summary>Quest 3 controls</summary>
       <ul>
         <li><b>Calibrate:</b> stand straight, arms relaxed by your sides, hold <b>A + X</b>.</li>
-        <li><b>Run:</b> swing your arms. Small swings jog, big fast swings sprint.</li>
-        <li><b>With the ball:</b> you jog. Hold <b>Grip</b> to sprint for up to 10 s.</li>
-        <li><b>Dribble:</b> your controllers are your boots. Touch the ball with them.</li>
+        <li><b>Run:</b> push the <b>left stick</b> (you run the way you're looking). Hold <b>Grip</b> to sprint.</li>
+        <li><b>With the ball:</b> sprinting lasts 10 s, then you can only jog until it refills.</li>
+        <li><b>Dribble:</b> your controllers are your boots. Touch the ball with them. Raise them high for volleys and overhead kicks.</li>
+        <li><b>Headers:</b> the ball bounces off your head. Nod into it for power.</li>
         <li><b>Shoot:</b> hold <b>Trigger</b> near the ball (boot drops into power stance), then swing through it.</li>
         <li><b>Keeper dash:</b> <b>Trigger</b> away from the ball, inside your own box only, 5 s cooldown.</li>
         <li><b>Keeper practice shot:</b> click the left stick.</li>
-        <li><b>Ball to your feet:</b> B. <b>Snap turn:</b> right stick. <b>Reset position:</b> click right stick.</li>
+        <li><b>Menu:</b> hold <b>B</b>. Point with a controller, pull the trigger.</li>
+        <li><b>Ball to your feet:</b> tap B. <b>Snap turn:</b> right stick. <b>Reset position:</b> click right stick.</li>
         <li><b>Fine-tune boots:</b> hold X + left stick (height) or X + right stick (spacing).</li>
       </ul>
     </details>

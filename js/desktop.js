@@ -3,7 +3,7 @@
 // It is only for checking the pitch and ball physics: the real
 // controls (arm swing, controller feet) need the Quest 3.
 //   Look: drag on the screen (or mouse)
-//   Move: on-screen pad, or W A S D  (Shift = sprint)
+//   Move: on-screen pad, or W A S D  (Shift / SPRINT = sprint, like GRIP)
 //   Kick: hold KICK / Space to charge, release to strike
 //         look higher to lift the ball
 //   Reset ball: RESET / R      Keeper dash: DASH / Q
@@ -74,7 +74,7 @@ export class DesktopControls {
     let vx = fx * f + rx * s, vz = fz * f + rz * s;
     const l = Math.hypot(vx, vz);
     if (l > 0) { vx = (vx / l) * spd; vz = (vz / l) * spd; }
-    return { vx, vz, sprint: !!sprint };
+    return { vx, vz, sprint: !!sprint, stick: { x: s, y: -f } };
   }
 
   consume() {

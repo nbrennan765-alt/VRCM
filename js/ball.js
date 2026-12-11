@@ -21,19 +21,39 @@ export class Ball {
     this.onGround = true;
 
     this.mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(this.r, 24, 16),
-      new THREE.MeshLambertMaterial({ map: makeBallTexture() })
+      new THREE.SphereGeometry(this.r, 32, 24),
+      new THREE.MeshStandardMaterial({ map: makeBallTexture(), roughness: 0.42, metalness: 0, envMapIntensity: 1.1 })
     );
     scene.add(this.mesh);
 
-    // soft shadow blob — vital for judging height and distance in VR
-    this.shadow = new THREE.Mesh(
-      new THREE.CircleGeometry(this.r * 1.3, 20),
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false })
-    );
-    this.shadow.rotation.x = -Math.PI / 2;
-    scene.add(this.shadow);
+    // soft shadows — vital for judging height and distance in VR.
+    // Under floodlights the ball casts one shadow per light tower.
+    this.scene = scene;
+    this.shadowTex = softShadow();
+    this.shadows = [];
+    this.lights = [{ dir: new THREE.Vector3(0, 1, 0) }];
+    this.setLights(this.lights);
     this.sync();
+  }
+
+  // lights: list of { pos: Vector3 } (floodlight towers) or { dir: Vector3 } (the sun)
+  setLights(lights) {
+    this.lights = lights;
+    while (this.shadows.length < lights.length) {
+      const sh = new THREE.Mesh(new THREE.PlaneGeometry(this.r * 3.2, this.r * 3.2),
+        new THREE.MeshBasicMaterial({ map: this.shadowTex, transparent: true, opacity: 0.45, depthWrite: false }));
+      sh.rotation.x = -Math.PI / 2; sh.renderOrder = 1;
+      this.scene.add(sh); this.shadows.push(sh);
+    }
+    this.shadows.forEach((sh, i) => { sh.visible = i < lights.length; });
+  }
+
+  // 'classic' white ball, or 'orange' for snow
+  setStyle(style) {
+    const old = this.mesh.material.map;
+    this.mesh.material.map = style === 'orange' ? makeBallTexture('#f97316', '#1c1c1c', '#7c2d12') : makeBallTexture();
+    this.mesh.material.needsUpdate = true;
+    if (old) old.dispose();
   }
 
   place(x, z, y = this.r) {
@@ -126,10 +146,19 @@ export class Ball {
 
   sync() {
     this.mesh.position.copy(this.pos);
-    this.shadow.position.set(this.pos.x, 0.012, this.pos.z);
-    const h = this.pos.y - this.r;
-    this.shadow.material.opacity = 0.45 * Math.max(0.15, 1 - h / 4);
-    this.shadow.scale.setScalar(1 + h * 0.25);
+    const h = this.pos.y - this.r, n = this.lights.length;
+    const base = (n > 1 ? 0.6 / Math.sqrt(n) : 0.45) * Math.max(0.15, 1 - h / 5);
+    this.lights.forEach((l, i) => {
+      const sh = this.shadows[i];
+      let x = this.pos.x, z = this.pos.z;
+      if (l.pos) { // project away from the light tower onto the grass
+        const k = this.pos.y / Math.max(0.5, l.pos.y - this.pos.y);
+        x += (this.pos.x - l.pos.x) * k; z += (this.pos.z - l.pos.z) * k;
+      } else { x -= (l.dir.x / l.dir.y) * this.pos.y; z -= (l.dir.z / l.dir.y) * this.pos.y; }
+      sh.position.set(x, 0.012 + i * 0.0005, z);
+      sh.material.opacity = base;
+      sh.scale.setScalar(1 + h * 0.2);
+    });
   }
 
   // rotate the mesh by the spin (called once per frame with the frame dt)
@@ -148,27 +177,51 @@ export function closestOnSegment(a, b, p, out) {
   return out.set(a.x + abx * t, a.y + aby * t, a.z + abz * t);
 }
 
-// Classic white ball with dark panels, drawn once on a canvas.
-function makeBallTexture() {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = '#f7f7f7'; g.fillRect(0, 0, 512, 256);
-  g.fillStyle = '#1c1c1c';
-  const pent = (x, y, s) => {
-    g.beginPath();
-    for (let i = 0; i < 5; i++) {
-      const a = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
-      g.lineTo(x + Math.cos(a) * s, y + Math.sin(a) * s);
-    }
-    g.closePath(); g.fill();
-  };
-  for (let i = 0; i < 5; i++) {
-    pent(i * 102 + 51, 70, 22); pent(i * 102 + 102, 160, 22);
+// Real football pattern (truncated icosahedron): 12 dark pentagons, 20 hexagons,
+// thin seams — painted pixel by pixel onto an equirectangular texture.
+function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9ca3af') {
+  const W = 1024, H = 512, c = document.createElement('canvas'); // 2K-class ball texture c.width = W; c.height = H;
+  const g = c.getContext('2d'), img = g.createImageData(W, H), d = img.data;
+  const phi = (1 + Math.sqrt(5)) / 2, ip = 1 / phi;
+  const pent = [], hex = [];
+  for (const a of [-1, 1]) for (const b of [-1, 1]) { pent.push([0, a, b * phi], [a, b * phi, 0], [a * phi, 0, b]); }
+  for (const a of [-1, 1]) for (const b of [-1, 1]) {
+    for (const cc of [-1, 1]) hex.push([a, b, cc]);
+    hex.push([0, a * ip, b * phi], [a * ip, b * phi, 0], [a * phi, 0, b * ip]);
   }
-  pent(256, 8, 30); pent(256, 250, 30);
-  g.strokeStyle = '#bbb'; g.lineWidth = 2;
-  for (let i = 0; i < 10; i++) { g.beginPath(); g.moveTo(i * 51, 0); g.lineTo(i * 51 + 25, 256); g.stroke(); }
+  const norm = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
+  const P = pent.map(norm), Hx = hex.map(norm), all = [...P.map((v) => [v, 1]), ...Hx.map((v) => [v, 0])];
+  const hexRGB = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  const cB = hexRGB(base), cP = hexRGB(panel), cS = hexRGB(seam);
+  for (let y = 0; y < H; y++) {
+    const th = ((y + 0.5) / H) * Math.PI, st = Math.sin(th), ct = Math.cos(th);
+    for (let x = 0; x < W; x++) {
+      const ph = ((x + 0.5) / W) * Math.PI * 2;
+      const vx = -Math.cos(ph) * st, vy = ct, vz = Math.sin(ph) * st;
+      let b1 = -2, b2 = -2, isP = 0;
+      for (const [v, p] of all) {
+        const dt = v[0] * vx + v[1] * vy + v[2] * vz;
+        if (dt > b1) { b2 = b1; b1 = dt; isP = p; } else if (dt > b2) b2 = dt;
+      }
+      let col = isP ? cP : cB;
+      if (b1 - b2 < 0.012) col = cS;                 // seam between panels
+      const shade = 0.94 + 0.06 * Math.min(1, (b1 - b2) * 20); // slight puffiness in each panel
+      const i = (y * W + x) * 4;
+      d[i] = col[0] * shade; d[i + 1] = col[1] * shade; d[i + 2] = col[2] * shade; d[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
+}
+
+// soft round shadow (dark centre fading out)
+function softShadow() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  rg.addColorStop(0, 'rgba(0,0,0,0.9)'); rg.addColorStop(0.45, 'rgba(0,0,0,0.5)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
 }

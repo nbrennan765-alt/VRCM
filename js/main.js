@@ -6,8 +6,9 @@
 //     physics in small substeps → goals / out of play → HUD
 // ============================================================
 import * as THREE from 'three';
-import { CONFIG, inOwnBox, r01 } from './config.js';
-import { buildWorld } from './world.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { CONFIG, inOwnBox } from './config.js';
+import { buildWorld, disposeWorld, mapAvailable, MAPS } from './world.js';
 import { Ball } from './ball.js';
 import { Foot, footTarget } from './feet.js';
 import { XRInput, BTN } from './input.js';
@@ -15,35 +16,116 @@ import { Locomotion } from './locomotion.js';
 import { Calibration } from './calibration.js';
 import { HUD } from './hud.js';
 import { DesktopControls } from './desktop.js';
+import { Legs } from './legs.js';
+import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // sharp on phones/laptops too
 renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; // richer, film-like colours
+renderer.toneMappingExposure = 1.25;
 renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType('local-floor');
 document.getElementById('stage').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.03, 400);
+// soft studio-style reflections for shiny things (ball, posts, boots) — looks much more real
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.03, 1000);
 const rig = new THREE.Group(); // your play space; moving it = running
 rig.add(camera);
 scene.add(rig);
 
-const { colliders } = buildWorld(scene);
+// ---------- maps ----------
+let world = null;
+const BALL_DEFAULTS = { ...CONFIG.ball };
+const G_mode = () => (typeof G === 'object' ? G.mode : 'menu');
+let ballReady = false; // the ball is created just below
+function loadMap(id) {
+  if (world) disposeWorld(scene, world);
+  world = buildWorld(scene, id);
+  // some maps change the ball (snow: orange ball, slower rolling, less bounce)
+  Object.assign(CONFIG.ball, BALL_DEFAULTS, world.ballFeel || {});
+  renderer.toneMappingExposure = world.exposure;
+  if (ballReady) { ball.setStyle(world.ballStyle); ball.setLights(world.ballLights); }
+  if (typeof sound === 'object') sound.crowd(G_mode() !== 'menu' ? world.crowd : 0);
+  try { localStorage.setItem('vrcm.map', world.id); } catch (e) { /* storage unavailable */ }
+}
+let savedMap = 'starter';
+try { savedMap = localStorage.getItem('vrcm.map') || 'starter'; } catch (e) { /* ignore */ }
+if (!mapAvailable(savedMap) || !MAPS.some((m) => m.id === savedMap)) savedMap = 'starter';
+loadMap(savedMap);
 const ball = new Ball(scene);
+ball.setStyle(world.ballStyle); ball.setLights(world.ballLights); ballReady = true;
 const feet = { left: new Foot(scene, 'left'), right: new Foot(scene, 'right') };
 const input = new XRInput(renderer, rig);
 const loco = new Locomotion();
 const calib = new Calibration();
 const hud = new HUD(camera);
 const desk = new DesktopControls(renderer.domElement);
-const sound = makeSound();
+var sound = makeSound(); // (var: loadMap may run before this line)
+const legs = new Legs(scene);
+
+// ---------- saved player choices + settings ----------
+const prefs = { boot: 0, sock: 0, role: 'outfield', snap: 45, speed: 1, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
+try { Object.assign(prefs, JSON.parse(localStorage.getItem('vrcm.prefs')) || {}); } catch (e) { /* ignore */ }
+if (prefs.quality !== 'normal') prefs.quality = '2k'; // older saves said 'sharp'
+const savePrefs = () => { try { localStorage.setItem('vrcm.prefs', JSON.stringify(prefs)); } catch (e) { /* ignore */ } };
+function applyPrefs() {
+  CONFIG.role = prefs.role;
+  CONFIG.move.snapTurnDegrees = prefs.snap;
+  CONFIG.move.speedScale = prefs.speed;
+  CONFIG.feet.heightScale = prefs.reach;
+  sound.enabled = prefs.sound;
+  sound.crowd(prefs.sound && G_mode() !== 'menu' ? world.crowd : 0);
+  for (const f of Object.values(feet)) f.setColor(BOOT_COLOURS[prefs.boot][1]);
+  legs.setSockColor(SOCK_COLOURS[prefs.sock][1]);
+}
+applyPrefs();
+
+// ---------- the VR menu ----------
+const SNAPS = [30, 45, 60, 90];
+const menu = new Menu(scene, {
+  state: () => ({
+    inVR: G.mode === 'vr',
+    mapId: world.id, mapName: MAPS.find((m) => m.id === world.id).name,
+    maps: MAPS.filter((m) => mapAvailable(m.id)),
+    role: prefs.role, roleName: prefs.role === 'keeper' ? 'Goalkeeper' : 'Outfield',
+    boot: prefs.boot, sock: prefs.sock, snap: prefs.snap, speed: prefs.speed,
+    bootHeight: calib.data.heightTrim, reach: prefs.reach, sound: prefs.sound, quality: prefs.quality,
+  }),
+  click: () => sound.tick(),
+  freePlay: () => { menu.close(); placeForRole(); flash(G.mode === 'vr' ? 'Free play · hold B for the menu' : 'Free play', '#93c5fd', 3); },
+  setMap: (id) => { loadMap(id); placeForRole(); menuReopen(); },
+  setRole: (r) => { prefs.role = r; savePrefs(); applyPrefs(); },
+  setBoot: (i) => { prefs.boot = i; savePrefs(); applyPrefs(); },
+  setSock: (i) => { prefs.sock = i; savePrefs(); applyPrefs(); },
+  adjust: (key, dir) => {
+    if (key === 'snap') prefs.snap = SNAPS[(SNAPS.indexOf(prefs.snap) + dir + SNAPS.length) % SNAPS.length];
+    if (key === 'speed') prefs.speed = Math.round(THREE.MathUtils.clamp(prefs.speed + dir * 0.05, 0.8, 1.3) * 100) / 100;
+    if (key === 'reach') prefs.reach = Math.round(THREE.MathUtils.clamp(prefs.reach + dir * 0.1, 1.0, 2.2) * 10) / 10;
+    if (key === 'sound') prefs.sound = !prefs.sound;
+    if (key === 'quality') prefs.quality = prefs.quality === '2k' ? 'normal' : '2k';
+    if (key === 'bootHeight') { calib.data.heightTrim = THREE.MathUtils.clamp(calib.data.heightTrim + dir * 0.02, -0.2, 0.2); calib.save(); }
+    savePrefs(); applyPrefs();
+  },
+  recalibrate: () => {
+    menu.close();
+    if (G.mode === 'vr') G.recalT = 3.5; else flash('Calibration only works in the headset', '#fca5a5', 3);
+  },
+  exit: () => { menu.close(); toMenu(); },
+});
+// after switching map the player moved, so re-open the menu in front of them
+function menuReopen() { const sc = menu.screen; headInfo(); menu.open(sc, headWorld, G.bodyYaw); }
+function openMenu(screen = 'main') { headInfo(); menu.open(screen, headWorld, G.bodyYaw); }
 
 // ---------- game state ----------
-const G = {
+var G = {
+  headVel: new THREE.Vector3(), prevHead: null,
   mode: 'menu',        // 'menu' | 'vr' | 'desktop'
   time: 0,
   lastKick: 0,
@@ -54,6 +136,9 @@ const G = {
   powerLatch: { left: false, right: false },
   snapReady: true,
   dashMsgT: 0,
+  recalT: 0,          // recalibration countdown
+  openMenuSoon: false, // open the menu once the headset pose is known
+  bHold: 0, bToggled: false,
 };
 const flash = (t, col = '#fff', secs = 2.2) => { G.msg = t; G.msgT = secs; G.msgColor = col; };
 
@@ -92,9 +177,6 @@ const ui = {
   pad: document.getElementById('pad'),
   menuBtn: document.getElementById('to-menu'),
 };
-document.querySelectorAll('input[name=role]').forEach((r) =>
-  r.addEventListener('change', () => { CONFIG.role = r.value; }));
-
 let xrSupported = false;
 if (navigator.xr && navigator.xr.isSessionSupported) {
   navigator.xr.isSessionSupported('immersive-vr').then((ok) => {
@@ -112,13 +194,17 @@ if (navigator.xr && navigator.xr.isSessionSupported) {
 ui.vrBtn.addEventListener('click', async () => {
   sound.unlock();
   try {
+    // 2K: render each eye at about 2,100 px wide (the Quest 3's own screen is 2064 × 2208 per eye)
+    renderer.xr.setFramebufferScaleFactor(prefs.quality === '2k' ? 1.25 : 1.0);
     const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
     await renderer.xr.setSession(session);
     renderer.xr.setFoveation(1);
     G.mode = 'vr';
     ui.menu.hidden = true; ui.pad.hidden = true;
+    sound.crowd(world.crowd);
     placeForRole();
-    flash(calib.data.done ? 'Welcome back — hold A + X to recalibrate' : 'Stand straight, arms down, hold A + X', '#93c5fd', 5);
+    G.openMenuSoon = true; // menu appears as soon as we know where your head is
+    if (!calib.data.done) flash('First time? Settings › Recalibrate, or hold A + X', '#93c5fd', 6);
     session.addEventListener('end', toMenu);
   } catch (e) {
     ui.status.textContent = 'Couldn’t start VR here (' + (e.name || 'error') + '). If this page is inside a preview window, open the hosted link directly in the Meta Quest Browser.';
@@ -126,16 +212,25 @@ ui.vrBtn.addEventListener('click', async () => {
 });
 ui.testBtn.addEventListener('click', () => {
   sound.unlock();
-  G.mode = 'desktop'; desk.active = true;
+  G.mode = 'desktop'; desk.active = true; desk.pitch = -0.12;
+  sound.crowd(world.crowd);
   ui.menu.hidden = true; ui.pad.hidden = false;
+  camera.position.set(0, 1.7, 0); camera.rotation.set(desk.pitch, 0, 0); // undo the start-screen fly-around
   placeForRole();
-  flash('Drag to look · KICK near the ball', '#93c5fd', 4);
+  openMenu('main');
 });
-ui.menuBtn.addEventListener('click', () => toMenu());
+// Test mode: the Menu button opens the in-game menu; tapping the panel presses its buttons
+ui.menuBtn.addEventListener('click', () => { if (menu.isOpen) menu.close(); else openMenu('main'); });
+renderer.domElement.addEventListener('click', (e) => {
+  if (G.mode !== 'desktop' || !menu.isOpen) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  menu.clickFromCamera(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1, camera);
+});
 function toMenu(e) {
   const s = renderer.xr.getSession();
   if (s && !(e && e.type === 'end')) { s.removeEventListener('end', toMenu); s.end().catch(() => {}); }
-  G.mode = 'menu'; desk.active = false;
+  G.mode = 'menu'; desk.active = false; menu.close();
+  sound.crowd(0);
   ui.menu.hidden = false; ui.pad.hidden = true;
   camera.position.set(0, 1.7, 0); camera.rotation.set(0, 0, 0);
 }
@@ -165,10 +260,23 @@ renderer.setAnimationLoop(() => {
     camera.position.set(0, 14, 0);
     physics(dt, false);
   }
-  hud.mesh.visible = G.mode !== 'menu';
+  // hide the HUD while you look down at your feet/ball, so it never blocks dribbling
+  camera.getWorldDirection(v);
+  hud.mesh.visible = G.mode !== 'menu' && v.y > -0.5 && !menu.isOpen;
+  world.update(dt);
+  for (const t of world.targets) { // hit targets pulse
+    if (t.flash > 0) { t.flash -= dt; t.mesh.scale.setScalar(1 + 0.35 * Math.abs(Math.sin(t.flash * 10))); }
+    else t.mesh.scale.setScalar(1);
+  }
   ball.spinMesh(dt);
   ball.sync();
   feet.left.sync(); feet.right.sync();
+  legs.visible = G.mode !== 'menu';
+  if (G.mode !== 'menu') {
+    // standing height: from calibration in VR, 1.7 m in test mode
+    const h = G.mode === 'vr' ? (calib.data.headY || Math.max(1.4, camera.position.y)) : 1.7;
+    legs.update(headWorld, G.bodyYaw, h, feet);
+  }
   renderer.render(scene, camera);
 });
 
@@ -196,9 +304,35 @@ function stepVR(dt) {
   const Lh = input.left, Rh = input.right;
   headInfo();
   headLocal.copy(camera.position);
+  if (G.openMenuSoon && camera.position.y > 0.3) { G.openMenuSoon = false; openMenu('main'); }
 
   // --- calibration / trims / recentre ---
   if (calib.update(dt, input, headLocal, headWorld, G.bodyYaw)) placeForRole();
+  if (G.recalT > 0) { // countdown started from Settings › Recalibrate
+    G.recalT -= dt;
+    flash(G.recalT > 0 ? `Stand straight, arms by your sides… ${Math.ceil(G.recalT)}` : 'Calibrated!', '#93c5fd', 0.6);
+    if (G.recalT <= 0) calib.capture(input, headWorld, G.bodyYaw);
+  }
+
+  // --- B: tap = ball to your feet, hold = open/close the menu ---
+  if (Rh.down(BTN.B)) {
+    G.bHold += dt;
+    if (G.bHold >= 0.6 && !G.bToggled) { G.bToggled = true; if (menu.isOpen) menu.close(); else openMenu('main'); }
+  } else {
+    if (Rh.released(BTN.B) && G.bHold < 0.6 && !menu.isOpen) ballToFeet();
+    G.bHold = 0; G.bToggled = false;
+  }
+
+  const isKeeper = CONFIG.role === 'keeper';
+  const inBox = inOwnBox(headWorld.x, headWorld.z);
+  const carry = carrying();
+
+  if (menu.isOpen) {
+    // menu open: point & trigger to press buttons; you stand still
+    menu.update(input);
+    loco.stop(); rigVel.set(0, 0, 0);
+    G.powerLatch.left = G.powerLatch.right = false;
+  } else {
 
   // --- snap turn (right stick), not while trimming ---
   if (!Lh.down(BTN.A)) {
@@ -207,8 +341,7 @@ function stepVR(dt) {
     if (Math.abs(sx) < 0.3) G.snapReady = true;
   }
 
-  // --- buttons: B = ball to my feet, left-stick click = keeper practice shot ---
-  if (Rh.pressed(BTN.B)) ballToFeet();
+  // --- left-stick click = keeper practice shot ---
   if (Lh.pressed(BTN.STICK) && CONFIG.role === 'keeper') practiceShot();
 
   // --- trigger: power-kick stance if that boot is near the ball, otherwise dash (keepers) ---
@@ -223,20 +356,18 @@ function stepVR(dt) {
   }
 
   // --- running ---
-  const isKeeper = CONFIG.role === 'keeper';
-  const inBox = inOwnBox(headWorld.x, headWorld.z);
-  const carry = carrying();
   const mv = loco.update(dt, {
-    left: Lh.connected ? Lh : null, right: Rh.connected ? Rh : null,
-    headLocal, fwd, carrying: carry,
+    fwd, carrying: carry,
     grip: Lh.down(BTN.GRIP) || Rh.down(BTN.GRIP),
-    dashPressed, isKeeper, inBox, stick: Lh.down(BTN.A) ? null : Lh.stick,
+    dashPressed, isKeeper, inBox,
+    stick: Lh.down(BTN.A) ? null : Lh.stick, // X held = trimming boots, so don't move
   });
   if (loco.dashBlocked) flash(loco.dashBlocked, '#fca5a5', 1.4);
   if (dashPressed && !loco.dashBlocked) sound.whoosh();
   rig.position.x += mv.x; rig.position.z += mv.z;
   keepOnPitch();
   rigVel.set(mv.vx, 0, mv.vz);
+  } // end of "menu closed" gameplay
 
   // --- boots follow the controllers ---
   headInfo();
@@ -279,7 +410,7 @@ function snapTurn(a) {
 function keepOnPitch() {
   rig.updateMatrixWorld(true);
   camera.getWorldPosition(headWorld);
-  const mx = L / 2 + 3.5, mz = W / 2 + 3.5;
+  const mx = world.walls.x - 0.5, mz = world.walls.z - 0.5;
   const cx = THREE.MathUtils.clamp(headWorld.x, -mx, mx), cz = THREE.MathUtils.clamp(headWorld.z, -mz, mz);
   rig.position.x += cx - headWorld.x; rig.position.z += cz - headWorld.z;
 }
@@ -288,8 +419,9 @@ function keepOnPitch() {
 function stepDesktop(dt) {
   const want = desk.update(dt);
   const ev = desk.consume();
+  if (menu.isOpen) { want.stick = { x: 0, y: 0 }; want.sprint = false; ev.dash = false; ev.kick = null; ev.reset = false; }
   rig.rotation.y = desk.yaw;
-  camera.position.set(0, 1.7, 0);
+  camera.position.set(0, G.viewH || 1.7, 0);
   camera.rotation.set(desk.pitch, 0, 0);
   headInfo();
   G.bodyYaw = desk.yaw;
@@ -297,23 +429,14 @@ function stepDesktop(dt) {
   const isKeeper = CONFIG.role === 'keeper';
   const inBox = inOwnBox(headWorld.x, headWorld.z);
   const carry = carrying();
-  // same rules as VR: jog with the ball unless sprinting, 10 s sprint-with-ball meter
-  loco.update(dt, { left: null, right: null, headLocal: camera.position, fwd, carrying: carry,
-    grip: want.sprint, dashPressed: ev.dash, isKeeper, inBox, stick: null });
+  // exactly the same movement rules as VR: stick to jog, sprint button = GRIP
+  const mv = loco.update(dt, { fwd, stick: want.stick, carrying: carry,
+    grip: want.sprint, dashPressed: ev.dash, isKeeper, inBox });
   if (loco.dashBlocked) flash(loco.dashBlocked, '#fca5a5', 1.4);
-  let cap = want.sprint ? (carry && loco.ballSprint <= 0 ? CONFIG.move.jogSpeed : 99) : CONFIG.move.jogSpeed;
-  let vx = want.vx, vz = want.vz;
-  const s = Math.hypot(vx, vz);
-  if (s > cap) { vx *= cap / s; vz *= cap / s; }
-  if (want.sprint && carry && s > CONFIG.move.jogSpeed) loco.ballSprint = Math.max(0, loco.ballSprint - dt * (1.5 + r01(CONFIG.ratings.stamina))); // cancels the refill locomotion just added
-  // dash boost from locomotion
-  if (loco.dashT > 0) { const f = loco.dashT / CONFIG.move.dashTime; vx += loco.dashDir.x * CONFIG.move.dashBoost * f; vz += loco.dashDir.z * CONFIG.move.dashBoost * f; }
   if (ev.dash && !loco.dashBlocked) sound.whoosh();
-  rig.position.x += vx * dt; rig.position.z += vz * dt;
+  rig.position.x += mv.x; rig.position.z += mv.z;
   keepOnPitch();
-  rigVel.set(vx, 0, vz);
-  loco.vel.set(vx, 0, vz);
-  loco.state = loco.dashT > 0 ? 'dash' : s < 0.3 ? 'standing' : s <= CONFIG.move.jogSpeed + 0.1 ? 'jogging' : 'sprinting';
+  rigVel.set(mv.vx, 0, mv.vz);
 
   // boots: fixed stance just ahead of you
   headInfo();
@@ -352,6 +475,10 @@ function desktopKick(charge) {
 
 // ===================== shared =====================
 function physics(dt, withFeet) {
+  // head velocity (for headers)
+  if (G.prevHead) G.headVel.subVectors(headWorld, G.prevHead).divideScalar(Math.max(dt, 1e-4));
+  if (G.headVel.length() > 15) G.headVel.set(0, 0, 0); // ignore teleports/resets
+  G.prevHead = (G.prevHead || new THREE.Vector3()).copy(headWorld);
   const n = CONFIG.substeps, h = dt / n;
   for (let i = 1; i <= n; i++) {
     ball.step(h);
@@ -363,8 +490,9 @@ function physics(dt, withFeet) {
         if (sp > 0) onTouch(sp, f.power);
       }
       bodyCollide();
+      headCollide();
     }
-    for (const c of colliders) if (ball.collideCapsule(c)) sound.post();
+    for (const c of world.colliders) if (ball.collideCapsule(c, c.bounce ?? 0.6) && !c.soft) sound.post();
     ball.collideNets();
     boards();
   }
@@ -387,10 +515,30 @@ function bodyCollide() {
   if (vn < 0) { ball.vel.x -= 1.35 * vn * nx; ball.vel.z -= 1.35 * vn * nz; ball.lastTouch = G.time; }
 }
 
-// advertising boards stop the ball
+// headers: the ball bounces off your head, plus whatever speed your head moves at
+const headPos = new THREE.Vector3(), hn = new THREE.Vector3();
+function headCollide() {
+  if (G.mode === 'menu') return;
+  headPos.copy(headWorld); headPos.y -= 0.05;
+  hn.subVectors(ball.pos, headPos);
+  const d = hn.length(), min = CONFIG.feet.headRadius + ball.r;
+  if (d >= min || d < 1e-5) return;
+  hn.divideScalar(d);
+  ball.pos.copy(headPos).addScaledVector(hn, min + 0.001);
+  const vn = (ball.vel.x - G.headVel.x) * hn.x + (ball.vel.y - G.headVel.y) * hn.y + (ball.vel.z - G.headVel.z) * hn.z;
+  if (vn < 0) {
+    ball.vel.addScaledVector(hn, -1.55 * vn);
+    // a nod of the head adds power
+    ball.vel.addScaledVector(G.headVel, 0.6);
+    ball.lastTouch = G.time;
+    if (-vn > 3) { G.lastKick = ball.vel.length(); sound.kick(0.5); }
+  }
+}
+
+// advertising boards (or the training-ground fence) stop the ball
 function boards() {
-  const bx = L / 2 + 4, bz = W / 2 + 4, p = ball.pos, vl = ball.vel;
-  if (p.y > 0.9) return;
+  const wl = world.walls, bx = wl.x, bz = wl.z, p = ball.pos, vl = ball.vel;
+  if (p.y > wl.h) return;
   if (Math.abs(p.x) > bx - ball.r) { p.x = Math.sign(p.x) * (bx - ball.r); vl.x *= -0.35; }
   if (Math.abs(p.z) > bz - ball.r) { p.z = Math.sign(p.z) * (bz - ball.r); vl.z *= -0.35; }
 }
@@ -406,10 +554,17 @@ function rules(dt) {
   if (Math.abs(p.x) > L / 2 + ball.r && Math.abs(p.z) < gw / 2 && p.y < gh) {
     const kmh = (G.lastKick * 3.6).toFixed(0);
     const own = CONFIG.role === 'keeper' && p.x < 0;
-    flash(own ? 'Conceded!' : `GOAL! ${kmh} km/h`, own ? '#fca5a5' : '#fde047', 3);
-    sound.cheer();
-    G.goalLock = 3; G.pendingReset = placeForRole;
-  } else if (Math.abs(p.x) > L / 2 + 0.6 || Math.abs(p.z) > W / 2 + 0.6) {
+    // did it go through one of the corner target rings?
+    let hit = null;
+    if (p.x > 0) for (const t of world.targets) if (Math.hypot(p.y - t.y, p.z - t.z) < t.r + ball.r * 0.5) hit = t;
+    if (hit) { hit.flash = 1.5; flash(`TARGET HIT! ${kmh} km/h`, '#fde047', 3); world.screen.show('TARGET!', `${kmh} KM/H`); }
+    else {
+      flash(own ? 'Conceded!' : `GOAL! ${kmh} km/h`, own ? '#fca5a5' : '#fde047', 3);
+      world.screen.show(own ? 'CONCEDED' : 'GOAL!', `${kmh} KM/H`);
+    }
+    sound.cheer(); sound.roar(); world.celebrate();
+    G.goalLock = 3; G.pendingReset = () => { placeForRole(); world.screen.show('VRCM', 'TRAINING'); };
+  } else if (world.outOfPlay && (Math.abs(p.x) > L / 2 + 0.6 || Math.abs(p.z) > W / 2 + 0.6)) {
     flash('Out of play', '#e5e7eb', 1.5);
     G.goalLock = 1.5; G.pendingReset = ballToFeet;
   }
@@ -449,7 +604,7 @@ function hudUpdate(dt, { carry, isKeeper, inBox }) {
     hint: G.mode === 'desktop'
       ? (isKeeper ? 'Q / DASH in your box · KICK near the ball' : 'Hold KICK near the ball · look up to lift it')
       : !calib.data.done ? 'Arms down, hold A + X to calibrate'
-      : isKeeper ? 'Trigger: dash in box · click L-stick: practice shot' : 'Swing arms to run · trigger near ball = power kick',
+      : isKeeper ? 'Trigger: dash in box · L-stick click: shot · hold B: menu' : 'Left stick run · Grip sprint · hold B: menu',
   });
 }
 
@@ -457,7 +612,7 @@ function hudUpdate(dt, { carry, isKeeper, inBox }) {
 function makeSound() {
   let ac = null;
   const noise = (dur, freq, q, gain) => {
-    if (!ac) return;
+    if (!ac || !api.enabled) return;
     const len = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
     const src = ac.createBufferSource(); src.buffer = buf;
@@ -465,14 +620,43 @@ function makeSound() {
     const g = ac.createGain(); g.gain.value = gain;
     src.connect(f).connect(g).connect(ac.destination); src.start();
   };
-  return {
+  let crowdGain = null, crowdLevel = 0;
+  const startCrowd = () => {
+    if (!ac || crowdGain) return;
+    // 4 s of brown noise, looped and muffled = distant crowd murmur
+    const len = ac.sampleRate * 4, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
+    const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
+    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
+    crowdGain = ac.createGain(); crowdGain.gain.value = 0;
+    src.connect(f).connect(crowdGain).connect(ac.destination); src.start();
+  };
+  const api = {
+    enabled: true,
+    crowd(level) { // 0 = silent, 1 = full stadium
+      crowdLevel = level || 0;
+      if (!ac) return;
+      startCrowd();
+      crowdGain.gain.setTargetAtTime(api.enabled ? crowdLevel * 0.35 : 0, ac.currentTime, 0.5);
+    },
+    roar() {
+      if (!ac || !crowdGain || !api.enabled || !crowdLevel) return;
+      const g = crowdGain.gain, now = ac.currentTime;
+      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * 1.4, now, 0.15); g.setTargetAtTime(crowdLevel * 0.35, now + 2.5, 1.2);
+    },
+    tick() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1400; g.gain.setValueAtTime(0.08, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.06); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.07); },
     unlock() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) { ac = null; } },
     kick(p) { noise(0.09, 180 + p * 200, 1.2, 0.5 + p); },
-    post() { if (!ac) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.3, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.5); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.5); },
+    post() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.3, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.5); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.5); },
     whoosh() { noise(0.25, 900, 0.7, 0.4); },
     cheer() { noise(2.5, 1200, 0.4, 0.6); },
   };
+  return api;
 }
 
 // expose for debugging in the browser console
-window.VRCM = { G, ball, feet, CONFIG, calib, loco };
+// debug helpers (used for screenshots)
+window.__setMap = (id) => { loadMap(id); placeForRole(); };
+window.__view = (x, z, yaw, pitch, h) => { G.viewH = h; setPlayer(x, z, yaw); desk.pitch = pitch; ball.place(x + -Math.sin(yaw) * 2, z + -Math.cos(yaw) * 2); };
+window.VRCM = { G, ball, feet, CONFIG, calib, loco, menu, camera, renderer, scene };
