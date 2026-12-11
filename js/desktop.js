@@ -33,6 +33,7 @@ export class DesktopControls {
       if (e.code === 'Space') this.charging = true;
       if (e.code === 'KeyR') this.reset = true;
       if (e.code === 'KeyQ') this.dash = true;
+      if (e.code === 'KeyC') this.call = true;
     });
     window.addEventListener('keyup', (e) => {
       this.keys[e.code] = false;
@@ -47,12 +48,13 @@ export class DesktopControls {
         if (act === 'kick') this.charging = true;
         else if (act === 'reset') this.reset = true;
         else if (act === 'dash') this.dash = true;
+        else if (act === 'call') this.call = true;
         else this.keys[act] = true;
       };
       const off = (e) => {
         e.preventDefault();
         if (act === 'kick' && this.charging) { this.charging = false; this.kickRelease = true; }
-        else if (act !== 'reset' && act !== 'dash') this.keys[act] = false;
+        else if (act !== 'reset' && act !== 'dash' && act !== 'call') this.keys[act] = false;
       };
       b.addEventListener('pointerdown', on);
       b.addEventListener('pointerup', off);
@@ -78,9 +80,9 @@ export class DesktopControls {
   }
 
   consume() {
-    const r = { kick: this.kickRelease ? this.charge : null, dash: this.dash, reset: this.reset };
+    const r = { kick: this.kickRelease ? this.charge : null, dash: this.dash, reset: this.reset, call: this.call };
     if (this.kickRelease) { this.kickRelease = false; this.charge = 0; }
-    this.dash = false; this.reset = false;
+    this.dash = false; this.reset = false; this.call = false;
     return r;
   }
 }

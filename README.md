@@ -19,6 +19,9 @@ vrcm/
     ├── calibration.js  A+X calibration, boot height/spacing trims
     ├── hud.js          floating info panel in VR
     ├── menu.js         the deep-blue VR menu (Career, Free play, Maps, Customise, Settings)
+    ├── career.js       career mode: your player, club, 38-gameweek seasons, table, upgrades
+    ├── match.js        11 v 11 matches: AI teammates/opponents, keepers, restarts, clock
+    ├── teams.js        the 20 Division 1 clubs, kits and (original) badges
     └── desktop.js      Test mode for phone/laptop (no headset)
 ```
 Keep the folders exactly like this. Nothing to install: Three.js loads from a CDN.
@@ -55,6 +58,7 @@ Edit a file on GitHub (open it, then tap the pencil icon), then commit. Reload t
 | Keeper dash | Trigger away from the ball, inside your own box only, 5 s cooldown |
 | Keeper practice shot | Click the left stick |
 | Menu | Hold B (point with a controller, pull trigger) |
+| Call for the ball (career matches) | A |
 | Ball to your feet | Tap B |
 | Snap turn | Right stick left/right |
 | Reset position | Click the right stick |

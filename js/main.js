@@ -18,6 +18,9 @@ import { HUD } from './hud.js';
 import { DesktopControls } from './desktop.js';
 import { Legs } from './legs.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
+import { Match } from './match.js';
+import { Career, positionById, overall, POSITIONS } from './career.js';
+import { teamById, homeKit, awayKit } from './teams.js';
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
 
@@ -45,7 +48,7 @@ let world = null;
 const BALL_DEFAULTS = { ...CONFIG.ball };
 const G_mode = () => (typeof G === 'object' ? G.mode : 'menu');
 let ballReady = false; // the ball is created just below
-function loadMap(id) {
+function loadMap(id, remember = true) {
   if (world) disposeWorld(scene, world);
   world = buildWorld(scene, id);
   // some maps change the ball (snow: orange ball, slower rolling, less bounce)
@@ -53,7 +56,7 @@ function loadMap(id) {
   renderer.toneMappingExposure = world.exposure;
   if (ballReady) { ball.setStyle(world.ballStyle); ball.setLights(world.ballLights); }
   if (typeof sound === 'object') sound.crowd(G_mode() !== 'menu' ? world.crowd : 0);
-  try { localStorage.setItem('vrcm.map', world.id); } catch (e) { /* storage unavailable */ }
+  if (remember) { try { localStorage.setItem('vrcm.map', world.id); } catch (e) { /* storage unavailable */ } }
 }
 let savedMap = 'starter';
 try { savedMap = localStorage.getItem('vrcm.map') || 'starter'; } catch (e) { /* ignore */ }
@@ -89,8 +92,12 @@ applyPrefs();
 
 // ---------- the VR menu ----------
 const SNAPS = [30, 45, 60, 90];
+const career = new Career();
 const menu = new Menu(scene, {
   state: () => ({
+    inMatch: G.match ? matchLine() : null,
+    career: career.exists ? careerSummary() : null,
+    fulltime: G.fulltime,
     inVR: G.mode === 'vr',
     mapId: world.id, mapName: MAPS.find((m) => m.id === world.id).name,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
@@ -118,6 +125,16 @@ const menu = new Menu(scene, {
     if (G.mode === 'vr') G.recalT = 3.5; else flash('Calibration only works in the headset', '#fca5a5', 3);
   },
   exit: () => { menu.close(); toMenu(); },
+  // ---- career mode ----
+  openCareer: () => menu.go(career.exists ? 'hub' : 'newpos'),
+  pickPos: (id) => { G.newPos = id; },
+  startCareer: (clubId) => { career.start(G.newPos || 'ST', clubId); menu.go('hub'); },
+  resetCareer: () => { career.reset(); menu.go('newpos'); },
+  playMatch: () => startMatch(),
+  resume: () => menu.close(),
+  quitMatch: () => { stopMatch(); menu.go('hub'); },
+  upgrade: (a) => { career.upgrade(a); },
+  newSeason: () => { career.newSeason(); menu.draw(); },
 });
 // after switching map the player moved, so re-open the menu in front of them
 function menuReopen() { const sc = menu.screen; headInfo(); menu.open(sc, headWorld, G.bodyYaw); }
@@ -139,6 +156,7 @@ var G = {
   recalT: 0,          // recalibration countdown
   openMenuSoon: false, // open the menu once the headset pose is known
   bHold: 0, bToggled: false,
+  match: null, fulltime: null, newPos: null,
 };
 const flash = (t, col = '#fff', secs = 2.2) => { G.msg = t; G.msgT = secs; G.msgColor = col; };
 
@@ -229,6 +247,7 @@ renderer.domElement.addEventListener('click', (e) => {
 function toMenu(e) {
   const s = renderer.xr.getSession();
   if (s && !(e && e.type === 'end')) { s.removeEventListener('end', toMenu); s.end().catch(() => {}); }
+  stopMatch();
   G.mode = 'menu'; desk.active = false; menu.close();
   sound.crowd(0);
   ui.menu.hidden = false; ui.pad.hidden = true;
@@ -298,6 +317,90 @@ function carrying() {
     Math.hypot(ball.pos.x - headWorld.x, ball.pos.z - headWorld.z) < CONFIG.move.carryDistance;
 }
 
+// ===================== CAREER MATCHES =====================
+const userObj = { isUser: true, pos: new THREE.Vector3(), vel: new THREE.Vector3() };
+let savedRatings = null;
+function careerSummary() {
+  const D = career.data, club = career.club, table = career.sortedTable();
+  const pos = career.position(), next = career.nextFixture();
+  const fixtures = D.fixtures.map((games, w) => {
+    const gm = games.find(([h, a]) => h === D.club || a === D.club), isHome = gm[0] === D.club;
+    const r = D.results[w] && D.results[w].find((x) => x.h === gm[0] && x.a === gm[1]);
+    let result = null;
+    if (r) { const mine = isHome ? r.hg : r.ag, theirs = isHome ? r.ag : r.hg; result = { mine, theirs, outcome: mine > theirs ? 'W' : mine < theirs ? 'L' : 'D' }; }
+    return { isHome, opponent: teamById(isHome ? gm[1] : gm[0]), result };
+  });
+  return { club, clubName: club.name, season: D.season, week: D.week, position: pos, row: table[pos - 1], table, next, fixtures,
+    posName: positionById(D.player.pos).name, overall: overall(D.player), points: D.player.points, attrs: D.player.attrs, stats: D.seasonStats };
+}
+function matchLine() {
+  const m = G.match, c = career.club, o = m.opponent;
+  return `${c.short} ${m.score[0]} – ${m.score[1]} ${o.short} · ${m.minute || 0}'`;
+}
+function startMatch() {
+  const fx = career.nextFixture(); if (!fx) return;
+  const club = career.club, opp = fx.opponent, D = career.data;
+  const kits = fx.isHome ? [homeKit(club), awayKit(club, opp)] : [awayKit(opp, club), homeKit(opp)];
+  loadMap('stadium', false);
+  // your career stats drive how you play
+  savedRatings = { ...CONFIG.ratings, touchGain: CONFIG.feet.touchGain, radius: CONFIG.feet.radius, dash: CONFIG.move.dashBoost };
+  Object.assign(CONFIG.ratings, D.player.attrs);
+  const r01 = (v) => Math.min(1, Math.max(0, (v - 40) / 59));
+  CONFIG.feet.touchGain = 1.3 + r01(D.player.attrs.passing) * 0.35;
+  CONFIG.feet.radius = 0.055 + r01(D.player.attrs.defending) * 0.015;
+  CONFIG.move.dashBoost = 4 + r01(D.player.attrs.defending) * 1.5;
+  const pos = positionById(D.player.pos);
+  CONFIG.role = pos.id === 'GK' ? 'keeper' : 'outfield';
+  G.match = new Match({
+    scene, kits, strengths: [D.strengths[club.id], D.strengths[opp.id]], userSlot: pos.slot, minutes: 6,
+    onGoal: (team) => { sound.cheer(); sound.roar(); world.celebrate(); },
+    onWhistle: () => sound.post(),
+    onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7),
+  });
+  G.match.opponent = opp; G.match.isHome = fx.isHome;
+  // you start in your position (in your own half for kick-off)
+  const v = new THREE.Vector3();
+  G.match.homePos(0, pos.slot, v);
+  setPlayer(Math.min(v.x, -1.5), v.z, -Math.PI / 2);
+  loco.stop(); loco.ballSprint = CONFIG.move.ballSprintSeconds;
+  G.fulltime = null;
+  menu.close();
+  sound.crowd(1);
+  flash(`${fx.isHome ? 'Home' : 'Away'} v ${opp.name} · A = call for the ball`, '#fde047', 4);
+}
+function stopMatch() {
+  if (!G.match) return;
+  G.match.dispose(); G.match = null;
+  if (savedRatings) {
+    const { touchGain, radius, dash, ...r } = savedRatings;
+    Object.assign(CONFIG.ratings, r); CONFIG.feet.touchGain = touchGain; CONFIG.feet.radius = radius; CONFIG.move.dashBoost = dash;
+    savedRatings = null;
+  }
+  CONFIG.role = prefs.role;
+  world.screen.show('VRCM', 'MATCH DAY');
+}
+function endMatch() {
+  const m = G.match, fx = career.nextFixture();
+  const mine = m.score[0], theirs = m.score[1];
+  const hg = fx.isHome ? mine : theirs, ag = fx.isHome ? theirs : mine;
+  const line = positionById(career.data.player.pos).line;
+  const rating = m.userRating(mine > theirs, mine < theirs, theirs === 0, line);
+  const res = career.finishMatch(hg, ag, { goals: m.userStats.goals, assists: m.userStats.assists, rating });
+  G.fulltime = { home: teamById(fx.home), away: teamById(fx.away), hg, ag, outcome: res.outcome, rating,
+    goals: m.userStats.goals, assists: m.userStats.assists, earned: res.earned, clean: res.clean, position: career.position() };
+  stopMatch();
+  openMenu('fulltime');
+}
+// run the match for this frame (before the ball physics)
+function matchStep(dt) {
+  if (!G.match) return;
+  userObj.pos.set(headWorld.x, 0, headWorld.z); userObj.vel.copy(rigVel);
+  G.match.update(dt, ball, userObj, G.time);
+  world.screen.show(`${G.match.score[0]} – ${G.match.score[1]}`, `${career.club.short} v ${G.match.opponent.short} · ${G.match.minute || 0}'`);
+  if (G.match.msgT > 0 && G.match.message) flash(G.match.message, '#fde047', 0.3);
+  if (G.match.finished) endMatch();
+}
+
 // ===================== VR =====================
 function stepVR(dt) {
   input.update(dt);
@@ -319,13 +422,15 @@ function stepVR(dt) {
     G.bHold += dt;
     if (G.bHold >= 0.6 && !G.bToggled) { G.bToggled = true; if (menu.isOpen) menu.close(); else openMenu('main'); }
   } else {
-    if (Rh.released(BTN.B) && G.bHold < 0.6 && !menu.isOpen) ballToFeet();
+    if (Rh.released(BTN.B) && G.bHold < 0.6 && !menu.isOpen && !G.match) ballToFeet();
     G.bHold = 0; G.bToggled = false;
   }
 
   const isKeeper = CONFIG.role === 'keeper';
   const inBox = inOwnBox(headWorld.x, headWorld.z);
   const carry = carrying();
+
+  if (G.match && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) G.match.callForBall();
 
   if (menu.isOpen) {
     // menu open: point & trigger to press buttons; you stand still
@@ -342,7 +447,7 @@ function stepVR(dt) {
   }
 
   // --- left-stick click = keeper practice shot ---
-  if (Lh.pressed(BTN.STICK) && CONFIG.role === 'keeper') practiceShot();
+  if (Lh.pressed(BTN.STICK) && CONFIG.role === 'keeper' && !G.match) practiceShot();
 
   // --- trigger: power-kick stance if that boot is near the ball, otherwise dash (keepers) ---
   let dashPressed = false;
@@ -448,7 +553,8 @@ function stepDesktop(dt) {
     feet[side].setTarget(tgt, desk.yaw, dt, false);
   }
 
-  if (ev.reset) ballToFeet();
+  if (ev.reset && !G.match) ballToFeet();
+  if (ev.call && G.match) G.match.callForBall();
   if (ev.kick !== null) desktopKick(ev.kick);
   physics(dt, true);
   hudUpdate(dt, { carry, isKeeper, inBox });
@@ -475,13 +581,16 @@ function desktopKick(charge) {
 
 // ===================== shared =====================
 function physics(dt, withFeet) {
+  if (G.match && menu.isOpen) return; // match paused
+  if (G.match) matchStep(dt);
+  if (!G.match && G.mode !== 'menu' && false) return;
   // head velocity (for headers)
   if (G.prevHead) G.headVel.subVectors(headWorld, G.prevHead).divideScalar(Math.max(dt, 1e-4));
   if (G.headVel.length() > 15) G.headVel.set(0, 0, 0); // ignore teleports/resets
   G.prevHead = (G.prevHead || new THREE.Vector3()).copy(headWorld);
   const n = CONFIG.substeps, h = dt / n;
   for (let i = 1; i <= n; i++) {
-    ball.step(h);
+    if (!(G.match && (G.match.restart || G.match.held))) ball.step(h);
     if (withFeet) {
       for (const side of ['left', 'right']) {
         const f = feet[side];
@@ -493,14 +602,16 @@ function physics(dt, withFeet) {
       headCollide();
     }
     for (const c of world.colliders) if (ball.collideCapsule(c, c.bounce ?? 0.6) && !c.soft) sound.post();
+    if (G.match) for (const c of G.match.colliders) if (c.p.cool <= 0) ball.collideCapsule(c, c.bounce);
     ball.collideNets();
     boards();
   }
-  rules(dt);
+  if (!G.match) rules(dt);
 }
 
 function onTouch(speed, power) {
   ball.lastTouch = G.time;
+  if (G.match) G.match.userTouch(G.time);
   if (speed > 3) { G.lastKick = ball.vel.length(); sound.kick(Math.min(1, speed / 20)); }
 }
 
@@ -512,7 +623,7 @@ function bodyCollide() {
   const nx = dx / d, nz = dz / d;
   ball.pos.x = headWorld.x + nx * (min + 0.001); ball.pos.z = headWorld.z + nz * (min + 0.001);
   const vn = (ball.vel.x - rigVel.x) * nx + (ball.vel.z - rigVel.z) * nz;
-  if (vn < 0) { ball.vel.x -= 1.35 * vn * nx; ball.vel.z -= 1.35 * vn * nz; ball.lastTouch = G.time; }
+  if (vn < 0) { ball.vel.x -= 1.35 * vn * nx; ball.vel.z -= 1.35 * vn * nz; ball.lastTouch = G.time; if (G.match) G.match.userTouch(G.time); }
 }
 
 // headers: the ball bounces off your head, plus whatever speed your head moves at
@@ -531,6 +642,7 @@ function headCollide() {
     // a nod of the head adds power
     ball.vel.addScaledVector(G.headVel, 0.6);
     ball.lastTouch = G.time;
+    if (G.match) G.match.userTouch(G.time);
     if (-vn > 3) { G.lastKick = ball.vel.length(); sound.kick(0.5); }
   }
 }
@@ -601,7 +713,8 @@ function hudUpdate(dt, { carry, isKeeper, inBox }) {
     role: CONFIG.role, state: loco.state, speed: Math.hypot(rigVel.x, rigVel.z),
     carrying: carry, ballSprint: loco.ballSprint, inBox, dashCool: loco.dashCool,
     lastKick: G.lastKick, calibProgress: calib.progress || 0, message, messageColor: color,
-    hint: G.mode === 'desktop'
+    hint: G.match ? `${matchLine()} · A: call for ball`
+      : G.mode === 'desktop'
       ? (isKeeper ? 'Q / DASH in your box · KICK near the ball' : 'Hold KICK near the ball · look up to lift it')
       : !calib.data.done ? 'Arms down, hold A + X to calibrate'
       : isKeeper ? 'Trigger: dash in box · L-stick click: shot · hold B: menu' : 'Left stick run · Grip sprint · hold B: menu',
@@ -658,5 +771,6 @@ function makeSound() {
 // expose for debugging in the browser console
 // debug helpers (used for screenshots)
 window.__setMap = (id) => { loadMap(id); placeForRole(); };
+window.__sim = (secs) => { for (let t = 0; t < secs; t += 1 / 60) { G.time += 1 / 60; headInfo(); physics(1 / 60, true); } };
 window.__view = (x, z, yaw, pitch, h) => { G.viewH = h; setPlayer(x, z, yaw); desk.pitch = pitch; ball.place(x + -Math.sin(yaw) * 2, z + -Math.cos(yaw) * 2); };
 window.VRCM = { G, ball, feet, CONFIG, calib, loco, menu, camera, renderer, scene };

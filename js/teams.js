@@ -1,0 +1,111 @@
+// ============================================================
+// teams.js — the 20 clubs of VRCM Division 1.
+// Fictional names; badges are ORIGINAL simple designs drawn
+// here (shield/round shapes, colours, stripes, stars, initials).
+// strength: 0–99 team rating (affects AI speed, passing, shooting
+// and simulated results).
+// ============================================================
+import * as THREE from 'three';
+
+export const TEAMS = [
+  { id: 'mred', name: 'Manchester Red FC', short: 'MRD', c1: '#d01c2a', c2: '#ffffff', alt: '#111827', strength: 84, shape: 'shield', mark: 'star3' },
+  { id: 'mblue', name: 'Manchester Blue FC', short: 'MBL', c1: '#6cabdd', c2: '#ffffff', alt: '#1f2937', strength: 88, shape: 'round', mark: 'ring' },
+  { id: 'mersa', name: 'Mersey Athletic', short: 'MER', c1: '#c8102e', c2: '#ffffff', alt: '#e5e7eb', strength: 87, shape: 'shield', mark: 'flame' },
+  { id: 'nlon', name: 'North London FC', short: 'NLN', c1: '#ef0107', c2: '#ffffff', alt: '#0f3d7a', strength: 87, shape: 'shield', mark: 'chevron' },
+  { id: 'wlon', name: 'West London FC', short: 'WLN', c1: '#034694', c2: '#ffffff', alt: '#f8fafc', strength: 82, shape: 'round', mark: 'crown' },
+  { id: 'lhot', name: 'London Hotspur FC', short: 'LHS', c1: '#ffffff', c2: '#132257', alt: '#132257', strength: 81, shape: 'shield', mark: 'ball' },
+  { id: 'newc', name: 'Newcastle Town', short: 'NEW', c1: '#111111', c2: '#ffffff', alt: '#7dd3fc', strength: 82, shape: 'shield', mark: 'stripes', stripes: true },
+  { id: 'bvil', name: 'Birmingham Villa', short: 'BVL', c1: '#670e36', c2: '#95bfe5', alt: '#f8fafc', strength: 81, shape: 'shield', mark: 'diamond' },
+  { id: 'meru', name: 'Mersey United', short: 'MEU', c1: '#003399', c2: '#ffffff', alt: '#f97316', strength: 73, shape: 'shield', mark: 'tower' },
+  { id: 'elon', name: 'East London FC', short: 'ELN', c1: '#7a263a', c2: '#1bb1e7', alt: '#f8fafc', strength: 76, shape: 'shield', mark: 'cross' },
+  { id: 'brig', name: 'Brighton Seagulls', short: 'BRI', c1: '#0057b8', c2: '#ffffff', alt: '#fde047', strength: 78, shape: 'round', mark: 'waves', stripes: true },
+  { id: 'slon', name: 'South London FC', short: 'SLN', c1: '#1b458f', c2: '#c4122e', alt: '#f8fafc', strength: 75, shape: 'shield', mark: 'split' },
+  { id: 'nott', name: 'Nottingham Athletic', short: 'NOT', c1: '#dd0000', c2: '#ffffff', alt: '#0f172a', strength: 77, shape: 'shield', mark: 'tree' },
+  { id: 'leic', name: 'Leicester Town', short: 'LEI', c1: '#003090', c2: '#fdbe11', alt: '#f8fafc', strength: 71, shape: 'shield', mark: 'star' },
+  { id: 'wolv', name: 'Wolverhampton FC', short: 'WOL', c1: '#fdb913', c2: '#231f20', alt: '#f8fafc', strength: 74, shape: 'shield', mark: 'hex' },
+  { id: 'bour', name: 'Bournemouth Coast', short: 'BOU', c1: '#da291c', c2: '#111111', alt: '#f8fafc', strength: 75, shape: 'round', mark: 'sun', stripes: true },
+  { id: 'fulh', name: 'Fulham Athletic', short: 'FUL', c1: '#ffffff', c2: '#111111', alt: '#cc0000', strength: 75, shape: 'shield', mark: 'letters' },
+  { id: 'bren', name: 'Brentford Bees', short: 'BRE', c1: '#e30613', c2: '#ffffff', alt: '#fde047', strength: 74, shape: 'round', mark: 'hexes', stripes: true },
+  { id: 'sund', name: 'Sunderland Athletic', short: 'SUN', c1: '#eb172b', c2: '#ffffff', alt: '#111111', strength: 70, shape: 'shield', mark: 'star', stripes: true },
+  { id: 'burn', name: 'Burnley Town', short: 'BUR', c1: '#6c1d45', c2: '#99d6ea', alt: '#f8fafc', strength: 69, shape: 'shield', mark: 'chevron' },
+];
+
+export const teamById = (id) => TEAMS.find((t) => t.id === id);
+
+// Colour distance, used to pick an away kit when two kits clash
+function rgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+function dist(a, b) { const x = rgb(a), y = rgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); }
+// Kit for the away team: main colours, or the alternate kit if it looks too like the home kit
+export function awayKit(home, away) {
+  if (dist(home.c1, away.c1) < 140) return { shirt: away.alt, shorts: away.c1 === '#ffffff' ? '#111111' : away.c1 };
+  return { shirt: away.c1, shorts: away.c2 };
+}
+export function homeKit(home) { return { shirt: home.c1, shorts: home.c2 === '#ffffff' && home.c1 !== '#ffffff' ? '#ffffff' : home.c2 }; }
+
+// ---------- original badge drawing ----------
+const cache = new Map();
+export function badgeCanvas(team, size = 128) {
+  const key = team.id + size;
+  if (cache.has(key)) return cache.get(key);
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  drawBadge(c.getContext('2d'), team, 0, 0, size);
+  cache.set(key, c);
+  return c;
+}
+
+export function drawBadge(g, team, x, y, s) {
+  g.save(); g.translate(x, y); g.scale(s / 128, s / 128);
+  const path = () => {
+    g.beginPath();
+    if (team.shape === 'round') { g.arc(64, 64, 58, 0, Math.PI * 2); return; }
+    g.moveTo(14, 12); g.lineTo(114, 12); g.lineTo(114, 62);
+    g.quadraticCurveTo(112, 102, 64, 122); g.quadraticCurveTo(16, 102, 14, 62); g.closePath();
+  };
+  // outer rim + fill
+  path(); g.fillStyle = team.c2; g.fill();
+  g.save(); path(); g.clip();
+  g.fillStyle = team.c1; g.fillRect(0, 34, 128, 100);
+  if (team.stripes) { g.fillStyle = team.c2; for (let i = 0; i < 6; i++) if (i % 2) g.fillRect(14 + i * 17, 34, 17, 100); }
+  if (team.mark === 'split') { g.fillStyle = team.c2; g.fillRect(64, 34, 64, 100); }
+  // name band at the top
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 128, 34);
+  g.fillStyle = team.c1 === '#ffffff' ? team.c2 : team.c1;
+  g.font = 'bold 22px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(team.short, 64, 23);
+  g.restore();
+  g.lineWidth = 6; g.strokeStyle = '#ffffff'; path(); g.stroke();
+  g.lineWidth = 2; g.strokeStyle = 'rgba(0,0,0,0.5)'; path(); g.stroke();
+  // emblem (simple original shapes)
+  const fg = team.c1 === '#ffffff' || team.mark === 'split' ? '#ffffff' : team.c2;
+  const ink = team.c1 === '#ffffff' ? team.c2 : fg;
+  g.fillStyle = ink; g.strokeStyle = ink; g.lineWidth = 5;
+  const cx = 64, cy = 76;
+  const star = (sx, sy, r) => { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; g.lineTo(sx + Math.cos(a) * rr, sy + Math.sin(a) * rr); } g.closePath(); g.fill(); };
+  switch (team.mark) {
+    case 'star3': star(cx - 22, cy, 10); star(cx, cy - 6, 13); star(cx + 22, cy, 10); break;
+    case 'star': star(cx, cy, 20); break;
+    case 'ring': g.beginPath(); g.arc(cx, cy, 20, 0, Math.PI * 2); g.stroke(); g.beginPath(); g.arc(cx, cy, 8, 0, Math.PI * 2); g.fill(); break;
+    case 'flame': g.beginPath(); g.moveTo(cx, cy - 26); g.quadraticCurveTo(cx + 22, cy, cx + 8, cy + 22); g.quadraticCurveTo(cx, cy + 10, cx - 8, cy + 22); g.quadraticCurveTo(cx - 22, cy, cx, cy - 26); g.fill(); break;
+    case 'chevron': g.beginPath(); g.moveTo(cx - 28, cy - 4); g.lineTo(cx, cy - 22); g.lineTo(cx + 28, cy - 4); g.lineTo(cx + 28, cy + 10); g.lineTo(cx, cy - 8); g.lineTo(cx - 28, cy + 10); g.closePath(); g.fill(); break;
+    case 'crown': g.beginPath(); g.moveTo(cx - 24, cy + 12); g.lineTo(cx - 24, cy - 12); g.lineTo(cx - 12, cy); g.lineTo(cx, cy - 18); g.lineTo(cx + 12, cy); g.lineTo(cx + 24, cy - 12); g.lineTo(cx + 24, cy + 12); g.closePath(); g.fill(); break;
+    case 'ball': g.beginPath(); g.arc(cx, cy, 18, 0, Math.PI * 2); g.stroke(); g.beginPath(); g.arc(cx, cy, 6, 0, Math.PI * 2); g.fill(); break;
+    case 'stripes': g.fillStyle = '#ffffff'; g.beginPath(); g.arc(cx, cy, 18, 0, Math.PI * 2); g.fill(); g.fillStyle = '#111'; star(cx, cy, 12); break;
+    case 'diamond': g.beginPath(); g.moveTo(cx, cy - 24); g.lineTo(cx + 18, cy); g.lineTo(cx, cy + 24); g.lineTo(cx - 18, cy); g.closePath(); g.fill(); break;
+    case 'tower': g.fillRect(cx - 10, cy - 14, 20, 34); g.fillRect(cx - 16, cy - 20, 32, 8); g.beginPath(); g.arc(cx, cy - 20, 10, Math.PI, 0); g.fill(); break;
+    case 'cross': g.save(); g.translate(cx, cy); g.rotate(Math.PI / 4); g.fillRect(-4, -24, 8, 48); g.fillRect(-24, -4, 48, 8); g.restore(); break;
+    case 'waves': for (let i = 0; i < 3; i++) { g.beginPath(); for (let t = -28; t <= 28; t += 2) g.lineTo(cx + t, cy - 10 + i * 12 + Math.sin(t / 5) * 4); g.stroke(); } break;
+    case 'tree': g.beginPath(); g.arc(cx, cy - 8, 18, 0, Math.PI * 2); g.fill(); g.fillRect(cx - 4, cy + 6, 8, 18); break;
+    case 'hex': g.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; g.lineTo(cx + Math.cos(a) * 22, cy + Math.sin(a) * 22); } g.closePath(); g.stroke(); star(cx, cy, 10); break;
+    case 'sun': g.beginPath(); g.arc(cx, cy, 12, 0, Math.PI * 2); g.fill(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.beginPath(); g.moveTo(cx + Math.cos(a) * 16, cy + Math.sin(a) * 16); g.lineTo(cx + Math.cos(a) * 26, cy + Math.sin(a) * 26); g.stroke(); } break;
+    case 'letters': g.font = 'bold 36px serif'; g.fillText('FA', cx, cy); break;
+    case 'hexes': for (const [dx, dy] of [[-12, -8], [12, -8], [0, 12]]) { g.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + Math.PI / 6; g.lineTo(cx + dx + Math.cos(a) * 11, cy + dy + Math.sin(a) * 11); } g.closePath(); g.fill(); } break;
+    default: star(cx, cy, 18);
+  }
+  g.restore();
+}
+
+export function badgeTexture(team) {
+  const t = new THREE.CanvasTexture(badgeCanvas(team, 256));
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}

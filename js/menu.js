@@ -9,6 +9,8 @@
 // `actions` that main.js gives it.
 // ============================================================
 import * as THREE from 'three';
+import { TEAMS, badgeCanvas } from './teams.js';
+import { POSITIONS, ATTRS } from './career.js';
 
 const CW = 1024, CH = 704;              // canvas pixels
 const PW = 1.5, PH = PW * CH / CW;      // panel size in metres
@@ -156,11 +158,25 @@ export class Menu {
     const back = () => btn('‹ Back', 56, CH - 104, 200, 72, () => this.go('main'), { size: 30 });
     const label = (t, x, y) => { g.fillStyle = '#bfdbfe'; g.font = '600 28px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(t, x, y); };
 
-    if (this.screen === 'main') {
+    const ord = (n) => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+    const badge = (team, x, y, s) => g.drawImage(badgeCanvas(team, 256), x, y, s, s);
+    const text = (t, x, y, size = 28, col = '#e0e7ff', align = 'left', weight = '600') => {
+      g.fillStyle = col; g.font = `${weight} ${size}px sans-serif`; g.textAlign = align; g.textBaseline = 'middle'; g.fillText(t, x, y);
+    };
+    const backTo = (scr) => btn('‹ Back', 56, CH - 104, 200, 72, () => this.go(scr), { size: 30 });
+    const C = st.career;
+
+    if (this.screen === 'main' && st.inMatch) {
+      title('Match paused', `${st.inMatch}`);
+      btn('Resume match', 56, 200, 440, 112, () => A.resume(), { primary: true });
+      btn('Settings', CW - 56 - 440, 200, 440, 112, () => this.go('settings'));
+      btn('Quit match', 56, 340, 440, 112, () => this.go('quitconfirm'), { sub: 'The result won\'t count' });
+      text('A = call for the ball · Grip = sprint · Hold B = this menu', CW / 2, CH - 60, 24, '#93c5fd', 'center', '400');
+    } else if (this.screen === 'main') {
       title('VRCM', 'Virtual Reality Career Mode');
       const bw = 440, bh = 112, x1 = 56, x2 = CW - 56 - bw;
-      btn('Career mode', x1, 196, bw, bh, () => this.go('career'), { sub: 'Work your way to the top' });
-      btn('Free play', x2, 196, bw, bh, () => A.freePlay(), { primary: true, sub: `${st.mapName} · ${st.roleName}` });
+      btn('Career mode', x1, 196, bw, bh, () => A.openCareer(), { primary: true, sub: C ? `${C.clubName} · Season ${C.season}` : 'Division 1 · 11 v 11' });
+      btn('Free play', x2, 196, bw, bh, () => A.freePlay(), { sub: `${st.mapName} · ${st.roleName}` });
       btn('Maps', x1, 330, bw, bh, () => this.go('maps'), { sub: st.mapName });
       btn('Customise player', x2, 330, bw, bh, () => this.go('custom'), { sub: 'Boots, socks, position' });
       btn('Settings', x1, 464, bw, bh, () => this.go('settings'), { sub: 'Calibrate, turning, speed' });
@@ -169,13 +185,144 @@ export class Menu {
       g.fillText(st.inVR ? 'Point with a controller and pull the trigger · Hold B to open this menu' : 'Tap a button · Menu button opens this again', CW / 2, CH - 50);
     }
 
-    if (this.screen === 'career') {
-      title('Career mode', 'Coming in a later stage');
-      g.fillStyle = '#e0e7ff'; g.font = '30px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-      ['Start at a youth academy or a National League club,', 'earn ratings from 60 up to 99, get transferred,', 'win promotion all the way to the top division.', '', 'It isn’t built yet. Use Free play to practise for now.']
-        .forEach((l, i) => g.fillText(l, 58, 240 + i * 48));
-      btn('Free play', CW - 56 - 300, CH - 104, 300, 72, () => A.freePlay(), { primary: true, size: 30 });
-      back();
+    if (this.screen === 'quitconfirm') {
+      title('Quit this match?', 'It won\'t count — you can play it again');
+      btn('Yes, quit', 56, 220, 440, 112, () => A.quitMatch());
+      btn('No, keep playing', CW - 56 - 440, 220, 440, 112, () => A.resume(), { primary: true });
+    }
+
+    // ---------- career: new player ----------
+    if (this.screen === 'newpos') {
+      title('New career', 'Step 1 of 2 · Choose your position');
+      POSITIONS.forEach((p, i) => {
+        const x = 56 + (i % 3) * 312, y = 180 + Math.floor(i / 3) * 128;
+        btn(p.id, x, y, 288, 108, () => { A.pickPos(p.id); this.go('newclub'); }, { sub: p.name, size: 40 });
+      });
+      text('You start at 60 overall. Your AI teammates play every other position.', 58, 590, 22, '#93c5fd', 'left', '400');
+      backTo('main');
+    }
+    if (this.screen === 'newclub') {
+      title('New career', 'Step 2 of 2 · Choose your club');
+      TEAMS.forEach((t, i) => {
+        const x = 40 + (i % 5) * 190, y = 164 + Math.floor(i / 5) * 112;
+        const hovered = this.items.length === this.hover;
+        btn('', x, y, 176, 104, () => A.startCareer(t.id), { size: 1 });
+        badge(t, x + 8, y + 8, 60);
+        const words = t.name.split(' ');
+        const l1 = words.slice(0, Math.ceil(words.length / 2)).join(' '), l2 = words.slice(Math.ceil(words.length / 2)).join(' ');
+        text(l1, x + 74, y + 30, 17, hovered ? '#fff' : '#e0e7ff', 'left', '700');
+        text(l2, x + 74, y + 52, 17, hovered ? '#fff' : '#e0e7ff', 'left', '700');
+        text('★ ' + t.strength, x + 74, y + 80, 16, '#facc15', 'left', '700');
+      });
+      backTo('newpos');
+    }
+
+    // ---------- career hub ----------
+    if (this.screen === 'hub' && C) {
+      badge(C.club, 48, 28, 120);
+      text(C.clubName, 186, 64, 44, '#fff', 'left', '900');
+      text(`Season ${C.season} · Gameweek ${Math.min(38, C.week + 1)} of 38 · ${ord(C.position)} in the league`, 188, 112, 24, '#93c5fd');
+      text(`${C.posName} · ${C.overall} overall · ${C.points} upgrade point${C.points === 1 ? '' : 's'}`, 188, 146, 24, '#e0e7ff');
+      if (C.next) {
+        const nx = 56, ny = 186;
+        g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, nx, ny, CW - 112, 150, 18); g.fill();
+        text(`Gameweek ${C.next.week} · ${C.next.isHome ? 'Home' : 'Away'}`, nx + 24, ny + 28, 22, '#93c5fd');
+        const home = C.next.isHome ? C.club : C.next.opponent, away = C.next.isHome ? C.next.opponent : C.club;
+        badge(home, nx + 40, ny + 46, 90); text(home.name, nx + 146, ny + 92, 26, '#fff', 'left', '800');
+        text('v', CW / 2, ny + 92, 34, '#facc15', 'center', '900');
+        badge(away, CW - nx - 130, ny + 46, 90); text(away.name, CW - nx - 146, ny + 92, 26, '#fff', 'right', '800');
+        btn('Play match', 56, 356, 440, 100, () => A.playMatch(), { primary: true, sub: `3 min halves · 11 v 11 · A = call for the ball` });
+      } else {
+        g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 186, CW - 112, 150, 18); g.fill();
+        text(C.position === 1 ? 'CHAMPIONS!' : `Season over — you finished ${ord(C.position)}`, CW / 2, 240, 40, C.position === 1 ? '#facc15' : '#fff', 'center', '900');
+        text(`${C.stats.goals} goals · ${C.stats.assists} assists in ${C.stats.apps} games`, CW / 2, 292, 26, '#93c5fd', 'center');
+        btn(`Start season ${C.season + 1}`, 56, 356, 440, 100, () => A.newSeason(), { primary: true });
+      }
+      btn('League table', CW - 56 - 440, 356, 440, 100, () => this.go('table'), { sub: `${ord(C.position)} · ${C.row.pts} pts` });
+      btn('Upgrade stats', 56, 470, 440, 100, () => this.go('upgrade'), { sub: `${C.points} point${C.points === 1 ? '' : 's'} to spend` });
+      btn('Fixtures & results', CW - 56 - 440, 470, 440, 100, () => { this.page = Math.floor(Math.min(37, C.week) / 10); this.go('fixtures'); }, { sub: `${C.stats.goals} goals · ${C.stats.assists} assists` });
+      backTo('main');
+      btn('New career', CW - 56 - 200, CH - 104, 200, 72, () => this.go('resetconfirm'), { size: 24 });
+    }
+    if (this.screen === 'resetconfirm') {
+      title('Start a new career?', 'Your current career will be deleted');
+      btn('Yes, delete it', 56, 220, 440, 112, () => A.resetCareer());
+      btn('No, keep it', CW - 56 - 440, 220, 440, 112, () => this.go('hub'), { primary: true });
+    }
+
+    // ---------- league table ----------
+    if (this.screen === 'table' && C) {
+      text(`Division 1 · Season ${C.season}`, 56, 44, 36, '#fff', 'left', '900');
+      const cols = [['P', 640], ['W', 690], ['D', 740], ['L', 790], ['GD', 860], ['Pts', 950]];
+      cols.forEach(([h, x]) => text(h, x, 86, 20, '#93c5fd', 'right', '700'));
+      C.table.forEach((r, i) => {
+        const y = 106 + i * 24.4, me = r.team.id === C.club.id;
+        if (me) { g.fillStyle = 'rgba(253,224,71,0.25)'; g.fillRect(40, y - 2, CW - 80, 23); }
+        if (i === 0) { g.fillStyle = 'rgba(34,197,94,0.6)'; g.fillRect(40, y - 2, 8, 23); }
+        if (i >= 17) { g.fillStyle = 'rgba(239,68,68,0.6)'; g.fillRect(40, y - 2, 8, 23); }
+        text(String(i + 1), 84, y + 10, 18, '#fff', 'right', '700');
+        badge(r.team, 96, y - 1, 21);
+        text(r.team.name, 126, y + 10, 18, me ? '#fde047' : '#fff', 'left', me ? '800' : '500');
+        [r.p, r.w, r.d, r.l, (r.gd > 0 ? '+' : '') + r.gd, r.pts].forEach((v, k) => text(String(v), cols[k][1], y + 10, 18, k === 5 ? '#fff' : '#cbd5e1', 'right', k === 5 ? '800' : '500'));
+      });
+      backTo('hub');
+    }
+
+    // ---------- fixtures & results ----------
+    if (this.screen === 'fixtures' && C) {
+      const pg = this.page || 0;
+      text(`Fixtures & results · GW ${pg * 10 + 1}–${Math.min(38, pg * 10 + 10)}`, 56, 50, 32, '#fff', 'left', '900');
+      C.fixtures.slice(pg * 10, pg * 10 + 10).forEach((f, i) => {
+        const y = 96 + i * 46, gw = pg * 10 + i + 1;
+        if (gw === C.week + 1) { g.fillStyle = 'rgba(253,224,71,0.2)'; g.fillRect(40, y - 4, CW - 80, 42); }
+        text(`GW${gw}`, 60, y + 17, 20, '#93c5fd', 'left', '700');
+        text(f.isHome ? 'H' : 'A', 150, y + 17, 20, '#93c5fd', 'left', '700');
+        badge(f.opponent, 186, y, 34);
+        text(f.opponent.name, 232, y + 17, 22, '#fff', 'left', '600');
+        if (f.result) {
+          const col = f.result.outcome === 'W' ? '#22c55e' : f.result.outcome === 'L' ? '#ef4444' : '#e5e7eb';
+          text(`${f.result.mine} – ${f.result.theirs}`, 800, y + 17, 24, '#fff', 'right', '800');
+          g.fillStyle = col; round(g, 820, y + 4, 34, 28, 6); g.fill();
+          text(f.result.outcome, 837, y + 18, 18, '#0a1f5c', 'center', '900');
+        } else text('–', 800, y + 17, 24, '#64748b', 'right', '800');
+      });
+      if (pg > 0) btn('‹ Prev', CW - 56 - 420, CH - 104, 200, 72, () => { this.page = pg - 1; this.draw(); }, { size: 26 });
+      if (pg < 3) btn('Next ›', CW - 56 - 200, CH - 104, 200, 72, () => { this.page = pg + 1; this.draw(); }, { size: 26 });
+      backTo('hub');
+    }
+
+    // ---------- upgrades ----------
+    if (this.screen === 'upgrade' && C) {
+      title('Upgrade stats', `${C.points} point${C.points === 1 ? '' : 's'} to spend · ${C.overall} overall (${C.posName})`);
+      ATTRS.forEach((a, i) => {
+        const y = 158 + i * 66, v = C.attrs[a.id];
+        text(a.name, 58, y + 20, 28, '#fff', 'left', '800');
+        text(a.what, 58, y + 50, 18, '#93c5fd', 'left', '400');
+        g.fillStyle = 'rgba(255,255,255,0.12)'; round(g, 380, y + 14, 420, 22, 11); g.fill();
+        g.fillStyle = v >= 85 ? '#22c55e' : v >= 70 ? '#facc15' : '#60a5fa'; round(g, 380, y + 14, Math.max(22, 420 * v / 99), 22, 11); g.fill();
+        text(String(v), 840, y + 26, 30, '#fff', 'right', '900');
+        btn('+', 870, y + 2, 96, 56, () => A.upgrade(a.id), { size: 40, primary: C.points > 0 && v < 99 });
+      });
+      text('Earn points: +2 a game, +3 a goal, +2 an assist, +2 a win, +2 a clean sheet.', 280, CH - 68, 17, '#93c5fd', 'left', '400');
+      backTo('hub');
+    }
+
+    // ---------- full time ----------
+    if (this.screen === 'fulltime' && st.fulltime) {
+      const F = st.fulltime;
+      text('FULL TIME', CW / 2, 52, 40, '#facc15', 'center', '900');
+      badge(F.home, 120, 90, 130); badge(F.away, CW - 250, 90, 130);
+      text(`${F.hg} – ${F.ag}`, CW / 2, 160, 96, '#fff', 'center', '900');
+      text(F.home.name, 185, 248, 22, '#fff', 'center', '700'); text(F.away.name, CW - 185, 248, 22, '#fff', 'center', '700');
+      const col = F.outcome === 'W' ? '#22c55e' : F.outcome === 'L' ? '#ef4444' : '#e5e7eb';
+      text(F.outcome === 'W' ? 'WIN' : F.outcome === 'L' ? 'LOSS' : 'DRAW', CW / 2, 250, 30, col, 'center', '900');
+      g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 290, CW - 112, 170, 18); g.fill();
+      text(`Your rating: ${F.rating.toFixed(1)}`, 90, 330, 32, '#fff', 'left', '900');
+      text(`Goals ${F.goals} · Assists ${F.assists}${F.clean ? ' · Clean sheet' : ''}`, 90, 378, 26, '#e0e7ff', 'left', '600');
+      text(`+${F.earned} upgrade points`, 90, 424, 28, '#facc15', 'left', '800');
+      text(`League position: ${ord(F.position)}`, CW - 90, 330, 28, '#fff', 'right', '800');
+      btn('Continue', CW - 56 - 300, CH - 104, 300, 72, () => this.go('hub'), { primary: true, size: 30 });
+      btn('Upgrade stats', 56, CH - 104, 300, 72, () => this.go('upgrade'), { size: 28 });
     }
 
     if (this.screen === 'maps') {
