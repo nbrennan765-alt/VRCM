@@ -20,7 +20,7 @@ import { Legs } from './legs.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match } from './match.js';
 import { Career, positionById, overall, POSITIONS } from './career.js';
-import { teamById, homeKit, awayKit } from './teams.js';
+import { teamById, homeKit, awayKit, venueTier } from './teams.js';
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
 
@@ -48,9 +48,9 @@ let world = null;
 const BALL_DEFAULTS = { ...CONFIG.ball };
 const G_mode = () => (typeof G === 'object' ? G.mode : 'menu');
 let ballReady = false; // the ball is created just below
-function loadMap(id, remember = true) {
+function loadMap(id, remember = true, venue = null) {
   if (world) disposeWorld(scene, world);
-  world = buildWorld(scene, id);
+  world = buildWorld(scene, id, venue);
   // some maps change the ball (snow: orange ball, slower rolling, less bounce)
   Object.assign(CONFIG.ball, BALL_DEFAULTS, world.ballFeel || {});
   renderer.toneMappingExposure = world.exposure;
@@ -99,7 +99,7 @@ const menu = new Menu(scene, {
     career: career.exists ? careerSummary() : null,
     fulltime: G.fulltime,
     inVR: G.mode === 'vr',
-    mapId: world.id, mapName: MAPS.find((m) => m.id === world.id).name,
+    mapId: world.id, mapName: (MAPS.find((m) => m.id === world.id) || { name: 'Home ground' }).name,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
     role: prefs.role, roleName: prefs.role === 'keeper' ? 'Goalkeeper' : 'Outfield',
     boot: prefs.boot, sock: prefs.sock, snap: prefs.snap, speed: prefs.speed,
@@ -341,7 +341,9 @@ function startMatch() {
   const fx = career.nextFixture(); if (!fx) return;
   const club = career.club, opp = fx.opponent, D = career.data;
   const kits = fx.isHome ? [homeKit(club), awayKit(club, opp)] : [awayKit(opp, club), homeKit(opp)];
-  loadMap('stadium', false);
+  // matches are played at the home team's own stadium
+  const homeTeam = fx.isHome ? club : opp;
+  loadMap('stadium', false, { team: homeTeam, tier: venueTier(homeTeam) });
   // your career stats drive how you play
   savedRatings = { ...CONFIG.ratings, touchGain: CONFIG.feet.touchGain, radius: CONFIG.feet.radius, dash: CONFIG.move.dashBoost };
   Object.assign(CONFIG.ratings, D.player.attrs);
@@ -780,6 +782,7 @@ function makeSound() {
 // expose for debugging in the browser console
 // debug helpers (used for screenshots)
 window.__setMap = (id) => { loadMap(id); placeForRole(); };
+window.__venue = (id) => { const t = teamById(id); loadMap('stadium', false, { team: t, tier: venueTier(t) }); placeForRole(); };
 window.__sim = (secs) => { for (let t = 0; t < secs; t += 1 / 60) { G.time += 1 / 60; headInfo(); physics(1 / 60, true); } };
 window.__view = (x, z, yaw, pitch, h) => { G.viewH = h; setPlayer(x, z, yaw); desk.pitch = pitch; ball.place(x + -Math.sin(yaw) * 2, z + -Math.cos(yaw) * 2); };
 window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, menu, camera, renderer, scene };

@@ -8,8 +8,8 @@
 import * as THREE from 'three';
 
 export const TEAMS = [
-  { id: 'mred', name: 'Manchester Red FC', short: 'MRD', c1: '#d01c2a', c2: '#ffffff', alt: '#111827', strength: 84, shape: 'shield', mark: 'star3' },
-  { id: 'mblue', name: 'Manchester Blue FC', short: 'MBL', c1: '#6cabdd', c2: '#ffffff', alt: '#1f2937', strength: 88, shape: 'round', mark: 'ring' },
+  { id: 'mred', name: 'Manchester Red FC', short: 'MRD', c1: '#d01c2a', c2: '#ffffff', alt: '#111827', strength: 89, shape: 'shield', mark: 'star3', venue: 'elite', ground: 'Red Park' },
+  { id: 'mblue', name: 'Manchester Blue FC', short: 'MBL', c1: '#6cabdd', c2: '#ffffff', alt: '#1f2937', strength: 90, shape: 'round', mark: 'ring', venue: 'elite', ground: 'Blue City Arena' },
   { id: 'mersa', name: 'Mersey Athletic', short: 'MER', c1: '#c8102e', c2: '#ffffff', alt: '#e5e7eb', strength: 87, shape: 'shield', mark: 'flame' },
   { id: 'nlon', name: 'North London FC', short: 'NLN', c1: '#ef0107', c2: '#ffffff', alt: '#0f3d7a', strength: 87, shape: 'shield', mark: 'chevron' },
   { id: 'wlon', name: 'West London FC', short: 'WLN', c1: '#034694', c2: '#ffffff', alt: '#f8fafc', strength: 82, shape: 'round', mark: 'crown' },
@@ -29,6 +29,12 @@ export const TEAMS = [
   { id: 'sund', name: 'Sunderland Athletic', short: 'SUN', c1: '#eb172b', c2: '#ffffff', alt: '#111111', strength: 70, shape: 'shield', mark: 'star', stripes: true },
   { id: 'burn', name: 'Burnley Town', short: 'BUR', c1: '#6c1d45', c2: '#99d6ea', alt: '#f8fafc', strength: 69, shape: 'shield', mark: 'chevron' },
 ];
+
+// Home ground size from how big the club is (Manchester Red + Blue have the best two)
+export function venueTier(t) {
+  if (t.venue) return t.venue;
+  return t.strength >= 80 ? 'big' : t.strength >= 74 ? 'mid' : 'small';
+}
 
 export const teamById = (id) => TEAMS.find((t) => t.id === id);
 

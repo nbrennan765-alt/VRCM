@@ -41,14 +41,16 @@ function hi(w, h) {
   return { c, g };
 }
 
-export function buildWorld(scene, mapId = 'starter') {
-  if (!mapAvailable(mapId) || !MAPS.some((m) => m.id === mapId)) mapId = 'starter';
+export function buildWorld(scene, mapId = 'starter', venue = null) {
+  if (venue) mapId = 'home';
+  else if (!mapAvailable(mapId) || !MAPS.some((m) => m.id === mapId)) mapId = 'starter';
   const group = new THREE.Group();
   scene.add(group);
   const ctx = { group, colliders: [], screen: null, targets: [], updaters: [],
     walls: { x: L / 2 + 4, z: W / 2 + 4, h: 0.9 }, outOfPlay: true,
     crowdTex: [], crowd: 0, ballLights: [{ dir: new THREE.Vector3(0, 1, 0) }] };
-  ({ starter, stadium, club, training, christmas })[mapId](scene, ctx);
+  if (venue) homeGround(scene, ctx, venue);
+  else ({ starter, stadium, club, training, christmas })[mapId](scene, ctx);
   for (const side of [-1, 1]) ctx.colliders.push(...buildGoal(group, side));
   ctx.targets = buildTargets(group, 1);
   // the crowd gently bounces, and jumps up and down when a goal goes in
@@ -108,6 +110,148 @@ function stadium(scene, ctx) {
   ctx.screen = buildScreen(g, L / 2 + 26, 23.5, 16, 'VRCM', 'MATCH DAY');
   cornerFlags(g, ctx, 0xfde047);
   ctx.exposure = 1.2;
+}
+
+// ============================================================
+// HOME GROUNDS — every Division 1 club has its own stadium.
+// venue = { team, tier: 'elite' | 'big' | 'mid' | 'small' }
+// Seats are painted in the club colour, the club name runs
+// round the stand, and bigger clubs get bigger stadiums.
+// Manchester Red + Manchester Blue ('elite') are the nicest.
+// ============================================================
+function hashStr(str) { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; }
+function mix(hex, other, f) { return '#' + new THREE.Color(hex).lerp(new THREE.Color(other), f).getHexString(); }
+
+// club name repeated round a stand fascia
+function fascia(group, bowl, off, h0, h1, team, glow = false) {
+  const { c, g } = hi(1024, 64);
+  g.fillStyle = mix(team.c1, '#000000', 0.55); g.fillRect(0, 0, 1024, 64);
+  g.fillStyle = team.c1 === '#ffffff' ? team.c2 : '#ffffff';
+  g.font = 'italic 900 38px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(team.name.toUpperCase(), 512, 34);
+  g.fillStyle = team.c2 === '#ffffff' ? team.c1 : team.c2;
+  g.fillRect(0, 0, 1024, 4); g.fillRect(0, 60, 1024, 4);
+  const t = canvasTex(c); t.wrapS = THREE.RepeatWrapping;
+  const mat = glow ? new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide, fog: false })
+    : new THREE.MeshLambertMaterial({ map: t, side: THREE.DoubleSide });
+  let perim = 0, prev = ringPoint(bowl, 0, off);
+  for (let i = 1; i <= 200; i++) { const p = ringPoint(bowl, (i / 200) * Math.PI * 2, off); perim += Math.hypot(p[0] - prev[0], p[1] - prev[1]); prev = p; }
+  group.add(loft(bowl, [[off, h0], [off, h1]], mat, 30, Math.max(4, Math.round(perim / ((h1 - h0) * 16)))));
+}
+
+function homeGround(scene, ctx, venue) {
+  const { team, tier } = venue;
+  const g = ctx.group, hsh = hashStr(team.id);
+  const seat = mix(team.c1, '#000000', team.c1 === '#ffffff' ? 0.15 : 0.35);
+  const fill = tier === 'elite' ? 0.97 : tier === 'big' ? 0.93 : tier === 'mid' ? 0.88 : 0.7;
+  const crowdOpts = { fill, seat };
+  const stripes = [['#2a7a20', '#318828'], ['#2b7d23', '#358f2b'], ['#287520', '#2f8426']][hsh % 3];
+  const ads = [['#f8fafc', team.short + ' · HOME'], ['#22d3ee', 'VRCM'], ['#f8fafc', 'KICKSTART'], ['#fde047', 'GOLDEN GOAL'], ['#a3e635', 'PITCHSIDE'], ['#f8fafc', team.name.toUpperCase()]];
+  const dark = new THREE.MeshLambertMaterial({ color: 0x15171d, side: THREE.DoubleSide });
+  const concrete = new THREE.MeshLambertMaterial({ color: 0x3a3e47, side: THREE.DoubleSide });
+  const teamDark = new THREE.MeshLambertMaterial({ color: mix(team.c1, '#000000', 0.7), side: THREE.DoubleSide });
+  ctx.ballLights = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => ({ pos: new THREE.Vector3(sx * (L / 2 + 20), 30, sz * (W / 2 + 20)) })));
+  const night = () => {
+    scene.background = new THREE.Color(0x070b16);
+    scene.fog = new THREE.Fog(0x0b1222, 170, 460);
+    nightLights(g); g.add(skyDome(nightSky()));
+  };
+
+  if (tier === 'elite') {
+    // three tiers, team-colour seats, name fascias, LED ring, roof lights and two giant screens
+    night();
+    buildPitch(g, { c1: stripes[0], c2: stripes[1], apron: 0x236c1b, apronSize: 200 });
+    buildBoards(g, ads);
+    const bowl = { A: L / 2 + 12, B: W / 2 + 12, N: 7 };
+    ctx.crowd = 1;
+    g.add(loft(bowl, [[0, 0], [0, 1.6]], teamDark));
+    crowdTiers(g, ctx, bowl, 0.3, 1.6, 15, 9.5, 17, { ...crowdOpts, floor: 0x24262d });
+    g.add(loft(bowl, [[15, 9.5], [15, 12.6], [16.5, 12.6]], concrete));
+    fascia(g, bowl, 14.95, 10.0, 12.2, team, true);
+    crowdTiers(g, ctx, bowl, 16.5, 12.6, 28, 22, 14, { ...crowdOpts, floor: 0x24262d });
+    g.add(loft(bowl, [[28, 22], [28, 25], [29.5, 25]], concrete));
+    fascia(g, bowl, 27.95, 22.4, 24.6, team, true);
+    crowdTiers(g, ctx, bowl, 29.5, 25, 40, 36, 13, { ...crowdOpts, floor: 0x24262d });
+    g.add(loft(bowl, [[40, 36], [40, 40]], dark));
+    // big roof sweeping in over the stands, club-colour underside
+    g.add(loft(bowl, [[40.5, 40], [14, 43]], new THREE.MeshLambertMaterial({ color: 0x2b2f38, side: THREE.DoubleSide })));
+    g.add(loft(bowl, [[14, 43], [14, 41.6]], teamDark));
+    // LED ring in club colours along the roof edge + under the top tier
+    const cA = new THREE.Color(team.c1 === '#ffffff' ? team.c2 : team.c1).getHex();
+    const cB = new THREE.Color(team.c2).getHex();
+    lightRing(g, bowl, 13.8, 41.2, 90, (i) => (i % 2 ? cA : cB), 5);
+    lightRing(g, bowl, 27.6, 21.6, 120, () => cA, 3);
+    floodlights(g, bowl, 13.6, 41);
+    beams(g, bowl, 13.6, 41, 10);
+    const s1 = buildScreen(g, L / 2 + 30, 30, 22, team.short, team.ground || 'MATCH DAY');
+    const s2 = buildScreen(g, -(L / 2 + 30), 30, 22, team.short, team.ground || 'MATCH DAY');
+    s2.group.rotation.y = Math.PI / 2; // faces the pitch from the other end
+    ctx.screen = { show: (t, sub) => { s1.show(t, sub); s2.show(t, sub); } };
+    cornerFlags(g, ctx, new THREE.Color(team.c1).getHex());
+    ctx.exposure = 1.25;
+  } else if (tier === 'big') {
+    // two tiers with a name fascia, full roof and floodlights
+    night();
+    buildPitch(g, { c1: stripes[0], c2: stripes[1], apron: 0x236c1b, apronSize: 170 });
+    buildBoards(g, ads);
+    const bowl = { A: L / 2 + 11, B: W / 2 + 11, N: 6 };
+    ctx.crowd = 0.95;
+    g.add(loft(bowl, [[0, 0], [0, 1.6]], dark));
+    crowdTiers(g, ctx, bowl, 0.3, 1.6, 15, 9.5, 17, crowdOpts);
+    g.add(loft(bowl, [[15, 9.5], [15, 12.4], [16.5, 12.4]], concrete));
+    fascia(g, bowl, 14.95, 9.9, 12.0, team, (hsh & 1) === 0);
+    crowdTiers(g, ctx, bowl, 16.5, 12.4, 28, 22, 13, crowdOpts);
+    g.add(loft(bowl, [[28, 22], [28, 26]], dark));
+    g.add(loft(bowl, [[28.5, 26], [12, 28.5]], new THREE.MeshLambertMaterial({ color: 0x2b2f38, side: THREE.DoubleSide })));
+    g.add(loft(bowl, [[12, 28.5], [12, 27.2]], teamDark));
+    floodlights(g, bowl, 11.6, 26.6);
+    beams(g, bowl, 11.6, 26.6);
+    ctx.screen = buildScreen(g, L / 2 + 24, 21, 15, team.short, 'MATCH DAY');
+    cornerFlags(g, ctx, new THREE.Color(team.c1).getHex());
+    ctx.exposure = 1.2;
+  } else if (tier === 'mid') {
+    // one big tier all the way round, roof, fewer floodlights
+    night();
+    buildPitch(g, { c1: stripes[0], c2: stripes[1], apron: 0x236c1b, apronSize: 150 });
+    buildBoards(g, ads);
+    const bowl = { A: L / 2 + 10, B: W / 2 + 10, N: 5 + (hsh % 3) };
+    ctx.crowd = 0.85;
+    g.add(loft(bowl, [[0, 0], [0, 1.4]], dark));
+    crowdTiers(g, ctx, bowl, 0.3, 1.4, 19, 12.5, 20, crowdOpts);
+    g.add(loft(bowl, [[19, 12.5], [19, 15.5]], teamDark));
+    fascia(g, bowl, 18.95, 12.9, 15.1, team);
+    g.add(loft(bowl, [[19.5, 15.5], [7, 17.5]], new THREE.MeshLambertMaterial({ color: 0x31353e, side: THREE.DoubleSide })));
+    floodlights(g, bowl, 7, 17.2, 22);
+    beams(g, bowl, 7, 17.2, 6);
+    ctx.screen = buildScreen(g, L / 2 + 21, 15, 11, team.short, 'HOME 0 – 0 AWAY');
+    cornerFlags(g, ctx, new THREE.Color(team.c1).getHex());
+    ctx.exposure = 1.15;
+  } else {
+    // smaller traditional ground: four separate stands, corner pylons (day or night)
+    const day = (hsh & 1) === 1;
+    if (day) {
+      scene.background = new THREE.Color(0x8cc4f0); scene.fog = new THREE.Fog(0xbfdcf5, 140, 380);
+      dayLights(g); g.add(skyDome(daySky()));
+      ctx.ballLights = [{ dir: new THREE.Vector3(-40, 70, 30).normalize() }];
+      ctx.exposure = 0.95;
+    } else { night(); ctx.exposure = 1.1; }
+    buildPitch(g, { c1: stripes[0], c2: stripes[1], apron: 0x2f7d27, apronSize: 220 });
+    buildBoards(g, ads, day ? new THREE.Color(mix(team.c1, '#000000', 0.5)).getHex() : 0x05070d);
+    ctx.crowd = 0.6;
+    const main = new THREE.Color(team.c1 === '#ffffff' ? team.c2 : team.c1).getHex();
+    straightStand(g, 90, 0, -(W / 2 + 6), 0, crowdOpts, { rows: 13, roof: true, color: main, ctx });
+    straightStand(g, 80, 0, W / 2 + 6, Math.PI, crowdOpts, { rows: 10, roof: true, color: 0x1f2937, ctx });
+    straightStand(g, 56, -(L / 2 + 7), 0, Math.PI / 2, crowdOpts, { rows: 9, roof: true, color: main, ctx });
+    straightStand(g, 56, L / 2 + 7, 0, -Math.PI / 2, crowdOpts, { rows: 9, roof: (hsh & 2) === 0, color: 0x4b5563, ctx });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) pylon(g, sx * (L / 2 + 10), sz * (W / 2 + 10));
+    if (!day) {
+      const pl = glowTexture();
+      const gm = new THREE.SpriteMaterial({ map: pl, color: 0xdbeaff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const s = new THREE.Sprite(gm); s.position.set(sx * (L / 2 + 10), 24, sz * (W / 2 + 10)); s.scale.set(14, 10, 1); g.add(s); }
+    }
+    ctx.screen = buildScreen(g, L / 2 + 16, 11, 10, team.short, 'HOME 0 – 0 AWAY', true);
+    cornerFlags(g, ctx, new THREE.Color(team.c1).getHex());
+  }
 }
 
 // Cones, mini goals, a free-kick wall and its spot (training maps)
@@ -1120,7 +1264,7 @@ function buildScreen(group, x, y, width, text, sub, onPoles = false) {
   }
   grp.position.set(x, y, 0); grp.rotation.y = -Math.PI / 2;
   group.add(grp);
-  return { show: (t, s) => draw(t, s ?? '') };
+  return { group: grp, show: (t, s) => draw(t, s ?? '') };
 }
 
 // Goals: posts, crossbar, fine white net. Returns ball colliders.
