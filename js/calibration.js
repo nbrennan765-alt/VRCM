@@ -1,0 +1,84 @@
+// ============================================================
+// calibration.js — lines your virtual boots up with your body.
+//
+// HOW TO CALIBRATE (in the headset):
+//   1. Stand up straight, arms relaxed and hanging by your sides.
+//   2. Hold A + X together for 1.5 seconds.
+//   → The controllers' current height becomes "foot on the floor",
+//     and the boots are placed hip-width apart under you.
+//
+// FINE-TUNING (any time):
+//   Hold X + push the LEFT stick up/down   → raise/lower boots
+//   Hold X + push the RIGHT stick left/right → narrow/widen stance
+//   Click the RIGHT stick → recentre your standing spot
+//
+// Settings are saved on the headset and reloaded next time.
+// ============================================================
+import { BTN } from './input.js';
+
+const KEY = 'vrcm.calibration.v1';
+const HOLD = 1.5;
+
+export class Calibration {
+  constructor() {
+    this.data = {
+      restY: { left: 0.78, right: 0.78 },
+      offset: { left: { x: 0.1, z: 0.05 }, right: { x: -0.1, z: 0.05 } },
+      heightTrim: 0, spacingTrim: 1, done: false,
+    };
+    try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.restY) Object.assign(this.data, s); } catch (e) { /* storage unavailable */ }
+    this.hold = 0;
+    this.message = '';
+    this.msgT = 0;
+  }
+
+  // Called every frame in VR. Returns true on the frame a recentre is requested.
+  update(dt, input, headLocal, headWorld, bodyYaw) {
+    const L = input.left, R = input.right;
+    let recentre = false;
+    this.msgT = Math.max(0, this.msgT - dt);
+
+    // A + X held → capture
+    if (L.down(BTN.A) && R.down(BTN.A)) {
+      this.hold += dt;
+      this.progress = Math.min(1, this.hold / HOLD);
+      if (this.hold >= HOLD && this.hold - dt < HOLD) this.capture(input, headWorld, bodyYaw);
+    } else { this.hold = 0; this.progress = 0; }
+
+    // trims while X held (but not during A+X capture)
+    if (L.down(BTN.A) && !R.down(BTN.A)) {
+      const dh = -L.stick.y * 0.12 * dt;  // stick up = negative y = raise boots
+      const ds = R.stick.x * 0.5 * dt;
+      if (dh || ds) {
+        this.data.heightTrim = clamp(this.data.heightTrim + dh, -0.2, 0.2);
+        this.data.spacingTrim = clamp(this.data.spacingTrim + ds, 0.4, 2.0);
+        this.flash(`Boot height ${(this.data.heightTrim * 100).toFixed(0)} cm · spacing ${(this.data.spacingTrim * 100).toFixed(0)}%`);
+        this.save();
+      }
+    }
+
+    if (R.pressed(BTN.STICK)) { recentre = true; this.flash('Recentred'); }
+    return recentre;
+  }
+
+  capture(input, headWorld, bodyYaw) {
+    const rx = Math.cos(bodyYaw), rz = -Math.sin(bodyYaw);
+    const fx = -Math.sin(bodyYaw), fz = -Math.cos(bodyYaw);
+    for (const side of ['left', 'right']) {
+      const c = input[side].world;
+      const dx = c.x - headWorld.x, dz = c.z - headWorld.z;
+      const right = dx * rx + dz * rz, fwd = dx * fx + dz * fz; // controller relative to body
+      const wantRight = side === 'left' ? -0.11 : 0.11, wantFwd = 0.02;
+      this.data.offset[side] = { x: wantRight - right, z: wantFwd - fwd };
+      this.data.restY[side] = c.y;
+    }
+    this.data.heightTrim = 0; this.data.spacingTrim = 1; this.data.done = true;
+    this.save();
+    this.flash('Calibrated! Your boots are set.');
+  }
+
+  flash(t) { this.message = t; this.msgT = 2.5; }
+  save() { try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (e) { /* ignore */ } }
+}
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
