@@ -41,7 +41,7 @@ export class HUD {
     // sprint-with-ball meter
     g.font = '24px sans-serif';
     g.fillStyle = s.carrying ? '#ffd166' : '#b9c7bf';
-    g.fillText(s.carrying ? 'With ball · hold GRIP to sprint' : 'Sprint with ball', 22, 66);
+    g.fillText(s.ballSprint < 3 && s.state !== 'sprinting' ? 'Sprint recharging…' : 'Sprint · hold GRIP (10 s)', 22, 66);
     bar(g, 22, 98, 380, 16, s.ballSprint / 10, s.ballSprint < 2 ? '#ef4444' : '#ffd166');
 
     // keeper dash

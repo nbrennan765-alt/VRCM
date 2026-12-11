@@ -3,7 +3,7 @@
 //   LEFT STICK  = run in the direction you're looking
 //                 (push a little = walk, push fully = jog)
 //   GRIP (hold) = sprint (top speed set by Pace)
-//   With the ball: sprinting is allowed for 10 s, then you're
+//   Sprint lasts 10 s max (with or without the ball), then you're
 //                  limited to jogging until the meter refills.
 //   Your legs/feet are the controllers (see feet.js).
 //   Dash: GOALKEEPERS ONLY, inside their own box, 5 s cooldown.
@@ -16,7 +16,8 @@ const M = CONFIG.move;
 export class Locomotion {
   constructor() {
     this.vel = new THREE.Vector3();   // world-space horizontal velocity
-    this.ballSprint = M.ballSprintSeconds;
+    this.ballSprint = M.ballSprintSeconds; // sprint meter (seconds left)
+    this.exhausted = false;
     this.dashT = 0; this.dashCool = 0;
     this.dashDir = new THREE.Vector3();
     this.state = 'standing';
@@ -35,14 +36,18 @@ export class Locomotion {
 
     // --- speed: jog with the stick, sprint with GRIP ---
     let want = mag * M.jogSpeed;
+    // Sprint lasts 10 seconds max — with or without the ball. When it runs out you can
+    // only jog until the meter has refilled to at least 3 seconds.
     const wantsSprint = grip && mag > 0.5;
-    const canSprint = !carrying || this.ballSprint > 0;
+    if (this.ballSprint <= 0) this.exhausted = true;
+    if (this.exhausted && this.ballSprint >= 3) this.exhausted = false;
+    const canSprint = this.ballSprint > 0 && !this.exhausted;
     if (wantsSprint && canSprint) want = mag * topSpeed();
     want *= M.speedScale ?? 1; // Settings › Run speed
 
     // sprint-with-ball meter: drains while sprinting with the ball, refills otherwise
-    const sprintingWithBall = carrying && wantsSprint && canSprint;
-    if (sprintingWithBall) this.ballSprint = Math.max(0, this.ballSprint - dt);
+    const sprinting = wantsSprint && canSprint;
+    if (sprinting) this.ballSprint = Math.max(0, this.ballSprint - dt);
     else this.ballSprint = Math.min(M.ballSprintSeconds, this.ballSprint + dt * (0.5 + 1.0 * r01(CONFIG.ratings.stamina)));
 
     // --- accelerate toward wanted velocity ---

@@ -49,7 +49,7 @@ export const CONFIG = {
     paceBonus: 0.03,      // m/s per pace point (60 pace → 8.2 m/s)
     accel: 7,             // m/s² speeding up
     decel: 10,            // m/s² slowing down
-    ballSprintSeconds: 10,// sprinting while dribbling is allowed for this long
+    ballSprintSeconds: 10,// sprinting lasts this long at most (with or without the ball)
     carryDistance: 2.2,   // you "have the ball" if you touched it recently and it's this close
     carryMemory: 1.6,     // seconds a touch counts as carrying
     // Dash = GOALKEEPERS ONLY, and only inside their own penalty box.

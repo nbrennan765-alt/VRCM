@@ -47,7 +47,7 @@ Edit a file on GitHub (open it, then tap the pencil icon), then commit. Reload t
 |---|---|
 | Calibrate boots | Stand straight, arms by your sides, hold A + X |
 | Run | Left stick (you run the way you're looking) |
-| Sprint | Hold Grip (with the ball: 10 s max, then jog only) |
+| Sprint | Hold Grip (10 s max, then jog only until it refills) |
 | Dribble | Touch the ball with the controllers (your boots) |
 | Volleys / overhead kicks | Boots follow your controllers anywhere, even above your head |
 | Headers | The ball bounces off your head; nod into it for power |
