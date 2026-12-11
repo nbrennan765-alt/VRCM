@@ -14,7 +14,7 @@ export const CONFIG = {
   },
 
   // ---- Pitch (metres, real-world size) ----
-  pitch: { length: 105, width: 68 },
+  pitch: { length: 115, width: 74 }, // a bit bigger than a real pitch (105 x 68)
   goal: { width: 7.32, height: 2.44, depth: 2.0, postRadius: 0.06 },
 
   // ---- Ball (size 5 football) ----
@@ -31,13 +31,14 @@ export const CONFIG = {
 
   // ---- Virtual feet ----
   feet: {
-    radius: 0.055,          // thickness of the boot collider
-    length: 0.27,           // heel-to-toe length
+    radius: 0.06,          // thickness of the boot collider
+    length: 0.31,           // heel-to-toe length
     touchGain: 1.45,        // controller speed × this = foot speed on normal touches
     powerGain: 2.3,         // controller speed × this in power-kick mode (scaled by shooting)
     touchBounce: 0.55,      // how bouncy normal contact is
     softTouchSpeed: 2.0,    // foot speeds under this count as a "soft touch" (dribbling control)
     heightScale: 1.6,       // raise a controller → boot rises 1.6× as much, so boots can go over your head
+    shinRadius: 0.048,      // the sock/shin can touch the ball too (like VRFS)
     headRadius: 0.11,       // your head can head the ball
     powerKickRange: 1.1,    // trigger within this many metres of the ball = power-kick stance
   },
@@ -47,8 +48,8 @@ export const CONFIG = {
     jogSpeed: 4.2,        // m/s with the stick pushed fully
     baseSprint: 6.4,      // m/s sprint at 0 pace; pace adds on top
     paceBonus: 0.03,      // m/s per pace point (60 pace → 8.2 m/s)
-    accel: 7,             // m/s² speeding up
-    decel: 10,            // m/s² slowing down
+    accel: 14,            // m/s² speeding up (snappy, like VRFS)
+    decel: 24,            // m/s² slowing down / changing direction
     ballSprintSeconds: 10,// sprinting lasts this long at most (with or without the ball)
     carryDistance: 2.2,   // you "have the ball" if you touched it recently and it's this close
     carryMemory: 1.6,     // seconds a touch counts as carrying

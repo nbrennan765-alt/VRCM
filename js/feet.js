@@ -21,11 +21,13 @@ export class Foot {
     this.prev = this.pos.clone();
     this.vel = new THREE.Vector3();
     this.yaw = 0;
+    this.pitch = 0;       // toe up (+) / toe down (-), from how you tilt the controller
+    this.shinA = new THREE.Vector3(); this.shinB = new THREE.Vector3(); this.hasShin = false; // set by legs.js
     this.power = false;   // power-kick stance (trigger held near the ball)
     this.cool = 0;
     this.visible = true;
     this.mesh = makeBoot(side);
-    scene.add(this.mesh);
+    scene.add(this.mesh, this.mesh.userData.glow); // glow ring stays flat on the floor
     this.shadow = new THREE.Mesh(
       new THREE.CircleGeometry(0.09, 14),
       new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.35, depthWrite: false })
@@ -35,31 +37,47 @@ export class Foot {
   }
 
   // Move the boot to a new target for this frame.
-  setTarget(target, yaw, dt, power) {
+  setTarget(target, yaw, dt, power, pitch = 0) {
     this.prev.copy(this.pos);
     this.pos.copy(target);
     this.yaw = yaw;
+    this.pitch = pitch;
     this.power = power;
+    // a tilted boot can't sink into the grass: lift it so its lowest end touches the floor
+    const half = F.length / 2 - F.radius;
+    this.pos.y = Math.max(this.pos.y, F.radius + half * Math.abs(Math.sin(this.totalPitch())));
     v1.subVectors(this.pos, this.prev).divideScalar(Math.max(dt, 1e-4));
     this.vel.lerp(v1, 0.7); // light smoothing — keeps fast swings fast
     this.cool = Math.max(0, this.cool - dt);
   }
 
+  totalPitch() { return this.pitch + (this.power ? -0.45 : 0); } // power stance = toe down
+
   // Collider segment (heel → toe) at a point t∈[0,1] through this frame.
+  // It follows the boot exactly: same yaw, same tilt as the model you see.
   segmentAt(t) {
     const c = v2.lerpVectors(this.prev, this.pos, t);
-    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    const P = this.totalPitch(), cp_ = Math.cos(P), sp_ = Math.sin(P);
+    const fx = -Math.sin(this.yaw) * cp_, fy = sp_, fz = -Math.cos(this.yaw) * cp_;
     const half = F.length / 2 - F.radius;
-    heel.set(c.x - fx * half, c.y, c.z - fz * half);
-    toe.set(c.x + fx * half, c.y - (this.power ? 0.03 : 0), c.z + fz * half);
+    heel.set(c.x - fx * half, c.y - fy * half, c.z - fz * half);
+    toe.set(c.x + fx * half, c.y + fy * half, c.z + fz * half);
   }
 
   // One physics substep against the ball. Returns contact speed (m/s) or 0.
+  // Checks the boot first, then the sock/shin (the shin can block and knock the ball too).
   collide(ball, t, rigVel) {
     this.segmentAt(t);
+    let r = F.radius, shin = false;
     closestOnSegment(heel, toe, ball.pos, cp);
     n.subVectors(ball.pos, cp);
-    const d = n.length(), min = ball.r + F.radius;
+    let d = n.length();
+    if (d >= ball.r + r && this.hasShin) {
+      closestOnSegment(this.shinA, this.shinB, ball.pos, cp);
+      n.subVectors(ball.pos, cp);
+      d = n.length(); r = F.shinRadius; shin = true;
+    }
+    const min = ball.r + r;
     if (d >= min || d < 1e-6) return 0;
     n.divideScalar(d);
 
@@ -69,16 +87,16 @@ export class Foot {
 
     // boot velocity: body movement 1:1, controller swing amplified (real legs swing faster than arms)
     const shoot = r01(CONFIG.ratings.shooting), drib = r01(CONFIG.ratings.dribbling);
-    const gain = this.power ? F.powerGain * (0.8 + 0.45 * shoot) : F.touchGain;
+    const gain = shin ? 1.0 : this.power ? F.powerGain * (0.8 + 0.45 * shoot) : F.touchGain;
     effV.subVectors(this.vel, rigVel).multiplyScalar(gain).add(rigVel);
 
     vrel.subVectors(ball.vel, effV);
     const vn = vrel.dot(n);
     if (vn >= 0 || this.cool > 0) return 0; // already separating
 
-    const soft = !this.power && -vn < F.softTouchSpeed;
+    const soft = !this.power && !shin && -vn < F.softTouchSpeed;
     // soft touches: better dribblers kill the ball's bounce and keep it close
-    const e = this.power ? 0.66 : soft ? THREE.MathUtils.lerp(0.45, 0.06, drib) : F.touchBounce;
+    const e = shin ? 0.35 : this.power ? 0.66 : soft ? THREE.MathUtils.lerp(0.45, 0.06, drib) : F.touchBounce;
     const mu = soft ? THREE.MathUtils.lerp(0.25, 0.65, drib) : 0.22;
 
     vt.copy(vrel).addScaledVector(n, -vn);           // sliding part of the contact
@@ -90,14 +108,14 @@ export class Foot {
     ball.spin.add(v1);
 
     // sole-of-the-boot trap: stepping on top of the ball stops it
-    if (n.y < -0.55 && !this.power) {
+    if (n.y < -0.55 && !this.power && !shin) {
       ball.vel.x = THREE.MathUtils.lerp(ball.vel.x, effV.x, 0.5 + 0.4 * drib);
       ball.vel.z = THREE.MathUtils.lerp(ball.vel.z, effV.z, 0.5 + 0.4 * drib);
       ball.spin.multiplyScalar(0.3);
     }
 
     // lower shooting rating = slightly less true strikes
-    if (this.power) {
+    if (this.power && !shin) {
       const err = (1 - shoot) * 0.05;
       const sp = ball.vel.length();
       ball.vel.x += (Math.random() - 0.5) * err * sp;
@@ -119,9 +137,11 @@ export class Foot {
     this.mesh.visible = this.visible;
     this.shadow.visible = this.visible;
     this.mesh.position.copy(this.pos);
-    this.mesh.rotation.set(0, this.yaw, 0);
+    this.mesh.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     this.mesh.userData.body.rotation.x = this.power ? -0.45 : 0; // toe down in power stance
-    this.mesh.userData.glow.visible = this.power;
+    const gl = this.mesh.userData.glow;
+    gl.visible = this.power && this.visible;
+    gl.position.set(this.pos.x, Math.max(0.012, this.pos.y - F.radius + 0.01), this.pos.z);
     this.shadow.position.set(this.pos.x, 0.011, this.pos.z);
     this.shadow.rotation.z = this.yaw;
   }
@@ -141,15 +161,36 @@ export function footTarget(out, ctrlWorld, bodyYaw, calib, side, power) {
   return out;
 }
 
-// Speckled boot texture: the main colour covered in tiny white, pink and dark flecks
+// Boot texture: the main colour with flowing white streaks and tiny pink/white flecks
 // (like the turquoise speed boots in VRFS). Re-made whenever you change boot colour.
 function bootTexture(baseHex) {
-  const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   const base = new THREE.Color(baseHex);
   g.fillStyle = '#' + base.getHexString(); g.fillRect(0, 0, S, S);
-  const dark = '#' + base.clone().multiplyScalar(0.7).getHexString();
-  const light = '#' + base.clone().lerp(new THREE.Color(0xffffff), 0.45).getHexString();
+  const dark = '#' + base.clone().multiplyScalar(0.72).getHexString();
+  const light = '#' + base.clone().lerp(new THREE.Color(0xffffff), 0.5).getHexString();
+  // flowing streaks (wrap-around so the texture tiles)
+  const streak = (col, n, w, a) => {
+    g.strokeStyle = col; g.globalAlpha = a; g.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      const y0 = Math.random() * S, amp = 6 + Math.random() * 18, fr = (1 + Math.floor(Math.random() * 3)) * Math.PI * 2 / S;
+      const ph = Math.random() * 6, len = 60 + Math.random() * 220, x0 = Math.random() * S;
+      g.lineWidth = w * (0.5 + Math.random());
+      for (const oy of [-S, 0, S]) {
+        g.beginPath();
+        for (let x = 0; x <= len; x += 6) {
+          const X = x0 + x, Y = y0 + oy + Math.sin(X * fr + ph) * amp + x * 0.12;
+          for (const ox of [0]) { if (x === 0) g.moveTo(X % S, Y); else g.lineTo(X % S, Y); }
+          if (X % S < 6 && x > 0) { g.stroke(); g.beginPath(); g.moveTo(X % S, Y); }
+        }
+        g.stroke();
+      }
+    }
+  };
+  streak(dark, 40, 4, 0.35);
+  streak(light, 45, 2.5, 0.4);
+  streak('#ffffff', 55, 1.3, 0.75);
   const dot = (col, n, rMin, rMax, a) => {
     g.fillStyle = col; g.globalAlpha = a;
     for (let i = 0; i < n; i++) {
@@ -157,16 +198,28 @@ function bootTexture(baseHex) {
       for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { g.beginPath(); g.ellipse(x + ox, y + oy, r, r * (0.5 + Math.random() * 0.6), Math.random() * 3, 0, Math.PI * 2); g.fill(); }
     }
   };
-  dot(light, 300, 1.4, 3.6, 0.6);     // soft highlights
-  dot(dark, 260, 1, 2.8, 0.5);        // shadows in the knit
-  dot('#ffffff', 420, 0.9, 2.3, 0.95); // white flecks
-  dot('#f9a8d4', 220, 0.9, 2.1, 0.95); // pink flecks
+  dot('#ffffff', 260, 1, 2.4, 0.9);   // white flecks
+  dot('#f472b6', 260, 1, 2.6, 0.95);  // pink flecks
   g.globalAlpha = 1;
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(4, 4); t.anisotropy = 8;
+  t.repeat.set(2.5, 2.5); t.anisotropy = 8;
   return t;
 }
+
+// Round side badge (original VRCM mark): dark green disc, white ring, gold star.
+function badgeTexture() {
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(64, 64, 62, 0, 7); g.fill();
+  g.fillStyle = '#14532d'; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.fill();
+  g.strokeStyle = '#86efac'; g.lineWidth = 4; g.beginPath(); g.arc(64, 64, 40, 0, 7); g.stroke();
+  g.fillStyle = '#facc15'; g.beginPath();
+  for (let i = 0; i < 10; i++) { const r = i % 2 ? 12 : 28, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); }
+  g.closePath(); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+let BADGE_TEX = null;
 
 // Shading painted into the boot: darker toward the sole, brighter along the top.
 function shadeBoot(geo) {
@@ -180,64 +233,82 @@ function shadeBoot(geo) {
 }
 
 function makeBoot(side) {
-  // VRFS-style speed boot (original VRCM design): low, sleek, pointed toe, no sock collar —
-  // the shin goes straight into the boot. Bright upper, pinky-red heel, dark soleplate.
+  // VRFS-style speed boot (original VRCM design): chunky rounded upper, knitted ankle collar
+  // the sock goes into, round badge on the outside, dark soleplate with gold studs.
   const grp = new THREE.Group();
   const body = new THREE.Group();
-  const upperMat = new THREE.MeshStandardMaterial({ map: bootTexture(0x19c6d0), vertexColors: true, roughness: 0.48, metalness: 0.0, envMapIntensity: 0.3 });
-  const plateMat = new THREE.MeshStandardMaterial({ color: 0x0d1626, roughness: 0.45 });
-  
-  const y0 = -F.radius;
+  const upperMat = new THREE.MeshStandardMaterial({ map: bootTexture(0x19c6d0), vertexColors: true, roughness: 0.55, metalness: 0.0, envMapIntensity: 0.3 });
+  const plateMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+  const studMat = new THREE.MeshStandardMaterial({ color: 0xf2b705, roughness: 0.35, metalness: 0.5, envMapIntensity: 0.6 });
+
+  const y0 = -F.radius / 1.15; // body is scaled 1.15 below, so the sole sits on the floor
   const mirror = side === 'left' ? -1 : 1;
 
-  // footprint: slimmer, with a more pointed toe
+  // footprint: rounded toe, a little wider than before
   const foot = (k = 1) => {
     const sh = new THREE.Shape(), X = (x) => x * k * mirror, Y = (y) => y * k;
     sh.moveTo(X(0), Y(-0.135));
-    sh.quadraticCurveTo(X(0.037), Y(-0.135), X(0.035), Y(-0.09));
-    sh.lineTo(X(0.038), Y(0));
-    sh.quadraticCurveTo(X(0.046), Y(0.07), X(0.03), Y(0.118));
-    sh.quadraticCurveTo(X(0.008), Y(0.152), X(-0.02), Y(0.125));
-    sh.quadraticCurveTo(X(-0.041), Y(0.065), X(-0.038), Y(0));
-    sh.lineTo(X(-0.033), Y(-0.09));
-    sh.quadraticCurveTo(X(-0.035), Y(-0.135), X(0), Y(-0.135));
+    sh.quadraticCurveTo(X(0.041), Y(-0.135), X(0.04), Y(-0.09));
+    sh.lineTo(X(0.043), Y(0));
+    sh.quadraticCurveTo(X(0.05), Y(0.075), X(0.032), Y(0.12));
+    sh.quadraticCurveTo(X(0.008), Y(0.15), X(-0.02), Y(0.128));
+    sh.quadraticCurveTo(X(-0.045), Y(0.07), X(-0.042), Y(0));
+    sh.lineTo(X(-0.037), Y(-0.09));
+    sh.quadraticCurveTo(X(-0.039), Y(-0.135), X(0), Y(-0.135));
     return sh;
   };
   const toFootSpace = (geo) => { geo.rotateX(-Math.PI / 2); return geo; };
 
-  const plate = new THREE.Mesh(toFootSpace(new THREE.ExtrudeGeometry(foot(0.94), { depth: 0.01, bevelEnabled: false, curveSegments: 12 })), plateMat);
+  const plate = new THREE.Mesh(toFootSpace(new THREE.ExtrudeGeometry(foot(0.95), { depth: 0.011, bevelEnabled: false, curveSegments: 12 })), plateMat);
   plate.position.y = y0; body.add(plate);
 
-  // upper: smooth rounded extrusion, low at the toe, rising to the ankle
-  const ug = toFootSpace(new THREE.ExtrudeGeometry(foot(0.88), { depth: 0.01, bevelEnabled: true, bevelThickness: 0.034, bevelSize: 0.009, bevelSegments: 8, curveSegments: 18 }));
+  // upper: smooth, puffy rounded shape, low-ish at the toe, rising to the ankle
+  const ug = toFootSpace(new THREE.ExtrudeGeometry(foot(0.9), { depth: 0.012, bevelEnabled: true, bevelThickness: 0.036, bevelSize: 0.011, bevelSegments: 8, curveSegments: 18 }));
   const pa = ug.attributes.position;
   for (let i = 0; i < pa.count; i++) {
     const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
     const heel = THREE.MathUtils.clamp((z + 0.135) / 0.27, 0, 1);       // 0 = toe, 1 = heel
-    if (y > 0) pa.setY(i, y * (0.55 + 1.15 * Math.pow(heel, 1.6)));       // low, pointed toe rising to the ankle
+    if (y > 0) pa.setY(i, y * (0.95 + 0.75 * Math.pow(heel, 1.4)));       // big, rounded toe box rising to the ankle
     else pa.setY(i, y * 0.22);                                            // flat underside
     const toe = 1 - heel;
-    pa.setX(i, x * 0.86 * (1 - 0.32 * Math.pow(toe, 2.2)));               // long, slim, narrower toward the tip
+    pa.setX(i, x * 1.0 * (1 - 0.15 * Math.pow(toe, 2.4)));               // chunky, rounded toe
   }
   ug.computeVertexNormals();
   shadeBoot(ug);
   const upper = new THREE.Mesh(ug, upperMat);
-  upper.position.y = y0 + 0.01 + 0.034 * 0.22; body.add(upper);
+  upper.position.y = y0 + 0.011 + 0.036 * 0.22; body.add(upper);
 
-  // studs
-  for (const [sx, sz, round] of [[-0.022, -0.1, 0], [0.022, -0.1, 0], [-0.028, -0.04, 0], [0.028, -0.04, 0], [0, -0.07, 0], [-0.02, 0.085, 1], [0.02, 0.085, 1]]) {
+  // knitted ankle collar (same material) — the sock goes into this
+  const colG = new THREE.CylinderGeometry(0.042, 0.05, 0.09, 20, 1);
+  shadeBoot(colG);
+  const collar = new THREE.Mesh(colG, upperMat);
+  collar.position.set(0, 0.038, 0.068); collar.rotation.x = 0.28; body.add(collar);
+
+  // round badge on the outside of the boot
+  BADGE_TEX = BADGE_TEX || badgeTexture();
+  const badge = new THREE.Mesh(new THREE.CircleGeometry(0.017, 20),
+    new THREE.MeshStandardMaterial({ map: BADGE_TEX, roughness: 0.4, envMapIntensity: 0.4 }));
+  badge.position.set(0.05 * mirror, 0.012, 0.055);
+  badge.rotation.y = mirror * Math.PI / 2;
+  body.add(badge);
+
+  // gold studs
+  for (const [sx, sz, round] of [[-0.024, -0.1, 0], [0.024, -0.1, 0], [-0.03, -0.04, 0], [0.03, -0.04, 0], [0, -0.07, 0], [-0.022, 0.085, 1], [0.022, 0.085, 1]]) {
     const st = round
-      ? new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.009, 0.011, 8), plateMat)
-      : new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.011, 0.02), plateMat);
-    st.position.set(sx * mirror, y0 - 0.004, sz); body.add(st);
+      ? new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.009, 0.013, 8), studMat)
+      : new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.013, 0.022), studMat);
+    st.position.set(sx * mirror, y0 - 0.005, sz); body.add(st);
   }
+
+  // bigger boot overall, centred on the collider (scaled around the middle of the foot)
+  body.scale.setScalar(1.15);
 
   const glow = new THREE.Mesh(
     new THREE.RingGeometry(0.16, 0.2, 24),
     new THREE.MeshBasicMaterial({ color: 0xffa500, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })
   );
   glow.rotation.x = -Math.PI / 2; glow.position.y = y0 + 0.01; glow.visible = false;
-  grp.add(body, glow);
+  grp.add(body);
   grp.userData.body = body; grp.userData.glow = glow; grp.userData.upperMat = upperMat;
   return grp;
 }

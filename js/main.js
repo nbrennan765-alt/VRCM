@@ -483,11 +483,20 @@ function stepVR(dt) {
     h.grip.getWorldPosition(v);
     const power = G.powerLatch[side];
     footTarget(tgt, v, G.bodyYaw, calib.data, side, power);
-    f.setTarget(tgt, footYaw(h), dt, power);
+    f.setTarget(tgt, footYaw(h), dt, power, footPitch(h, side));
   }
 
   physics(dt, true);
   hudUpdate(dt, { carry, isKeeper, inBox });
+}
+
+function footPitch(h, side) {
+  // tilt the boot like the controller (toe up / toe down), measured from your
+  // calibrated resting angle. Like VRFS, the shin tilts with it.
+  v.set(0, 0, -1).applyQuaternion(h.quat);
+  const p = Math.asin(THREE.MathUtils.clamp(v.y, -1, 1));
+  const rest = calib.data.restPitch ? calib.data.restPitch[side] : -0.6;
+  return THREE.MathUtils.clamp((p - rest) * 0.9, -1.1, 1.1);
 }
 
 function footYaw(h) {
@@ -773,4 +782,4 @@ function makeSound() {
 window.__setMap = (id) => { loadMap(id); placeForRole(); };
 window.__sim = (secs) => { for (let t = 0; t < secs; t += 1 / 60) { G.time += 1 / 60; headInfo(); physics(1 / 60, true); } };
 window.__view = (x, z, yaw, pitch, h) => { G.viewH = h; setPlayer(x, z, yaw); desk.pitch = pitch; ball.place(x + -Math.sin(yaw) * 2, z + -Math.cos(yaw) * 2); };
-window.VRCM = { G, ball, feet, CONFIG, calib, loco, menu, camera, renderer, scene };
+window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, menu, camera, renderer, scene };

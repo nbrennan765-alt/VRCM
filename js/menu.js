@@ -17,7 +17,7 @@ const PW = 1.5, PH = PW * CH / CW;      // panel size in metres
 const BLUE = '#0a1f5c', BLUE2 = '#06143d', ACCENT = '#fde047';
 
 export const BOOT_COLOURS = [['Turquoise', 0x19c6d0], ['Red', 0xe11d48], ['Black', 0x16181d], ['White', 0xf1f5f9], ['Gold', 0xf2b705], ['Green', 0x22c55e], ['Pink', 0xf472b6]];
-export const SOCK_COLOURS = [['Grey', 0x2d2f34], ['White', 0xf1f5f9], ['Black', 0x0f1115], ['Red', 0xb91c1c], ['Blue', 0x1d4ed8], ['Yellow', 0xfacc15]];
+export const SOCK_COLOURS = [['Black', 0x17181c], ['Purple', 0x5b2bb5], ['Grey', 0x2d2f34], ['White', 0xf1f5f9], ['Red', 0xb91c1c], ['Blue', 0x1d4ed8], ['Yellow', 0xfacc15]];
 
 export class Menu {
   constructor(scene, actions) {

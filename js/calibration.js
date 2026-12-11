@@ -71,6 +71,13 @@ export class Calibration {
       const wantRight = side === 'left' ? -0.11 : 0.11, wantFwd = 0.02;
       this.data.offset[side] = { x: wantRight - right, z: wantFwd - fwd };
       this.data.restY[side] = c.y;
+      // resting tilt of the controller = boot flat on the floor
+      const q = input[side].quat;
+      if (q) {
+        const fy = 2 * (q.y * q.z - q.w * q.x) * -1; // y of (0,0,-1) rotated by q
+        this.data.restPitch = this.data.restPitch || {};
+        this.data.restPitch[side] = Math.asin(Math.max(-1, Math.min(1, fy)));
+      }
     }
     this.data.heightTrim = 0; this.data.spacingTrim = 1; this.data.done = true;
     this.data.headY = headWorld.y; // standing height → leg length
