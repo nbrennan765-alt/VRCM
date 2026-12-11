@@ -1,2 +1,64 @@
-# VRCM
-This game is going to be like a vr career mode! With leagues teams and working you way to the top !
+# VRCM – Virtual Reality Career Mode
+Stage 1: training pitch (WebXR + Three.js, for Meta Quest 3)
+
+## Files and where they go
+```
+vrcm/
+├── index.html          start screen, loads everything
+├── README.md           this file
+├── css/style.css       start screen + touch buttons
+└── js/
+    ├── main.js         game loop: ties everything together
+    ├── config.js       ALL tunable numbers (speeds, ball, feet, dash, ratings)
+    ├── world.js        pitch, lines, goals, nets, stands, lights
+    ├── ball.js         ball physics (drag, spin/curl, bounce, rolling)
+    ├── feet.js         controllers → virtual boots, boot–ball contact
+    ├── input.js        reads Quest 3 controller buttons/sticks/positions
+    ├── locomotion.js   arm-swing running, sprint-with-ball, keeper dash
+    ├── calibration.js  A+X calibration, boot height/spacing trims
+    ├── hud.js          floating info panel in VR
+    └── desktop.js      Test mode for phone/laptop (no headset)
+```
+Keep the folders exactly like this. Nothing to install: Three.js loads from a CDN.
+
+## Put it online from your iPhone (free, GitHub Pages)
+WebXR needs an https:// address, so the game must be hosted.
+1. In Safari, sign up at github.com.
+2. Tap **+ → New repository**, name it `vrcm`, set it to **Public**, tick **Add a README**, then tap **Create**.
+3. Save `vrcm.zip` to the Files app, then tap it once to unzip it.
+4. In the repo, tap **Add file → Upload files**, choose everything inside the unzipped folder (index.html, README.md, css, js), and tap **Commit changes**.
+   Check that the repo shows `css/` and `js/` as folders. If Safari flattens the folders, use **Add file → Create new file** and type `js/main.js` as the name (the slash makes the folder), then paste in the code.
+5. Go to **Settings → Pages**, set Source to **Deploy from a branch** with branch **main** and folder **/ (root)**, then tap **Save**.
+6. After 1–2 minutes your game is at `https://YOUR-USERNAME.github.io/vrcm/`
+
+## Play on the Quest 3
+1. Put on the headset and open the **Browser** app.
+2. Type `YOUR-USERNAME.github.io/vrcm` and bookmark it.
+3. Choose Outfield or Goalkeeper, then press **Enter VR**. Allow the VR permission.
+4. Stand up straight with your arms relaxed, then hold **A + X** to calibrate.
+
+## Updating the game
+Edit a file on GitHub (open it, then tap the pencil icon), then commit. Reload the page on the Quest after about a minute.
+
+## Controls
+| Action | Quest 3 |
+|---|---|
+| Calibrate boots | Stand straight, arms by your sides, hold A + X |
+| Run | Swing your arms (small swings jog, big swings sprint) |
+| Sprint with the ball | Hold Grip (10 s max, then jog only) |
+| Dribble | Touch the ball with the controllers (your boots) |
+| Shoot | Hold Trigger near the ball, then swing through it |
+| Keeper dash | Trigger away from the ball, inside your own box only, 5 s cooldown |
+| Keeper practice shot | Click the left stick |
+| Ball to your feet | B |
+| Snap turn | Right stick left/right |
+| Reset position | Click the right stick |
+| Boot height / spacing | Hold X + left stick up/down, or X + right stick left/right |
+
+## Status (honest)
+- Tested in a desktop browser: the page loads, Test mode runs, kicks and ball physics work, and the keeper dash rules work.
+- **Not yet tested on a Quest 3.** The VR code follows the WebXR standard, but expect to tune the numbers in `config.js` (swing thresholds, kick gains) after your first session.
+- iPhone Safari has no WebXR, so on the phone you only get Test mode.
+
+## Coming in later stages
+Goalkeeper hands plus the Y hands↔feet toggle and diving · AI teammates and opponents · matches · career mode (youth academy, transfers, training, ratings 60→99) · English divisions from the National League to the Premier League with promotion and relegation · fictional clubs, badges and kits.
