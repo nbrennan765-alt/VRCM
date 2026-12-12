@@ -20,6 +20,34 @@ export const FORMATION = [
   [-0.95, 0], [-0.62, -0.66], [-0.66, -0.24], [-0.66, 0.24], [-0.62, 0.66],
   [-0.28, -0.34], [-0.42, 0], [-0.28, 0.34], [0.02, -0.64], [0.1, 0], [0.02, 0.64],
 ];
+// Career difficulty. 'theirs' = the other team, 'mine' = your AI teammates.
+//   speed: running speed ×   error: passing/shooting inaccuracy ×   shoot: how often they shoot ×
+//   tackle: winning tackles ×   save: keeper save chance +   think: extra hesitation (s)   floor/cap: team strength
+export const DIFFICULTY = {
+  beginner: {
+    name: 'Beginner', desc: 'The other team is bad at everything; your team is OK',
+    theirs: { speed: 0.78, error: 2.6, shoot: 0.45, tackle: 0.45, save: -0.22, think: 0.45, cap: 58, shift: -8 },
+    mine: { speed: 1, error: 1, shoot: 1, tackle: 1, save: 0, think: 0, floor: 74 },
+  },
+  intermediate: {
+    name: 'Intermediate', desc: 'Decent AI. A weak team against a strong team gets cooked',
+    theirs: { speed: 0.92, error: 1.5, shoot: 0.8, tackle: 0.8, save: -0.07, think: 0.15, shift: -4 },
+    mine: { speed: 0.95, error: 1.3, shoot: 0.9, tackle: 0.85, save: -0.04, think: 0.1, shift: -4 },
+  },
+  expert: {
+    name: 'Expert', desc: 'Full-strength AI (the hardest)',
+    theirs: { speed: 1, error: 1, shoot: 1, tackle: 1, save: 0, think: 0 },
+    mine: { speed: 1, error: 1, shoot: 1, tackle: 1, save: 0, think: 0 },
+  },
+};
+// a team's strength after difficulty
+export function levelStrength(s, side) {
+  if (side.floor) s = Math.max(s, side.floor);
+  if (side.shift) s += side.shift;
+  if (side.cap) s = Math.min(s, side.cap);
+  return s;
+}
+
 const LINE = ['GK', 'DEF', 'DEF', 'DEF', 'DEF', 'MID', 'MID', 'MID', 'FWD', 'FWD', 'FWD'];
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = THREE.MathUtils.clamp;
@@ -156,10 +184,13 @@ export class Match {
       for (let slot = 0; slot < 11; slot++) {
         if (team === 0 && slot === opts.userSlot) continue; // that's you
         const s = opts.strengths[team] + rnd(-3, 3);
+        // difficulty: how sharp the OTHER team is (and on Beginner your teammates are solid)
+        const ai = (opts.ai || DIFFICULTY.expert)[team === 0 ? 'mine' : 'theirs'];
         const mesh = buildPlayer(slot === 0 ? gkMats[team] : mats[team], slot, slot === 0);
         this.group.add(mesh);
-        const p = { team, slot, line: LINE[slot], gk: slot === 0, mesh, skill: s,
-          speed: (5.6 + (s - 60) * 0.06) * rnd(0.96, 1.04), pos: new THREE.Vector3(), vel: new THREE.Vector3(), cool: 0, phase: Math.random() * 6 };
+        const p = { team, slot, line: LINE[slot], gk: slot === 0, mesh, skill: s, ai,
+          // speed in line with your own jog 3.6 / sprint ~6 m/s
+          speed: (4.6 + (s - 60) * 0.05) * rnd(0.96, 1.04) * ai.speed, pos: new THREE.Vector3(), vel: new THREE.Vector3(), cool: 0, phase: Math.random() * 6 };
         this.players.push(p);
         this.colliders.push({ p, a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.2, soft: true, bounce: 0.3 });
       }
@@ -241,7 +272,7 @@ export class Match {
   // ---------- AI actions (they move the ball by kicking it) ----------
   kickTo(p, ball, target, speed, lift, time) {
     const dx = target.x - ball.pos.x, dz = target.z - ball.pos.z, d = Math.hypot(dx, dz) || 1;
-    const err = (1 - clamp(p.skill, 40, 99) / 100) * 0.1;
+    const err = (1 - clamp(p.skill, 40, 99) / 100) * 0.1 * p.ai.error;
     const a = Math.atan2(dz, dx) + rnd(-err, err);
     ball.vel.set(Math.cos(a) * speed, lift, Math.sin(a) * speed);
     ball.spin.set(0, rnd(-8, 8), 0);
@@ -297,7 +328,7 @@ export class Match {
       if (du > 2 && du < 50) { this.callT = 0; return this.pass(p, ball, user, time, user); }
     }
     // shoot?
-    if (toGoal < 34 && Math.random() < (toGoal < 14 ? 0.92 : toGoal < 22 ? 0.7 : p.line === 'FWD' ? 0.45 : 0.22)) return this.shoot(p, ball, time);
+    if (toGoal < 34 && Math.random() < (toGoal < 14 ? 0.92 : toGoal < 22 ? 0.7 : p.line === 'FWD' ? 0.45 : 0.22) * p.ai.shoot) return this.shoot(p, ball, time);
     // pass?
     const pressured = nearestOpp < 3;
     if (pressured || Math.random() < (p.line === 'DEF' ? 0.75 : p.line === 'MID' ? 0.5 : 0.25)) {
@@ -403,10 +434,11 @@ export class Match {
           const lt = this.lastTouch;
           const carrier = lt.team !== p.team && time - lt.t < 0.8 ? (lt.user ? user : lt.p) : null;
           if (carrier && Math.hypot(carrier.pos.x - ball.pos.x, carrier.pos.z - ball.pos.z) < 1.6) {
-            const chance = clamp(lt.user ? 0.3 : 0.4 + (p.skill - carrier.skill) * 0.02, 0.15, 0.7);
+            const chance = clamp(lt.user ? 0.3 : 0.4 + (p.skill - carrier.skill) * 0.02, 0.15, 0.7) * p.ai.tackle;
             if (Math.random() > chance) { p.cool = 0.7; this.animate(p, ball, dt); continue; }
           }
           this.decide(p, ball, time, user);
+          p.cool += p.ai.think; // weaker AI hesitates before its next action
         }
       }
       this.animate(p, ball, dt);
@@ -457,7 +489,7 @@ export class Match {
       let save = true;
       if (sp > 10 && this.shot && !this.shot.decided) {
         this.shot.decided = true;
-        save = Math.random() < clamp(0.45 + (p.skill - 75) * 0.015 - (sp - 18) * 0.03, 0.12, 0.8);
+        save = Math.random() < clamp(0.45 + (p.skill - 75) * 0.015 - (sp - 18) * 0.03 + p.ai.save, 0.05, 0.8);
       } else if (this.shot && this.shot.decided && sp > 10) save = false; // already beaten
       if (save) {
         if (sp < 21) { this.held = p; p.holdT = 1.3; this.say(sp > 10 ? 'Great save!' : ''); }

@@ -79,6 +79,24 @@ export function simulate(home, away, strengths) {
   return [poisson(1.45 * Math.exp(0.38 * r) + 0.1), poisson(1.15 * Math.exp(-0.38 * r))];
 }
 
+// FC CUP: the top 8 of the Prem AND the top 8 of the Championship (after gameweek 2) — a
+// 16-club knockout. Cup games are more random than league games, so upsets happen.
+export const CUP_ROUNDS = [
+  { name: 'Round of 16', week: 3 }, { name: 'Quarter-final', week: 12 },
+  { name: 'Semi-final', week: 22 }, { name: 'Final', week: 32 },
+];
+export function simulateCup(home, away, strengths) {
+  const r = (strengths[home] - strengths[away]) / 10 * 0.55;      // strength matters less in the cup
+  let hg = poisson(1.35 * Math.exp(0.38 * r) + 0.1), ag = poisson(1.2 * Math.exp(-0.38 * r) + 0.1);
+  let pens = null;
+  if (hg === ag) {                                                  // draw → penalties (nearly a coin flip)
+    const homeWins = Math.random() < 0.5 + r * 0.05;
+    pens = homeWins ? [5, 4] : [4, 5];
+    if (Math.random() < 0.4) pens = homeWins ? [4, 3] : [3, 4];
+  }
+  return { hg, ag, pens };
+}
+
 export class Career {
   constructor() { this.data = null; this.load(); }
 
@@ -94,6 +112,8 @@ export class Career {
   upgradeSave() {
     const D = this.data;
     for (const t of TEAMS) if (D.strengths[t.id] === undefined) D.strengths[t.id] = t.strength;
+    if (!D.difficulty) D.difficulty = 'expert';              // older careers keep today's AI
+    if (D.cup === undefined) D.cup = null;
     if (!D.divs) {
       D.divs = {};
       for (const t of TEAMS) D.divs[t.id] = t.div;
@@ -103,16 +123,17 @@ export class Career {
       for (let w = 0; w < D.week; w++) this.playRound(2, w, null);
       delete D.fixtures; delete D.results; delete D.table;
       D.v = 2;
-      this.save();
     }
+    if (!D.cup && D.week >= 2 && D.week < 38) this.drawCup();   // join this season's FC Cup
+    this.save();
   }
 
-  start(pos, clubId) {
+  start(pos, clubId, difficulty = 'intermediate') {
     const strengths = {}, divs = {};
     for (const t of TEAMS) { strengths[t.id] = t.strength; divs[t.id] = t.div; }
     const ids = (d) => TEAMS.filter((t) => divs[t.id] === d).map((t) => t.id);
     this.data = {
-      v: 2, season: 1, week: 0, club: clubId, strengths, divs,
+      v: 2, season: 1, week: 0, club: clubId, strengths, divs, difficulty, cup: null,
       player: { pos, attrs: { pace: 60, shooting: 60, passing: 60, dribbling: 60, stamina: 60, defending: 60 }, points: 0 },
       seasonStats: { apps: 0, goals: 0, assists: 0, ratingSum: 0, cleanSheets: 0 },
       careerStats: { apps: 0, goals: 0, assists: 0, trophies: 0, promotions: 0 },
@@ -160,6 +181,7 @@ export class Career {
 
   // Called after you finish your match. perf = { goals, assists, rating }
   finishMatch(hg, ag, perf) {
+    if (this.cupRoundDue && !this.cupTie()) this.playCupRound();   // cup games you're not in
     const D = this.data, fx = this.nextFixture(), myDiv = this.div;
     let results = [];
     for (const div of [1, 2]) {
@@ -177,9 +199,94 @@ export class Career {
     S.apps++; S.goals += perf.goals; S.assists += perf.assists; S.ratingSum += perf.rating; if (clean) S.cleanSheets++;
     D.careerStats.apps++; D.careerStats.goals += perf.goals; D.careerStats.assists += perf.assists;
     D.week++;
+    if (D.week === 2 && !D.cup) this.drawCup();
     this.save();
     return { outcome, earned, mine, theirs, clean, results };
   }
+
+  // ---------- FC Cup ----------
+  drawCup() {
+    const D = this.data;
+    const entrants = [...this.sortedTable(1).slice(0, 8), ...this.sortedTable(2).slice(0, 8)].map((r) => r.team.id);
+    // normally rounds are GW 3, 12, 22, 32; a career joining later gets them pushed back
+    const shift = Math.max(0, D.week + 1 - CUP_ROUNDS[0].week);
+    if (CUP_ROUNDS[CUP_ROUNDS.length - 1].week + shift > 38) return; // too late for a cup this season
+    D.cup = { entrants, round: 0, rounds: CUP_ROUNDS.map((r) => ({ ...r, week: r.week + shift, ties: [], done: false })), winner: null };
+    this.makeTies(entrants.sort(() => Math.random() - 0.5));
+  }
+  makeTies(ids) {
+    const R = this.data.cup.rounds[this.data.cup.round];
+    R.ties = [];
+    for (let i = 0; i < ids.length; i += 2) R.ties.push({ h: ids[i], a: ids[i + 1], hg: null, ag: null, pens: null, winner: null });
+  }
+  // the cup round due this gameweek (if any, and not played yet)
+  get cupRoundDue() {
+    const C = this.data.cup;
+    if (!C || C.winner) return null;
+    const R = C.rounds[C.round];
+    return R && !R.done && R.week === this.data.week + 1 ? R : null;
+  }
+  // your cup tie this gameweek (null if you're not in it / already out)
+  cupTie() {
+    const R = this.cupRoundDue;
+    if (!R) return null;
+    const t = R.ties.find((x) => x.h === this.data.club || x.a === this.data.club);
+    if (!t || t.winner) return null;
+    const isHome = t.h === this.data.club;
+    return { round: R.name, isHome, home: t.h, away: t.a, opponent: teamById(isHome ? t.a : t.h), final: R.name === 'Final' };
+  }
+  get inCup() {
+    const C = this.data.cup;
+    if (!C) return false;
+    if (C.winner) return C.winner === this.data.club;
+    const R = C.rounds[C.round];
+    return !!R && R.ties.some((t) => (t.h === this.data.club || t.a === this.data.club));
+  }
+  // play out this gameweek's cup round. mine = your score { hg, ag } (home/away) if you played
+  playCupRound(mine = null) {
+    const C = this.data.cup, R = this.cupRoundDue;
+    if (!R) return null;
+    let you = null;
+    for (const t of R.ties) {
+      if (t.winner) continue;
+      const isYours = mine && (t.h === this.data.club || t.a === this.data.club);
+      let res;
+      if (isYours) {
+        res = { hg: mine.hg, ag: mine.ag, pens: null };
+        if (mine.hg === mine.ag) {             // you drew: penalty shootout (a bit better with more shooting)
+          const youHome = t.h === this.data.club;
+          const youWin = Math.random() < 0.5 + (this.data.player.attrs.shooting - 60) / 200;
+          res.pens = (youWin === youHome) ? [5, 4] : [4, 5];
+        }
+      } else res = simulateCup(t.h, t.a, this.data.strengths);
+      Object.assign(t, res);
+      t.winner = res.hg > res.ag ? t.h : res.hg < res.ag ? t.a : res.pens[0] > res.pens[1] ? t.h : t.a;
+      if (isYours) you = { won: t.winner === this.data.club, ...t };
+    }
+    R.done = true;
+    const winners = R.ties.map((t) => t.winner);
+    if (winners.length === 1) {
+      C.winner = winners[0];
+      if (C.winner === this.data.club) this.data.careerStats.trophies++;
+    } else { C.round++; this.makeTies(winners); }
+    this.save();
+    return you;
+  }
+  // after your cup match: points like a league game (+3 bonus for going through, +10 for lifting the cup)
+  finishCupMatch(hg, ag, perf) {
+    const tie = this.cupTie();
+    const you = this.playCupRound({ hg, ag });
+    const mine = tie.isHome ? hg : ag, theirs = tie.isHome ? ag : hg;
+    const D = this.data, line = positionById(D.player.pos).line;
+    const clean = theirs === 0 && (line === 'GK' || line === 'DEF');
+    const earned = 2 + perf.goals * 3 + perf.assists * 2 + (you.won ? 3 : 0) + (you.won && tie.final ? 10 : 0) + (clean ? 2 : 0);
+    D.player.points += earned;
+    D.careerStats.goals += perf.goals; D.careerStats.assists += perf.assists; D.careerStats.apps++;
+    this.save();
+    return { outcome: you.won ? 'W' : 'L', earned, mine, theirs, clean, pens: you.pens, won: you.won, round: tie.round, final: tie.final, cup: true };
+  }
+
+  setDifficulty(level) { this.data.difficulty = level; this.save(); }
 
   upgrade(attr) {
     const P = this.data.player;
@@ -199,7 +306,9 @@ export class Career {
     const champions = pos === 1;
     const { up, down } = this.movers();
     const promoted = up.includes(D.club), relegated = down.includes(D.club);
-    D.history.push({ season: D.season, club: D.club, div, pos, ...D.seasonStats, champions, promoted, relegated });
+    const cupWinner = D.cup && D.cup.winner;
+    D.history.push({ season: D.season, club: D.club, div, pos, ...D.seasonStats, champions, promoted, relegated, cupWinner, wonCup: cupWinner === D.club });
+    D.cup = null;
     if (champions && div === 1) D.careerStats.trophies++;
     if (promoted) D.careerStats.promotions = (D.careerStats.promotions || 0) + 1;
     for (const id of up) D.divs[id] = 1;

@@ -9,7 +9,9 @@
 // `actions` that main.js gives it.
 // ============================================================
 import * as THREE from 'three';
-import { TEAMS, badgeCanvas } from './teams.js';
+import { TEAMS, badgeCanvas, teamById } from './teams.js';
+const teamObj = (id) => teamById(id);
+const teamName = (id) => (teamById(id) || { name: id }).name;
 import { POSITIONS, ATTRS } from './career.js';
 
 const CW = 1024, CH = 704;              // canvas pixels
@@ -212,17 +214,26 @@ export class Menu {
     }
 
     // ---------- career: new player ----------
+    if (this.screen === 'newlevel') {
+      title('New career', 'Step 1 of 3 · Choose your difficulty');
+      const LV = st.levels;
+      ['beginner', 'intermediate', 'expert'].forEach((id, i) => {
+        btn(LV[id].name, 56, 176 + i * 128, CW - 112, 112, () => { A.pickLevel(id); this.go('newpos'); }, { sub: LV[id].desc, size: 38, primary: id === 'intermediate' });
+      });
+      text('You can change this later in your career hub.', 58, 590, 22, '#93c5fd', 'left', '400');
+      backTo('main');
+    }
     if (this.screen === 'newpos') {
-      title('New career', 'Step 1 of 2 · Choose your position');
+      title('New career', 'Step 2 of 3 · Choose your position');
       POSITIONS.forEach((p, i) => {
         const x = 56 + (i % 3) * 312, y = 180 + Math.floor(i / 3) * 128;
         btn(p.id, x, y, 288, 108, () => { A.pickPos(p.id); this.go('newclub'); }, { sub: p.name, size: 40 });
       });
       text('You start at 60 overall. Your AI teammates play every other position.', 58, 590, 22, '#93c5fd', 'left', '400');
-      backTo('main');
+      backTo('newlevel');
     }
     if (this.screen === 'newclub') {
-      title('New career', 'Step 2 of 2 · Choose your club');
+      title('New career', 'Step 3 of 3 · Choose your club');
       const cdiv = this.clubDiv || 1;
       btn('Prem', CW - 56 - 420, 60, 200, 60, () => { this.clubDiv = 1; this.draw(); }, { selected: cdiv === 1, size: 26 });
       btn('Championship', CW - 56 - 210, 60, 210, 60, () => { this.clubDiv = 2; this.draw(); }, { selected: cdiv === 2, size: 24 });
@@ -246,11 +257,11 @@ export class Menu {
       text(C.clubName, 186, 64, 44, '#fff', 'left', '900');
       text(`${C.divName} · Season ${C.season} · GW ${Math.min(38, C.week + 1)}/38 · ${ord(C.position)}${C.goingUp ? ' (promotion zone)' : C.goingDown ? ' (relegation zone)' : ''}`, 188, 112, 24, C.goingUp ? '#86efac' : C.goingDown ? '#fca5a5' : '#93c5fd');
       text(`${st.name || 'Player'} · ${C.posName} · ${C.overall} overall · ${C.points} upgrade point${C.points === 1 ? '' : 's'}`, 188, 146, 24, '#e0e7ff');
-      if (C.next) {
-        const nx = 56, ny = 186;
-        g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, nx, ny, CW - 112, 150, 18); g.fill();
-        text(`Gameweek ${C.next.week} · ${C.next.isHome ? 'Home' : 'Away'}`, nx + 24, ny + 28, 22, '#93c5fd');
-        const home = C.next.isHome ? C.club : C.next.opponent, away = C.next.isHome ? C.next.opponent : C.club;
+      if (C.next || C.cupTie) {
+        const nx = 56, ny = 186, N = C.cupTie || C.next;
+        g.fillStyle = C.cupTie ? 'rgba(250,204,21,0.16)' : 'rgba(255,255,255,0.08)'; round(g, nx, ny, CW - 112, 150, 18); g.fill();
+        text(C.cupTie ? `FC CUP · ${C.cupTie.round}${C.cupTie.final ? ' at Blue City Arena' : ` · ${N.isHome ? 'Home' : 'Away'}`}` : `Gameweek ${C.next.week} · ${C.next.isHome ? 'Home' : 'Away'}`, nx + 24, ny + 28, 22, C.cupTie ? '#facc15' : '#93c5fd', 'left', C.cupTie ? '900' : '600');
+        const home = N.isHome ? C.club : N.opponent, away = N.isHome ? N.opponent : C.club;
         badge(home, nx + 40, ny + 46, 90); text(home.name, nx + 146, ny + 92, 26, '#fff', 'left', '800');
         text('v', CW / 2, ny + 92, 34, '#facc15', 'center', '900');
         badge(away, CW - nx - 130, ny + 46, 90); text(away.name, CW - nx - 146, ny + 92, 26, '#fff', 'right', '800');
@@ -266,7 +277,12 @@ export class Menu {
       btn('Upgrade stats', 56, 470, 440, 100, () => this.go('upgrade'), { sub: `${C.points} point${C.points === 1 ? '' : 's'} to spend` });
       btn('Fixtures & results', CW - 56 - 440, 470, 440, 100, () => { this.page = Math.floor(Math.min(37, C.week) / 10); this.go('fixtures'); }, { sub: `${C.stats.goals} goals · ${C.stats.assists} assists` });
       backTo('main');
-      btn('New career', CW - 56 - 200, CH - 104, 200, 72, () => this.go('resetconfirm'), { size: 24 });
+      btn(`Difficulty: ${C.levels[C.difficulty].name}`, 272, CH - 104, 290, 72, () => {
+        const order = ['beginner', 'intermediate', 'expert'];
+        A.setDifficulty(order[(order.indexOf(C.difficulty) + 1) % 3]); this.draw();
+      }, { size: 22 });
+      btn(C.inCup ? 'FC Cup ★' : 'FC Cup', 578, CH - 104, 180, 72, () => { this.cupRound = C.cup ? C.cup.round : 0; this.go('cup'); }, { size: 24, selected: !!C.cupTie });
+      btn('New career', CW - 56 - 190, CH - 104, 190, 72, () => this.go('resetconfirm'), { size: 22 });
     }
     if (this.screen === 'resetconfirm') {
       title('Start a new career?', 'Your current career will be deleted');
@@ -334,6 +350,29 @@ export class Menu {
       backTo('hub');
     }
 
+    // ---------- FC Cup ----------
+    if (this.screen === 'cup' && C) {
+      title('FC Cup', !C.cup ? 'Top 8 of the Prem + top 8 of the Championship · drawn after gameweek 2'
+        : C.cup.winner ? `Winners: ${teamName(C.cup.winner)}` : C.inCup ? `You're in the ${C.cup.rounds[C.cup.round].name}!` : 'Knockout cup · surprises happen');
+      if (C.cup) {
+        const R = C.cup.rounds;
+        const cr = Math.min(this.cupRound ?? C.cup.round, R.length - 1);
+        R.forEach((r, i) => btn(r.name, 56 + i * 232, 172, 216, 56, () => { this.cupRound = i; this.draw(); }, { selected: i === cr, size: 22 }));
+        const ties = R[cr].ties;
+        text(ties.length ? `Gameweek ${R[cr].week}${R[cr].name === 'Final' ? ' · Blue City Arena' : ''}` : `Gameweek ${R[cr].week} · drawn when the round before is finished`, 58, 254, 20, '#93c5fd', 'left', '600');
+        ties.forEach((t, i) => {
+          const y = 276 + i * 40, mine = t.h === C.club.id || t.a === C.club.id;
+          if (mine) { g.fillStyle = 'rgba(253,224,71,0.22)'; g.fillRect(40, y, CW - 80, 36); }
+          const H = teamObj(t.h), Aw = teamObj(t.a);
+          badge(H, 300 - 34, y + 3, 30); text(H.name, 300 - 42, y + 18, 19, t.winner === t.h ? '#fff' : '#cbd5e1', 'right', t.winner === t.h ? '800' : '500');
+          badge(Aw, 724 + 4, y + 3, 30); text(Aw.name, 724 + 42, y + 18, 19, t.winner === t.a ? '#fff' : '#cbd5e1', 'left', t.winner === t.a ? '800' : '500');
+          text(t.winner ? `${t.hg} – ${t.ag}` : 'v', CW / 2, y + 18, 22, '#fff', 'center', '900');
+          if (t.pens) text(`(${t.pens[0]}–${t.pens[1]} pens)`, CW / 2 + 70, y + 18, 15, '#facc15', 'left', '700');
+        });
+      }
+      backTo('hub');
+    }
+
     // ---------- full time ----------
     if (this.screen === 'fulltime' && st.fulltime) {
       const F = st.fulltime;
@@ -342,7 +381,12 @@ export class Menu {
       text(`${F.hg} – ${F.ag}`, CW / 2, 160, 96, '#fff', 'center', '900');
       text(F.home.name, 185, 248, 22, '#fff', 'center', '700'); text(F.away.name, CW - 185, 248, 22, '#fff', 'center', '700');
       const col = F.outcome === 'W' ? '#22c55e' : F.outcome === 'L' ? '#ef4444' : '#e5e7eb';
-      text(F.outcome === 'W' ? 'WIN' : F.outcome === 'L' ? 'LOSS' : 'DRAW', CW / 2, 250, 30, col, 'center', '900');
+      if (F.cup) {
+        const pens = F.cup.pens ? ` (${F.cup.pens[0]}–${F.cup.pens[1]} on penalties)` : '';
+        const msg = F.cup.won ? (F.cup.final ? 'FC CUP WINNERS!' : `THROUGH!${pens}`) : `Knocked out${pens}`;
+        text(`FC Cup · ${F.cup.round}`, CW / 2, 86, 22, '#facc15', 'center', '800');
+        text(msg, CW / 2, 250, 30, F.cup.won ? '#22c55e' : '#ef4444', 'center', '900');
+      } else text(F.outcome === 'W' ? 'WIN' : F.outcome === 'L' ? 'LOSS' : 'DRAW', CW / 2, 250, 30, col, 'center', '900');
       g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 290, CW - 112, 170, 18); g.fill();
       text(`Your rating: ${F.rating.toFixed(1)}`, 90, 330, 32, '#fff', 'left', '900');
       text(`Goals ${F.goals} · Assists ${F.assists}${F.clean ? ' · Clean sheet' : ''}`, 90, 378, 26, '#e0e7ff', 'left', '600');

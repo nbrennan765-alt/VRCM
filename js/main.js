@@ -21,8 +21,8 @@ import { Gloves } from './gloves.js';
 import { makeCrowdBuffer, makeCheerBuffer } from './crowd.js';
 import { checkName } from './names.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
-import { Match } from './match.js';
-import { Career, positionById, overall, POSITIONS, UP_DOWN } from './career.js';
+import { Match, DIFFICULTY, levelStrength } from './match.js';
+import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup } from './career.js';
 import { TEAMS, teamById, homeKit, awayKit, venueTier } from './teams.js';
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
@@ -133,6 +133,7 @@ const menu = new Menu(scene, {
     inVR: G.mode === 'vr',
     mapId: world.id, mapName: mapLabel(world.id),
     ball: prefs.ball, balls: BALLS, teams: TEAMS, name: prefs.name,
+    levels: DIFFICULTY,
     loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
     role: prefs.role, roleName: prefs.role === 'keeper' ? 'Goalkeeper' : 'Outfield',
@@ -164,10 +165,12 @@ const menu = new Menu(scene, {
   },
   exit: () => { menu.close(); toMenu(); },
   // ---- career mode ----
-  openCareer: () => menu.go(career.exists ? 'hub' : 'newpos'),
+  openCareer: () => menu.go(career.exists ? 'hub' : 'newlevel'),
   pickPos: (id) => { G.newPos = id; },
-  startCareer: (clubId) => { career.start(G.newPos || 'ST', clubId); menu.go('hub'); },
-  resetCareer: () => { career.reset(); menu.go('newpos'); },
+  startCareer: (clubId) => { career.start(G.newPos || 'ST', clubId, G.newLevel || 'intermediate'); menu.go('hub'); },
+  pickLevel: (lv) => { G.newLevel = lv; },
+  setDifficulty: (lv) => { career.setDifficulty(lv); },
+  resetCareer: () => { career.reset(); menu.go('newlevel'); },
   playMatch: () => startMatch(),
   resume: () => menu.close(),
   quitMatch: () => { stopMatch(); menu.go('hub'); },
@@ -399,35 +402,41 @@ function careerSummary() {
   return { club, clubName: club.name, season: D.season, week: D.week, position: pos, row: table[pos - 1], table, next, fixtures,
     div: career.div, divName: career.divName, tables: { 1: career.sortedTable(1), 2: career.sortedTable(2) }, upDown: UP_DOWN,
     goingUp: movers.up.includes(D.club), goingDown: movers.down.includes(D.club), last: D.history[D.history.length - 1] || null,
+    cupTie: career.cupTie(), cup: D.cup, inCup: career.inCup, difficulty: D.difficulty || 'expert', levels: DIFFICULTY,
     posName: positionById(D.player.pos).name, overall: overall(D.player), points: D.player.points, attrs: D.player.attrs, stats: D.seasonStats };
 }
 function matchLine() {
   const m = G.match, c = career.club, o = m.opponent;
-  return `${c.short} ${m.score[0]} – ${m.score[1]} ${o.short} · ${m.minute || 0}'`;
+  return `${m.cup ? 'FC Cup · ' : ''}${c.short} ${m.score[0]} – ${m.score[1]} ${o.short} · ${m.minute || 0}'`;
 }
 function startMatch() {
-  const fx = career.nextFixture(); if (!fx) return;
+  // an FC Cup tie this gameweek comes first, then the league game
+  const cupTie = career.cupTie();
+  const fx = cupTie || career.nextFixture(); if (!fx) return;
   const club = career.club, opp = fx.opponent, D = career.data;
   const kits = fx.isHome ? [homeKit(club), awayKit(club, opp)] : [awayKit(opp, club), homeKit(opp)];
   // matches are played at the home team's own stadium
-  const homeTeam = fx.isHome ? club : opp;
+  // (the FC Cup final is at the biggest ground in the game: Blue City Arena)
+  const homeTeam = cupTie && cupTie.final ? teamById('mblue') : fx.isHome ? club : opp;
   loadMap('stadium', false, { team: homeTeam, tier: venueTier(homeTeam) });
   // your career stats drive how you play
   savedRatings = { ...CONFIG.ratings, touchGain: CONFIG.feet.touchGain, radius: CONFIG.feet.radius, dash: CONFIG.move.dashBoost };
   Object.assign(CONFIG.ratings, D.player.attrs);
   const r01 = (v) => Math.min(1, Math.max(0, (v - 40) / 59));
-  CONFIG.feet.touchGain = 1.3 + r01(D.player.attrs.passing) * 0.35;
-  CONFIG.feet.radius = 0.055 + r01(D.player.attrs.defending) * 0.015;
+  // passing makes normal touches a bit crisper (relative to the normal setting — don't
+  // overwrite it, or kicks in matches get far too strong); defending = longer keeper dash
+  CONFIG.feet.touchGain = savedRatings.touchGain * (0.92 + r01(D.player.attrs.passing) * 0.2);
   CONFIG.move.dashBoost = 4 + r01(D.player.attrs.defending) * 1.5;
   const pos = positionById(D.player.pos);
   CONFIG.role = pos.id === 'GK' ? 'keeper' : 'outfield';
   G.match = new Match({
-    scene, kits, strengths: [D.strengths[club.id], D.strengths[opp.id]], userSlot: pos.slot, minutes: 6,
+    scene, kits, userSlot: pos.slot, minutes: 6, ai: DIFFICULTY[D.difficulty || 'expert'],
+    strengths: [levelStrength(D.strengths[club.id], DIFFICULTY[D.difficulty || 'expert'].mine), levelStrength(D.strengths[opp.id], DIFFICULTY[D.difficulty || 'expert'].theirs)],
     onGoal: (team) => { sound.cheer(); sound.roar(); world.celebrate(); },
     onWhistle: () => sound.post(),
     onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7),
   });
-  G.match.opponent = opp; G.match.isHome = fx.isHome;
+  G.match.opponent = opp; G.match.isHome = fx.isHome; G.match.fx = fx; G.match.cup = cupTie ? cupTie.round : null;
   // you start in your position (in your own half for kick-off)
   const v = new THREE.Vector3();
   G.match.homePos(0, pos.slot, v);
@@ -450,14 +459,16 @@ function stopMatch() {
   world.screen.show('VRCM', 'MATCH DAY');
 }
 function endMatch() {
-  const m = G.match, fx = career.nextFixture();
+  const m = G.match, fx = m.fx || career.nextFixture();
   const mine = m.score[0], theirs = m.score[1];
   const hg = fx.isHome ? mine : theirs, ag = fx.isHome ? theirs : mine;
   const line = positionById(career.data.player.pos).line;
   const rating = m.userRating(mine > theirs, mine < theirs, theirs === 0, line);
-  const res = career.finishMatch(hg, ag, { goals: m.userStats.goals, assists: m.userStats.assists, rating });
+  const perf = { goals: m.userStats.goals, assists: m.userStats.assists, rating };
+  const res = m.cup ? career.finishCupMatch(hg, ag, perf) : career.finishMatch(hg, ag, perf);
   G.fulltime = { home: teamById(fx.home), away: teamById(fx.away), hg, ag, outcome: res.outcome, rating,
-    goals: m.userStats.goals, assists: m.userStats.assists, earned: res.earned, clean: res.clean, position: career.position() };
+    goals: m.userStats.goals, assists: m.userStats.assists, earned: res.earned, clean: res.clean, position: career.position(),
+    cup: res.cup ? { round: res.round, won: res.won, pens: res.pens, final: res.final } : null };
   stopMatch();
   openMenu('fulltime');
 }
@@ -930,6 +941,7 @@ function makeSound() {
 // debug helpers (used for screenshots)
 window.__setMap = (id) => { loadMap(id); placeForRole(); };
 window.__venue = (id) => { const t = teamById(id); loadMap('stadium', false, { team: t, tier: venueTier(t) }); placeForRole(); };
+window.__cupSim = (h, a, st) => simulateCup(h, a, st);
 window.__sim = (secs) => { for (let t = 0; t < secs; t += 1 / 60) { G.time += 1 / 60; headInfo(); physics(1 / 60, true); } };
 window.__view = (x, z, yaw, pitch, h) => { G.viewH = h; setPlayer(x, z, yaw); desk.pitch = pitch; ball.place(x + -Math.sin(yaw) * 2, z + -Math.cos(yaw) * 2); };
 window.__vr = { get input() { return input; }, step: (dt) => stepVR(dt), rig };
