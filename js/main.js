@@ -533,8 +533,6 @@ renderer.setAnimationLoop(() => {
   if (G.mode === 'vr') stepVR(dt);
   else if (G.mode === 'desktop') stepDesktop(dt);
   if (G.mode !== 'menu') online.update(dt);
-  // voice chat screen: refresh the "talking" lights a few times a second
-  if (menu.isOpen && menu.screen === 'voice') { G.voiceRedraw = (G.voiceRedraw || 0) - dt; if (G.voiceRedraw <= 0) { G.voiceRedraw = 0.25; menu.draw(); } }
   else { // menu: slow orbit camera
     const a = G.time * 0.05;
     rig.rotation.y = 0;
@@ -544,6 +542,9 @@ renderer.setAnimationLoop(() => {
     camera.position.set(0, 14, 0);
     physics(dt, false);
   }
+  // voice chat screen: refresh the "talking" lights a few times a second
+  // (its own if — NOT part of the if/else above, or the menu camera would grab you every frame)
+  if (menu.isOpen && menu.screen === 'voice') { G.voiceRedraw = (G.voiceRedraw || 0) - dt; if (G.voiceRedraw <= 0) { G.voiceRedraw = 0.25; menu.draw(); } }
   // hide the HUD while you look down at your feet/ball, so it never blocks dribbling
   camera.getWorldDirection(v);
   hud.mesh.visible = G.mode !== 'menu' && v.y > -0.5 && !menu.isOpen;
