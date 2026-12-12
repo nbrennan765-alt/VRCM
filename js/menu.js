@@ -10,6 +10,8 @@
 // ============================================================
 import * as THREE from 'three';
 import { TEAMS, badgeCanvas, teamById } from './teams.js';
+import { drawHatIcon } from './hats.js';
+import { VERSION, NEWS } from './news.js';
 const teamObj = (id) => teamById(id);
 const teamName = (id) => (teamById(id) || { name: id }).name;
 import { POSITIONS, ATTRS } from './career.js';
@@ -20,6 +22,21 @@ const BLUE = '#0a1f5c', BLUE2 = '#06143d', ACCENT = '#fde047';
 
 export const BOOT_COLOURS = [['Turquoise', 0x19c6d0], ['Red', 0xe11d48], ['Black', 0x16181d], ['White', 0xf1f5f9], ['Gold', 0xf2b705], ['Green', 0x22c55e], ['Pink', 0xf472b6]];
 export const SOCK_COLOURS = [['Black', 0x17181c], ['Purple', 0x5b2bb5], ['Grey', 0x2d2f34], ['White', 0xf1f5f9], ['Red', 0xb91c1c], ['Blue', 0x1d4ed8], ['Yellow', 0xfacc15]];
+
+// little side-on picture of a boot in a design (Store cards)
+function drawBootIcon(g, d, cx, cy, s) {
+  const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+  g.save(); g.translate(cx, cy); g.scale(s / 100, s / 100);
+  g.fillStyle = hex(d.upper);
+  g.beginPath(); g.moveTo(-48, 14); g.quadraticCurveTo(-52, -6, -30, -10); g.lineTo(10, -18);
+  g.quadraticCurveTo(26, -44, 42, -34); g.lineTo(46, 14); g.closePath(); g.fill();
+  g.fillStyle = hex(d.panel); g.beginPath(); g.moveTo(-6, -15); g.lineTo(14, -20); g.lineTo(18, -10); g.lineTo(-4, -6); g.closePath(); g.fill();
+  g.strokeStyle = hex(d.accent); g.lineWidth = 4; g.beginPath(); g.moveTo(-34, 4); g.quadraticCurveTo(0, -4, 40, -8); g.stroke();
+  g.lineWidth = 2.5; g.beginPath(); g.moveTo(-30, 9); g.quadraticCurveTo(0, 2, 41, -1); g.stroke();
+  g.fillStyle = hex(d.plate); g.fillRect(-50, 14, 98, 7);
+  g.fillStyle = '#facc15'; for (let i = 0; i < 5; i++) g.fillRect(-42 + i * 20, 21, 7, 5);
+  g.restore();
+}
 
 // little picture of a ball for the Locker: shaded sphere with its panel colours
 function drawBallIcon(g, b, cx, cy, r) {
@@ -199,15 +216,17 @@ export class Menu {
       btn('Quit match', 56, 340, 440, 112, () => this.go('quitconfirm'), { sub: 'The result won\'t count' });
       text('A = call for the ball · Grip = sprint · Hold Y = this menu', CW / 2, CH - 60, 24, '#93c5fd', 'center', '400');
     } else if (this.screen === 'main') {
-      title('VRCM', 'Virtual Reality Career Mode');
+      title('VRCM', `Virtual Reality Career Mode · Version ${VERSION}`);
+      btn("What's new", CW - 56 - 230, 48, 230, 64, () => this.go('news'), { size: 26, primary: false, selected: true });
       const bw = 440, bh = 96, x1 = 56, x2 = CW - 56 - bw;
-      btn('Career mode', x1, 172, bw, bh, () => A.openCareer(), { primary: true, sub: C ? `${C.clubName} · Season ${C.season}` : 'Division 1 · 11 v 11' });
+      btn('Career mode', x1, 172, bw, bh, () => A.openCareer(), { primary: true, sub: C ? `${C.clubName} · Season ${C.season}` : 'Prem, Championship & FC Cup' });
       btn('Free play', x2, 172, bw, bh, () => A.freePlay(), { sub: `${st.mapName} · ${st.roleName}` });
       btn('Maps', x1, 280, bw, bh, () => this.go('maps'), { sub: st.mapName });
       btn('Locker', x2, 280, bw, bh, () => this.go('locker'), { sub: 'Your balls · ' + (st.balls.find((b) => b.id === st.ball) || st.balls[0]).name });
       btn('Customise player', x1, 388, bw, bh, () => this.go('custom'), { sub: 'Boots, socks, position' });
       btn('Settings', x2, 388, bw, bh, () => this.go('settings'), { sub: 'Calibrate, turning, speed' });
-      btn(st.inVR ? 'Exit VR' : 'Exit test mode', CW / 2 - 220, 496, 440, 84, () => A.exit(), { sub: 'Back to start screen', size: 30 });
+      btn('Store', x1, 496, bw, 84, () => { this.shopTab = this.shopTab || 'boots'; this.go('shop'); }, { sub: `🪙 ${st.coins} coins · boots & balls`, size: 30 });
+      btn(st.inVR ? 'Exit VR' : 'Exit test mode', x2, 496, bw, 84, () => A.exit(), { sub: 'Back to start screen', size: 30 });
       g.fillStyle = '#93c5fd'; g.font = '24px sans-serif'; g.textAlign = 'center';
       g.fillText(st.inVR ? 'Point with a controller and pull the trigger · Hold Y to open this menu' : 'Tap a button · Menu button opens this again', CW / 2, CH - 40);
     }
@@ -395,7 +414,7 @@ export class Menu {
       g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 290, CW - 112, 170, 18); g.fill();
       text(`Your rating: ${F.rating.toFixed(1)}`, 90, 330, 32, '#fff', 'left', '900');
       text(`Goals ${F.goals} · Assists ${F.assists}${F.clean ? ' · Clean sheet' : ''}`, 90, 378, 26, '#e0e7ff', 'left', '600');
-      text(`+${F.earned} upgrade points`, 90, 424, 28, '#facc15', 'left', '800');
+      text(`+${F.earned} upgrade points${F.coins ? `  ·  +${F.coins} coins` : ''}`, 90, 424, 28, '#facc15', 'left', '800');
       text(`League position: ${ord(F.position)}`, CW - 90, 330, 28, '#fff', 'right', '800');
       btn('Continue', CW - 56 - 300, CH - 104, 300, 72, () => this.go('hub'), { primary: true, size: 30 });
       btn('Upgrade stats', 56, CH - 104, 300, 72, () => this.go('upgrade'), { size: 28 });
@@ -451,20 +470,79 @@ export class Menu {
       back();
     }
 
+    // ---------- What's new ----------
+    if (this.screen === 'news') {
+      const N = NEWS[0];
+      title("What's new", `${N.title} · the latest changes in VRCM`);
+      N.items.forEach((t, i) => {
+        const y = 186 + i * 31;
+        g.fillStyle = ACCENT; g.beginPath(); g.arc(70, y, 5, 0, Math.PI * 2); g.fill();
+        text(t, 88, y, 21, '#e0e7ff', 'left', '500');
+      });
+      back();
+    }
+
+    // ---------- VRCM Store ----------
+    if (this.screen === 'shop') {
+      title('VRCM Store', 'Original VRCM boots & balls');
+      text(`🪙 ${st.coins}`, CW - 60, 70, 40, '#facc15', 'right', '900');
+      text('coins', CW - 60, 108, 20, '#93c5fd', 'right', '600');
+      const tab = this.shopTab || 'boots';
+      btn('Boots', 56, 168, 200, 56, () => { this.shopTab = 'boots'; this.shopMsg = ''; this.draw(); }, { selected: tab === 'boots', size: 26 });
+      btn('Balls', 270, 168, 200, 56, () => { this.shopTab = 'balls'; this.shopMsg = ''; this.draw(); }, { selected: tab === 'balls', size: 26 });
+      btn('Hats', 484, 168, 200, 56, () => { this.shopTab = 'hats'; this.shopMsg = ''; this.draw(); }, { selected: tab === 'hats', size: 26 });
+      if (this.shopMsg) text(this.shopMsg, CW - 60, 198, 22, this.shopMsgOk ? '#86efac' : '#fca5a5', 'right', '800');
+      const items = tab === 'boots' ? st.shopBoots : tab === 'hats' ? st.shopHats : st.shopBalls;
+      items.forEach((it, i) => {
+        const cols = 4, x = 56 + (i % cols) * 232, y = 244 + Math.floor(i / cols) * 168, w = 216, h = 156;
+        const owned = st.owned[tab].includes(it.id);
+        const using = tab === 'boots' ? st.bootDesign === it.id : tab === 'hats' ? st.hat === it.id : st.ball === it.id;
+        btn('', x, y, w, h, () => {
+          if (owned && tab === 'hats' && using) { A.equipHat(null); this.shopMsg = 'Hat off'; this.shopMsgOk = true; this.draw(); return; }
+          if (owned) { if (tab === 'boots') A.equipBoot(it.id); else if (tab === 'hats') A.equipHat(it.id); else A.setBall(it.id); this.shopMsg = `Now using ${it.name}`; this.shopMsgOk = true; this.draw(); return; }
+          this.buyItem = { kind: tab, it }; this.go('buy');
+        }, { size: 1, selected: using });
+        if (tab === 'boots') drawBootIcon(g, it, x + w / 2, y + 62, 150); else if (tab === 'hats') drawHatIcon(g, it.id, x + w / 2, y + 60, 120); else drawBallIcon(g, it, x + w / 2, y + 58, 40);
+        text(it.name, x + w / 2, y + 114, 22, '#fff', 'center', '800');
+        text(using ? 'In use' : owned ? 'Owned · tap to use' : `🪙 ${it.price}`, x + w / 2, y + 140, 19, using ? ACCENT : owned ? '#86efac' : '#facc15', 'center', '800');
+      });
+      text('Earn coins in career matches: playing, goals, assists, wins and cup runs.', 58, CH - 130, 19, '#93c5fd', 'left', '400');
+      back();
+    }
+    if (this.screen === 'buy' && this.buyItem) {
+      const { kind, it } = this.buyItem;
+      title(`Buy ${it.name}?`, `🪙 ${it.price} coins · you have ${st.coins}`);
+      if (kind === 'boots') drawBootIcon(g, it, CW / 2, 300, 360); else if (kind === 'hats') drawHatIcon(g, it.id, CW / 2, 320, 300); else drawBallIcon(g, it, CW / 2, 300, 100);
+      if (kind === 'hats') text('Other players will see it on you in multiplayer', CW / 2, 470, 22, '#93c5fd', 'center', '500');
+      btn('Buy', CW - 56 - 300, CH - 104, 300, 72, () => {
+        const r = A.buy(kind, it.id);
+        this.shopMsg = r.ok ? `Bought ${it.name}!` : r.reason; this.shopMsgOk = r.ok;
+        this.go('shop');
+      }, { primary: true, size: 32 });
+      btn('‹ Back', 56, CH - 104, 220, 72, () => this.go('shop'), { size: 30 });
+    }
+
     if (this.screen === 'custom') {
       title('Customise player');
       label('Name', 58, 150);
       text(st.name || 'Player', 220, 150, 34, '#fff', 'left', '800');
       btn('Change name', CW - 56 - 260, 112, 260, 54, () => { this.nameDraft = st.name || ''; this.nameMsg = ''; this.go('name'); }, { size: 28 });
       label('Boots', 58, 214);
-      BOOT_COLOURS.forEach(([n, c], i) => btn(n, 220 + i * 104, 176, 88, 76, () => A.setBoot(i), { swatch: c, selected: st.boot === i }));
+      BOOT_COLOURS.forEach(([n, c], i) => btn(n, 220 + i * 104, 176, 88, 76, () => A.setBoot(i), { swatch: c, selected: !st.bootDesign && st.boot === i }));
+      if (st.owned.boots.length) {
+        label('Store boots', 58, 524);
+        st.shopBoots.filter((b) => st.owned.boots.includes(b.id)).forEach((b, i) => {
+          btn('', 220 + i * 92, 498, 84, 54, () => A.equipBoot(b.id), { size: 1, selected: st.bootDesign === b.id });
+          drawBootIcon(g, b, 220 + i * 92 + 42, 522, 70);
+        });
+      }
       label('Socks', 58, 330);
       SOCK_COLOURS.forEach(([n, c], i) => btn(n, 220 + i * 104, 292, 88, 76, () => A.setSock(i), { swatch: c, selected: st.sock === i }));
       label('Position', 58, 446);
       btn('Outfield', 220, 408, 300, 76, () => A.setRole('outfield'), { selected: st.role === 'outfield', size: 30 });
       btn('Goalkeeper', 540, 408, 300, 76, () => A.setRole('keeper'), { selected: st.role === 'keeper', size: 30 });
       g.fillStyle = '#93c5fd'; g.font = '24px sans-serif'; g.textAlign = 'left';
-      g.fillText('Your name shows in career mode (and in multiplayer later).', 220, 540);
+      g.fillText('Your name shows in career mode (and in multiplayer later).', 290, 644);
       back();
     }
 

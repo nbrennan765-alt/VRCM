@@ -13,12 +13,15 @@
 // just: remove the old group, build the new one.
 // ============================================================
 import * as THREE from 'three';
+import { bootModel } from './feet.js';
+import { makeHat } from './hats.js';
+import { bootDesignById } from './shop.js';
 import { CONFIG } from './config.js';
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
 
 export const MAPS = [
-  { id: 'starter', name: 'Training stadium', desc: 'Starter map · night training in a stadium' },
+  { id: 'starter', name: 'VRCM Hub', desc: 'Starter map · training stadium + VRCM Store' },
   { id: 'stadium', name: 'Night stadium', desc: 'Big stadium, floodlights, full crowd' },
   { id: 'club', name: 'Club ground', desc: 'Small lower-league ground, daytime' },
   { id: 'training', name: 'Training ground', desc: 'Cones, mini goals, free-kick wall' },
@@ -64,7 +67,7 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     id: mapId, group: ctx.group, colliders: ctx.colliders, targets: ctx.targets,
     screen: ctx.screen || { show() {} }, walls: ctx.walls, outOfPlay: ctx.outOfPlay,
     ballStyle: ctx.ballStyle || 'classic', ballFeel: ctx.ballFeel || null,
-    ballLights: ctx.ballLights, crowd: ctx.crowd, exposure: ctx.exposure || 1,
+    ballLights: ctx.ballLights, crowd: ctx.crowd, exposure: ctx.exposure || 1, store: ctx.store || null,
     celebrate: () => { cheerT = 4; },
     update: (dt) => ctx.updaters.forEach((u) => u(dt)),
   };
@@ -341,13 +344,79 @@ function starter(scene, ctx) {
   floodlights(g, bowl, 11.6, 29.6);
   beams(g, bowl, 11.6, 29.6);
   ctx.ballLights = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => ({ pos: new THREE.Vector3(sx * (L / 2 + 20), 30, sz * (W / 2 + 20)) })));
-  ctx.screen = buildScreen(g, L / 2 + 26, 23.5, 16, 'VRCM', 'TRAINING');
+  ctx.screen = buildScreen(g, L / 2 + 26, 23.5, 16, 'VRCM', 'HUB');
   cornerFlags(g, ctx, 0xf97316);
   trainingKit(g, ctx);
+  storeKiosk(g, ctx, -14, -(W / 2 - 4.5), 0);  // VRCM STORE on the touchline side of the pitch
   ctx.outOfPlay = false;      // the ball bounces off the boards and stays in play
   ctx.walls = { x: L / 2 + 4, z: W / 2 + 4, h: 0.9 };
   ctx.crowd = 0.25;           // small crowd: quiet murmur
   ctx.exposure = 1.15;
+}
+
+// ============================================================
+// VRCM STORE kiosk (on the pitch in the Hub, like the VRFS store):
+// a tall glowing screen, three boots spinning on stands in front.
+// Walk up to it and press A (or use the Shop button in the menu).
+// ============================================================
+function storeKiosk(g, ctx, x, z, rotY) {
+  const grp = new THREE.Group(); grp.position.set(x, 0, z); grp.rotation.y = rotY; g.add(grp);
+  // screen texture
+  const { c, g: q } = hi(360, 600);
+  const bg = q.createLinearGradient(0, 0, 0, 600); bg.addColorStop(0, '#0b2a7a'); bg.addColorStop(1, '#06113a');
+  q.fillStyle = bg; q.fillRect(0, 0, 360, 600);
+  q.fillStyle = '#facc15'; q.fillRect(0, 0, 360, 10);
+  q.textAlign = 'center'; q.fillStyle = '#ffffff'; q.font = 'italic 900 64px sans-serif'; q.fillText('VRCM', 180, 92);
+  q.fillStyle = '#22d3ee'; q.font = '900 46px sans-serif'; q.fillText('STORE', 180, 146);
+  // a big boot drawing
+  q.save(); q.translate(180, 330); q.rotate(-0.15);
+  q.fillStyle = '#19c6d0'; q.beginPath(); q.moveTo(-130, 30); q.quadraticCurveTo(-140, -10, -90, -20); q.lineTo(30, -40);
+  q.quadraticCurveTo(70, -95, 110, -70); q.lineTo(120, 30); q.closePath(); q.fill();
+  q.fillStyle = '#0f172a'; q.fillRect(-135, 30, 260, 16);
+  q.fillStyle = '#facc15'; for (let i = 0; i < 6; i++) q.fillRect(-120 + i * 42, 46, 14, 12);
+  q.strokeStyle = '#ffffff'; q.lineWidth = 6; q.beginPath(); q.moveTo(-90, 8); q.quadraticCurveTo(0, -12, 100, -20); q.stroke();
+  q.restore();
+  q.fillStyle = '#ffffff'; q.font = 'bold 30px sans-serif'; q.fillText('New boots & balls', 180, 470);
+  q.fillStyle = '#facc15'; q.font = '900 34px sans-serif'; q.fillText('Press A to shop', 180, 540);
+  const tex = canvasTex(c);
+  const frame = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.5 });
+  const W2 = 3.6, H2 = 6;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W2 + 0.3, H2 + 0.3, 0.5), frame); body.position.y = H2 / 2 + 0.4; grp.add(body);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(W2, H2), new THREE.MeshBasicMaterial({ map: tex, fog: false }));
+  face.position.set(0, H2 / 2 + 0.4, 0.26); grp.add(face);
+  // neon edge
+  const neon = new THREE.MeshBasicMaterial({ color: 0x22d3ee, fog: false });
+  for (const [w, h, px, py] of [[W2 + 0.4, 0.06, 0, H2 + 0.6], [W2 + 0.4, 0.06, 0, 0.2], [0.06, H2 + 0.4, -(W2 / 2 + 0.2), H2 / 2 + 0.4], [0.06, H2 + 0.4, W2 / 2 + 0.2, H2 / 2 + 0.4]]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.06), neon); b.position.set(px, py, 0.28); grp.add(b);
+  }
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x38bdf8, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  glow.position.set(0, H2 / 2 + 0.4, 0.6); glow.scale.set(9, 9, 1); grp.add(glow);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.3, 3.2), frame); base.position.set(0, 0.15, 0.9); grp.add(base);
+  // three boots spinning on stands
+  const stands = [];
+  [['inferno', -1.6], ['galaxy', 0], ['volt', 1.6]].forEach(([id, sx]) => {
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.9, 24), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.2 }));
+    st.position.set(sx, 0.75, 1.6); grp.add(st);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.025, 8, 32), neon); ring.rotation.x = Math.PI / 2; ring.position.set(sx, 1.21, 1.6); grp.add(ring);
+    const boot = bootModel(bootDesignById(id)); boot.scale.setScalar(1.7); boot.position.set(sx, 1.42, 1.6); grp.add(boot);
+    stands.push(boot);
+  });
+  // the OG bucket hat on its own stand, left of the screen
+  const hs = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.38, 1.3, 24), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.2 }));
+  hs.position.set(-3.0, 0.95, 1.0); grp.add(hs);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 20, 14), new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6 }));
+  head.scale.set(0.95, 1.1, 1); head.position.set(-3.0, 1.72, 1.0); grp.add(head);
+  const hat = makeHat('og'); hat.scale.setScalar(1.6); hat.position.set(-3.0, 1.79, 1.0); grp.add(hat);
+  let t = 0;
+  ctx.updaters.push((dt) => { t += dt; stands.forEach((b, i) => { b.rotation.y = t * 0.8 + i * 2; b.position.y = 1.42 + Math.sin(t * 2 + i) * 0.04; }); hat.rotation.y = Math.sin(t * 0.6) * 0.9; });
+  // the ball bounces off the kiosk and stands
+  grp.updateMatrixWorld(true);
+  const wpos = (lx, ly, lz) => new THREE.Vector3(lx, ly, lz).applyMatrix4(grp.matrixWorld);
+  ctx.colliders.push({ a: wpos(-1.2, 0.2, 0), b: wpos(1.2, 0.2, 0), r: 0.5, soft: true, bounce: 0.4 });
+  for (const sx of [-1.6, 0, 1.6]) ctx.colliders.push({ a: wpos(sx, 0, 1.6), b: wpos(sx, 1.2, 1.6), r: 0.5, soft: true, bounce: 0.4 });
+  ctx.colliders.push({ a: wpos(-3, 0, 1), b: wpos(-3, 1.6, 1), r: 0.38, soft: true, bounce: 0.4 });
+  // where you stand to shop
+  ctx.store = { pos: wpos(0, 0, 3.2), radius: 3.2 };
 }
 
 // deep blue night sky with stars and a glow over the stadium

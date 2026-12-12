@@ -7,6 +7,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
+import { SHOP_BALLS } from './shop.js';
 
 const B = CONFIG.ball;
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
@@ -196,7 +197,8 @@ export const BALLS = [
   { id: 'street', name: 'Street', desc: 'Red & white', base: '#ffffff', panel: '#dc2626', seam: '#9ca3af', accent: '#fca5a5' },
   { id: 'retro', name: 'Retro', desc: 'Old leather', base: '#c8955a', panel: '#5b3a1e', seam: '#3b2410' },
 ];
-export const ballById = (id) => BALLS.find((b) => b.id === id) || BALLS[0];
+export const ALL_BALLS = [...BALLS, ...SHOP_BALLS];
+export const ballById = (id) => ALL_BALLS.find((b) => b.id === id) || BALLS[0];
 
 function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9ca3af', accent = null) {
   const W = 1024, H = 512, c = document.createElement('canvas'); // 2K-class ball texture

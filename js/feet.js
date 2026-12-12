@@ -407,6 +407,17 @@ function bootUpperGeometry(mirror) {
   return geo;
 }
 
+// A boot to show off (Store displays): right boot in a design / colour
+export function bootModel(design) {
+  const grp = makeBoot('right');
+  const u = grp.userData;
+  if (u.upperMat.map) u.upperMat.map.dispose();
+  u.upperMat.map = bootTexture(design.upper);
+  u.accentMat.color.set(design.accent); u.darkMat.color.set(design.panel); u.plateMat.color.set(design.plate);
+  grp.userData.body.position.y = 0;
+  return grp;
+}
+
 function makeBoot(side) {
   // VRFS-style speed boot (original VRCM design): chunky rounded upper, knitted ankle collar
   // the sock goes into, round badge on the outside, dark soleplate with gold studs.

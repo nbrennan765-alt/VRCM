@@ -20,6 +20,7 @@ import { Legs } from './legs.js';
 import { Gloves } from './gloves.js';
 import { makeCrowdBuffer, makeCheerBuffer } from './crowd.js';
 import { checkName } from './names.js';
+import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, bootDesignById, matchCoins } from './shop.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match, DIFFICULTY, levelStrength } from './match.js';
 import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup } from './career.js';
@@ -103,10 +104,13 @@ const legs = new Legs(scene);
 const gloves = new Gloves(scene); // goalkeeper hands (Y to switch)
 
 // ---------- saved player choices + settings ----------
-const prefs = { name: '', boot: 0, sock: 0, ball: 'classic', crowd: true, role: 'outfield', snap: 45, speed: 1, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
+const prefs = { name: '', coins: START_COINS, owned: { boots: [], balls: [], hats: [] }, bootDesign: null, hat: null, boot: 0, sock: 0, ball: 'classic', crowd: true, role: 'outfield', snap: 45, speed: 1, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('vrcm.prefs')) || {}); } catch (e) { /* ignore */ }
 if (prefs.quality !== 'normal') prefs.quality = '2k'; // older saves said 'sharp'
 if (prefs.name && !checkName(prefs.name).ok) prefs.name = '';
+if (!prefs.owned || !prefs.owned.boots) prefs.owned = { boots: [], balls: [], hats: [] };
+if (!prefs.owned.hats) prefs.owned.hats = [];
+if (!Number.isFinite(prefs.coins)) prefs.coins = START_COINS;
 const savePrefs = () => { try { localStorage.setItem('vrcm.prefs', JSON.stringify(prefs)); } catch (e) { /* ignore */ } };
 function applyPrefs() {
   CONFIG.role = prefs.role;
@@ -116,7 +120,9 @@ function applyPrefs() {
   sound.enabled = prefs.sound;
   sound.crowdEnabled = prefs.crowd;
   sound.crowd(prefs.sound && G_mode() !== 'menu' ? world.crowd : 0);
-  for (const f of Object.values(feet)) f.setColor(BOOT_COLOURS[prefs.boot][1]);
+  // boots: a design you bought in the Store, or one of the free colours
+  const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
+  for (const f of Object.values(feet)) { if (design) f.setColor(design.upper, design); else f.setColor(BOOT_COLOURS[prefs.boot][1]); }
   legs.setSockColor(SOCK_COLOURS[prefs.sock][1]);
   ball.setStyle(ballStyleNow());
 }
@@ -132,7 +138,8 @@ const menu = new Menu(scene, {
     fulltime: G.fulltime,
     inVR: G.mode === 'vr',
     mapId: world.id, mapName: mapLabel(world.id),
-    ball: prefs.ball, balls: BALLS, teams: TEAMS, name: prefs.name,
+    ball: prefs.ball, balls: [...BALLS, ...SHOP_BALLS.filter((b) => prefs.owned.balls.includes(b.id))], teams: TEAMS, name: prefs.name,
+    coins: prefs.coins, owned: prefs.owned, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS,
     levels: DIFFICULTY,
     loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
@@ -144,7 +151,20 @@ const menu = new Menu(scene, {
   freePlay: () => { menu.close(); placeForRole(); flash(G.mode === 'vr' ? 'Free play · hold Y for the menu' : 'Free play', '#93c5fd', 3); },
   setMap: (id) => { loadMap(id); placeForRole(); menuReopen(); },
   setRole: (r) => { prefs.role = r; savePrefs(); applyPrefs(); },
-  setBoot: (i) => { prefs.boot = i; savePrefs(); applyPrefs(); },
+  setBoot: (i) => { prefs.boot = i; prefs.bootDesign = null; savePrefs(); applyPrefs(); },
+  equipHat: (id) => { prefs.hat = id && prefs.owned.hats.includes(id) ? id : null; savePrefs(); },
+  equipBoot: (id) => { if (prefs.owned.boots.includes(id)) { prefs.bootDesign = id; savePrefs(); applyPrefs(); } },
+  // buy something in the Store: { ok } or { ok: false, reason }
+  buy: (kind, id) => {
+    const list = kind === 'boots' ? SHOP_BOOTS : kind === 'hats' ? SHOP_HATS : SHOP_BALLS, item = list.find((x) => x.id === id);
+    if (!item) return { ok: false, reason: 'Not found' };
+    if (prefs.owned[kind].includes(id)) return { ok: false, reason: 'You already own it' };
+    if (prefs.coins < item.price) return { ok: false, reason: `You need ${item.price - prefs.coins} more coins` };
+    prefs.coins -= item.price; prefs.owned[kind].push(id);
+    if (kind === 'boots') prefs.bootDesign = id; else if (kind === 'hats') prefs.hat = id; else prefs.ball = id;   // wear / use it straight away
+    savePrefs(); applyPrefs(); sound.roar();
+    return { ok: true };
+  },
   setSock: (i) => { prefs.sock = i; savePrefs(); applyPrefs(); },
   setBall: (id) => { prefs.ball = id; savePrefs(); applyPrefs(); },
   setName: (n) => { const r = checkName(n); if (r.ok) { prefs.name = r.name; savePrefs(); } return r; },
@@ -469,6 +489,8 @@ function endMatch() {
   G.fulltime = { home: teamById(fx.home), away: teamById(fx.away), hg, ag, outcome: res.outcome, rating,
     goals: m.userStats.goals, assists: m.userStats.assists, earned: res.earned, clean: res.clean, position: career.position(),
     cup: res.cup ? { round: res.round, won: res.won, pens: res.pens, final: res.final } : null };
+  const coins = matchCoins({ goals: m.userStats.goals, assists: m.userStats.assists, outcome: res.outcome, cupWin: res.cup && res.won, cupFinal: res.cup && res.final });
+  prefs.coins += coins; savePrefs(); G.fulltime.coins = coins;
   stopMatch();
   openMenu('fulltime');
 }
@@ -516,6 +538,7 @@ function stepVR(dt) {
   const carry = carrying();
 
   if (G.match && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) G.match.callForBall();
+  if (nearStore() && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) openMenu('shop');
 
   // --- goalkeepers: Y switches between gloves and feet ---
   if (!isKeeper) { if (gloves.held) gloves.release(ball); gloves.on = false; }
@@ -631,6 +654,16 @@ function snapTurn(a) {
   G.bodyYaw += a;
 }
 
+// standing at the VRCM Store (Hub map)? shows a prompt the first time you walk up
+function nearStore() {
+  const st = world.store;
+  if (!st || G.match) return false;
+  const near = Math.hypot(headWorld.x - st.pos.x, headWorld.z - st.pos.z) < st.radius;
+  if (near && !G.atStore) flash(G.mode === 'vr' ? 'VRCM Store · press A to shop' : 'VRCM Store · press C (Call) to shop', '#facc15', 3);
+  G.atStore = near;
+  return near;
+}
+
 function keepOnPitch() {
   rig.updateMatrixWorld(true);
   camera.getWorldPosition(headWorld);
@@ -674,6 +707,7 @@ function stepDesktop(dt) {
 
   if (ev.reset && !G.match) ballToFeet();
   if (ev.call && G.match) G.match.callForBall();
+  if (ev.call && nearStore() && !menu.isOpen) openMenu('shop');
   if (ev.kick !== null) desktopKick(ev.kick);
   physics(dt, true);
   hudUpdate(dt, { carry, isKeeper, inBox });
@@ -832,6 +866,7 @@ function practiceShot() {
 
 function hudUpdate(dt, { carry, isKeeper, inBox }) {
   sound.update(dt);
+  if (G.mode !== 'menu') nearStore();
   G.msgT = Math.max(0, G.msgT - dt);
   let message = '', color = '#fff';
   if (calib.msgT > 0) { message = calib.message; color = '#93c5fd'; }
@@ -941,6 +976,7 @@ function makeSound() {
 // debug helpers (used for screenshots)
 window.__setMap = (id) => { loadMap(id); placeForRole(); };
 window.__venue = (id) => { const t = teamById(id); loadMap('stadium', false, { team: t, tier: venueTier(t) }); placeForRole(); };
+window.__world = () => world;
 window.__cupSim = (h, a, st) => simulateCup(h, a, st);
 window.__sim = (secs) => { for (let t = 0; t < secs; t += 1 / 60) { G.time += 1 / 60; headInfo(); physics(1 / 60, true); } };
 window.__view = (x, z, yaw, pitch, h) => { G.viewH = h; setPlayer(x, z, yaw); desk.pitch = pitch; ball.place(x + -Math.sin(yaw) * 2, z + -Math.cos(yaw) * 2); };
