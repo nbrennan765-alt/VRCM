@@ -238,6 +238,55 @@ function shadeBoot(geo) {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
 }
 
+// Cross-section loft for the boot upper. t: 0 = toe tip, 1 = back of the heel.
+function bootUpperGeometry(mirror) {
+  const ST = 44, RS = 26, LEN = 0.27;
+  const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+  const halfW = (t) => {
+    let w = 0.03 + 0.014 * smooth(0.02, 0.3, t) - 0.008 * smooth(0.55, 0.95, t); // widest at the ball of the foot
+    if (t < 0.14) w *= Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.14, 2)));     // rounded toe
+    if (t > 0.93) w *= Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2))); // rounded heel
+    return w;
+  };
+  const height = (t) => {
+    let h = 0.026 + 0.03 * smooth(0.08, 0.5, t) + 0.024 * smooth(0.5, 0.85, t);    // toe → instep → ankle
+    if (t < 0.14) h *= 0.35 + 0.65 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.14, 2)));
+    if (t > 0.93) h *= 0.6 + 0.4 * Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2)));
+    return h;
+  };
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i <= ST; i++) {
+    const t = i / ST, z = -LEN / 2 + t * LEN;
+    const w = Math.max(halfW(t), 0.0005), h = Math.max(height(t), 0.001);
+    const tz = 0.004 * Math.sin(t * Math.PI) * mirror; // slight curve toward the big toe
+    for (let j = 0; j <= RS; j++) {
+      // j 0..RS goes round: outer side bottom → over the top → inner side bottom, then flat sole
+      const a = (j / RS) * Math.PI;
+      const c = Math.cos(a), sn = Math.sin(a);
+      const x = w * Math.sign(c) * Math.pow(Math.abs(c), 0.55) + tz;
+      const y = h * Math.pow(sn, 0.75);
+      pos.push(x, y, z); uv.push(j / RS * 2, t * 3);
+    }
+  }
+  const row = RS + 1;
+  for (let i = 0; i < ST; i++) for (let j = 0; j < RS; j++) {
+    const a = i * row + j, b = a + row;
+    idx.push(a, a + 1, b, b, a + 1, b + 1);
+  }
+  // flat sole underneath
+  const base = pos.length / 3;
+  for (let i = 0; i <= ST; i++) {
+    const t = i / ST, z = -LEN / 2 + t * LEN, w = Math.max(halfW(t), 0.0005);
+    pos.push(w, 0, z, -w, 0, z); uv.push(0, 0, 0, 0);
+  }
+  for (let i = 0; i < ST; i++) { const a = base + i * 2, b = a + 2; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  return geo;
+}
+
 function makeBoot(side) {
   // VRFS-style speed boot (original VRCM design): chunky rounded upper, knitted ankle collar
   // the sock goes into, round badge on the outside, dark soleplate with gold studs.
@@ -268,33 +317,24 @@ function makeBoot(side) {
   const plate = new THREE.Mesh(toFootSpace(new THREE.ExtrudeGeometry(foot(0.95), { depth: 0.011, bevelEnabled: false, curveSegments: 12 })), plateMat);
   plate.position.y = y0; body.add(plate);
 
-  // upper: smooth, puffy rounded shape, low-ish at the toe, rising to the ankle
-  const ug = toFootSpace(new THREE.ExtrudeGeometry(foot(0.9), { depth: 0.012, bevelEnabled: true, bevelThickness: 0.036, bevelSize: 0.011, bevelSegments: 8, curveSegments: 18 }));
-  const pa = ug.attributes.position;
-  for (let i = 0; i < pa.count; i++) {
-    const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
-    const heel = THREE.MathUtils.clamp((z + 0.135) / 0.27, 0, 1);       // 0 = toe, 1 = heel
-    if (y > 0) pa.setY(i, y * (0.95 + 0.75 * Math.pow(heel, 1.4)));       // big, rounded toe box rising to the ankle
-    else pa.setY(i, y * 0.22);                                            // flat underside
-    const toe = 1 - heel;
-    pa.setX(i, x * 1.0 * (1 - 0.15 * Math.pow(toe, 2.4)));               // chunky, rounded toe
-  }
-  ug.computeVertexNormals();
+  // upper: a real football-boot shape, built from cross-sections heel → toe
+  // (low rounded toe box, rising over the laces/instep to a firm heel counter)
+  const ug = bootUpperGeometry(mirror);
   shadeBoot(ug);
   const upper = new THREE.Mesh(ug, upperMat);
-  upper.position.y = y0 + 0.011 + 0.036 * 0.22; body.add(upper);
+  upper.position.y = y0 + 0.011; body.add(upper);
 
   // knitted ankle collar (same material) — the sock goes into this
-  const colG = new THREE.CylinderGeometry(0.042, 0.05, 0.09, 20, 1);
+  const colG = new THREE.CylinderGeometry(0.04, 0.045, 0.06, 20, 1);
   shadeBoot(colG);
   const collar = new THREE.Mesh(colG, upperMat);
-  collar.position.set(0, 0.038, 0.068); collar.rotation.x = 0.28; body.add(collar);
+  collar.position.set(0, y0 + 0.011 + 0.07, 0.085); collar.rotation.x = 0.22; body.add(collar);
 
   // round badge on the outside of the boot
   BADGE_TEX = BADGE_TEX || badgeTexture();
   const badge = new THREE.Mesh(new THREE.CircleGeometry(0.017, 20),
     new THREE.MeshStandardMaterial({ map: BADGE_TEX, roughness: 0.4, envMapIntensity: 0.4 }));
-  badge.position.set(0.05 * mirror, 0.012, 0.055);
+  badge.position.set(0.042 * mirror, y0 + 0.05, 0.07);
   badge.rotation.y = mirror * Math.PI / 2;
   body.add(badge);
 
