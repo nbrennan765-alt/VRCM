@@ -240,6 +240,7 @@ export class Match {
     if (taker) taker.pos.set(-this.dir(team) * 0.5, 0, 0);
     this.restart = { kind: 'kickoff', team, spot: new THREE.Vector3(0, CONFIG.ball.radius, 0), t: first ? 2.5 : 1.8, taker };
     this.frozen = true; this.held = null; this.shot = null;
+    this.koTaker = null;
     this.say(first ? 'Kick-off!' : 'Kick-off');
   }
 
@@ -258,11 +259,14 @@ export class Match {
 
   // the player touched the ball (called by main)
   userTouch(time) {
+    // you're taking OUR kick-off: it has to go backwards (checked next frame, once the ball moves)
+    if (this.restart && this.restart.kind === 'kickoff' && this.restart.team === 0) this.koUserCheck = 3;
     this.registerTouch(0, true, null, time);
     this.userStats.touches++;
     if (this.frozen && this.restart && this.restart.team === 0) { this.frozen = false; this.restart = null; }
   }
   registerTouch(team, user, p, t) {
+    if (this.koTaker && (user || p !== this.koTaker)) this.koTaker = null; // someone else touched it: taker can play again
     this.lastTouch = { team, user, p, t };
     const prev = this.touches[this.touches.length - 1];
     if (!prev || prev.user !== user || prev.p !== p) this.touches.push({ team, user, p, t });
@@ -374,6 +378,10 @@ export class Match {
     if (minute >= 90) { this.finished = true; this.frozen = true; this.say('Full time'); this.o.onWhistle?.('full'); return; }
     this.minute = minute;
 
+    if (this.koUserCheck > 0) {
+      this.koUserCheck--;
+      if (ball.vel.x * this.dir(0) > 0.3) { this.koUserCheck = 0; this.kickoff(0); this.say('Kick-off must be passed BACK — retake'); }
+    }
     // restarts: ball sits still on the spot until the taker plays it
     const R = this.restart;
     if (R) {
@@ -403,7 +411,7 @@ export class Match {
     for (let team = 0; team < 2; team++) {
       let best = null, bd = 1e9;
       for (const p of this.players) {
-        if (p.team !== team || p.gk) continue;
+        if (p.team !== team || p.gk || p === this.koTaker) continue;
         const d = p.pos.distanceTo(pred) - (p.receiveT > 0 ? 6 : 0);
         if (d < bd) { bd = d; best = p; }
       }
@@ -427,7 +435,7 @@ export class Match {
       }
       // on the ball: decide what to do
       if (this.callT > 0 && p.team === 0) p.cool = Math.min(p.cool, 0.05);
-      if (!R && !this.held && !p.gk && p.cool <= 0) {
+      if (!R && !this.held && !p.gk && p.cool <= 0 && p !== this.koTaker) {
         const d = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z);
         if (d < 0.9 && ball.pos.y < 0.9) {
           // tackling: if an opponent is dribbling it, it's a 50/50-ish challenge, not a free steal
@@ -443,6 +451,8 @@ export class Match {
       }
       this.animate(p, ball, dt);
     }
+    // kick-off: everyone stays in their own half (after moving, so nobody sneaks over)
+    if (R && R.kind === 'kickoff') { this.holdKickoffLines(); for (const p of this.players) p.mesh.position.set(p.pos.x, 0, p.pos.z); }
     // keep everyone on the pitch
     for (const p of this.players) { p.pos.x = clamp(p.pos.x, -L / 2 - 1, L / 2 + 1); p.pos.z = clamp(p.pos.z, -W / 2 - 1, W / 2 + 1); }
     // body colliders follow the players
@@ -522,6 +532,22 @@ export class Match {
     p.mesh.position.set(p.pos.x, 0, p.pos.z);
   }
 
+  // KICK-OFF RULES: nobody crosses the halfway line until the ball is kicked,
+  // and the other team stays out of the centre circle
+  holdKickoffLines() {
+    const R = this.restart;
+    if (!R || R.kind !== 'kickoff') return;
+    for (const p of this.players) {
+      if (p === R.taker) continue;
+      const d = this.dir(p.team);
+      if (p.pos.x * d > -0.6) p.pos.x = -0.6 * d;
+      if (p.team !== R.team) {
+        const r = Math.hypot(p.pos.x, p.pos.z);
+        if (r < 9.4) { const k = 9.4 / (r || 1); p.pos.x *= k; p.pos.z *= k; if (p.pos.x * d > -0.6) p.pos.x = -9.4 * d; }
+      }
+    }
+  }
+
   takeRestart(R, ball, user, time) {
     const p = R.taker, d = this.dir(R.team);
     this.restart = null; this.frozen = false;
@@ -529,8 +555,13 @@ export class Match {
     const mates = this.mates(R.team, user).filter((m) => m !== p && !m.gk);
     const nearest = mates.sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos));
     if (R.kind === 'kickoff') {
-      const back = nearest.find((m) => (m.pos.x - p.pos.x) * d < 0) || nearest[0];
-      this.kickTo(p, ball, back.pos, 9, 0.2, time);
+      // pass it BACK to a teammate in our own half (midfielders first); never forwards
+      const behind = nearest.filter((m) => (m.pos.x - p.pos.x) * d < -3);
+      const back = behind.find((m) => m.line === 'MID') || behind[0];
+      const target = back ? back.pos.clone() : new THREE.Vector3(-d * 12, 0, rnd(-6, 6));
+      if (back) back.receiveT = 1.5;
+      this.kickTo(p, ball, target, 10, 0.2, time);
+      this.koTaker = p; p.cool = 1.2;
     } else if (R.kind === 'throw') {
       this.lob(p, ball, (nearest[0] || p).pos, time, 11);
     } else if (R.kind === 'corner') {

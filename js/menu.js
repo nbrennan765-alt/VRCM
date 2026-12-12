@@ -184,6 +184,11 @@ export class Menu {
     const text = (t, x, y, size = 28, col = '#e0e7ff', align = 'left', weight = '600') => {
       g.fillStyle = col; g.font = `${weight} ${size}px sans-serif`; g.textAlign = align; g.textBaseline = 'middle'; g.fillText(t, x, y);
     };
+    const textFit = (t, x, y, maxW, size, col, align = 'left', weight = '700') => {
+      g.font = `${weight} ${size}px sans-serif`;
+      while (size > 11 && g.measureText(t).width > maxW) { size--; g.font = `${weight} ${size}px sans-serif`; }
+      text(t, x, y, size, col, align, weight);
+    };
     const backTo = (scr) => btn('‹ Back', 56, CH - 104, 200, 72, () => this.go(scr), { size: 30 });
     const C = st.career;
 
@@ -241,19 +246,19 @@ export class Menu {
         const x = 40 + (i % 5) * 190, y = 160 + Math.floor(i / 5) * 108;
         const hovered = this.items.length === this.hover;
         btn('', x, y, 176, 104, () => A.startCareer(t.id), { size: 1 });
-        badge(t, x + 8, y + 8, 60);
+        badge(t, x + 4, y + 4, 76);
         const words = t.name.split(' ');
         const l1 = words.slice(0, Math.ceil(words.length / 2)).join(' '), l2 = words.slice(Math.ceil(words.length / 2)).join(' ');
-        text(l1, x + 74, y + 30, 17, hovered ? '#fff' : '#e0e7ff', 'left', '700');
-        text(l2, x + 74, y + 52, 17, hovered ? '#fff' : '#e0e7ff', 'left', '700');
-        text('★ ' + t.strength, x + 74, y + 80, 16, '#facc15', 'left', '700');
+        textFit(l1, x + 82, y + 28, 90, 17, hovered ? '#fff' : '#e0e7ff');
+        textFit(l2, x + 82, y + 50, 90, 17, hovered ? '#fff' : '#e0e7ff');
+        text('★ ' + t.strength, x + 82, y + 78, 16, '#facc15', 'left', '700');
       });
       backTo('newpos');
     }
 
     // ---------- career hub ----------
     if (this.screen === 'hub' && C) {
-      badge(C.club, 48, 28, 120);
+      badge(C.club, 40, 20, 136);
       text(C.clubName, 186, 64, 44, '#fff', 'left', '900');
       text(`${C.divName} · Season ${C.season} · GW ${Math.min(38, C.week + 1)}/38 · ${ord(C.position)}${C.goingUp ? ' (promotion zone)' : C.goingDown ? ' (relegation zone)' : ''}`, 188, 112, 24, C.goingUp ? '#86efac' : C.goingDown ? '#fca5a5' : '#93c5fd');
       text(`${st.name || 'Player'} · ${C.posName} · ${C.overall} overall · ${C.points} upgrade point${C.points === 1 ? '' : 's'}`, 188, 146, 24, '#e0e7ff');
@@ -262,9 +267,9 @@ export class Menu {
         g.fillStyle = C.cupTie ? 'rgba(250,204,21,0.16)' : 'rgba(255,255,255,0.08)'; round(g, nx, ny, CW - 112, 150, 18); g.fill();
         text(C.cupTie ? `FC CUP · ${C.cupTie.round}${C.cupTie.final ? ' at Blue City Arena' : ` · ${N.isHome ? 'Home' : 'Away'}`}` : `Gameweek ${C.next.week} · ${C.next.isHome ? 'Home' : 'Away'}`, nx + 24, ny + 28, 22, C.cupTie ? '#facc15' : '#93c5fd', 'left', C.cupTie ? '900' : '600');
         const home = N.isHome ? C.club : N.opponent, away = N.isHome ? N.opponent : C.club;
-        badge(home, nx + 40, ny + 46, 90); text(home.name, nx + 146, ny + 92, 26, '#fff', 'left', '800');
+        badge(home, nx + 30, ny + 40, 104); text(home.name, nx + 146, ny + 92, 26, '#fff', 'left', '800');
         text('v', CW / 2, ny + 92, 34, '#facc15', 'center', '900');
-        badge(away, CW - nx - 130, ny + 46, 90); text(away.name, CW - nx - 146, ny + 92, 26, '#fff', 'right', '800');
+        badge(away, CW - nx - 134, ny + 40, 104); text(away.name, CW - nx - 146, ny + 92, 26, '#fff', 'right', '800');
         btn('Play match', 56, 356, 440, 100, () => A.playMatch(), { primary: true, sub: `3 min halves · 11 v 11 · A = call for the ball` });
       } else {
         g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 186, CW - 112, 150, 18); g.fill();
@@ -303,8 +308,8 @@ export class Menu {
         if ((td === 1 && i === 0) || (td === 2 && i < C.upDown)) { g.fillStyle = 'rgba(34,197,94,0.7)'; g.fillRect(40, y - 2, 8, 23); }
         if (td === 1 && i >= T.length - C.upDown) { g.fillStyle = 'rgba(239,68,68,0.7)'; g.fillRect(40, y - 2, 8, 23); }
         text(String(i + 1), 84, y + 10, 18, '#fff', 'right', '700');
-        badge(r.team, 96, y - 1, 21);
-        text(r.team.name, 126, y + 10, 18, me ? '#fde047' : '#fff', 'left', me ? '800' : '500');
+        badge(r.team, 94, y - 2, 25);
+        text(r.team.name, 128, y + 10, 18, me ? '#fde047' : '#fff', 'left', me ? '800' : '500');
         [r.p, r.w, r.d, r.l, (r.gd > 0 ? '+' : '') + r.gd, r.pts].forEach((v, k) => text(String(v), cols[k][1], y + 10, 18, k === 5 ? '#fff' : '#cbd5e1', 'right', k === 5 ? '800' : '500'));
       });
       btn(td === 1 ? 'View Championship ›' : 'View Prem ›', CW - 56 - 300, CH - 96, 300, 64, () => { this.tableDiv = td === 1 ? 2 : 1; this.draw(); }, { size: 24 });
@@ -361,11 +366,11 @@ export class Menu {
         const ties = R[cr].ties;
         text(ties.length ? `Gameweek ${R[cr].week}${R[cr].name === 'Final' ? ' · Blue City Arena' : ''}` : `Gameweek ${R[cr].week} · drawn when the round before is finished`, 58, 254, 20, '#93c5fd', 'left', '600');
         ties.forEach((t, i) => {
-          const y = 276 + i * 40, mine = t.h === C.club.id || t.a === C.club.id;
-          if (mine) { g.fillStyle = 'rgba(253,224,71,0.22)'; g.fillRect(40, y, CW - 80, 36); }
+          const y = 272 + i * 41, mine = t.h === C.club.id || t.a === C.club.id;
+          if (mine) { g.fillStyle = 'rgba(253,224,71,0.22)'; g.fillRect(40, y - 1, CW - 80, 40); }
           const H = teamObj(t.h), Aw = teamObj(t.a);
-          badge(H, 300 - 34, y + 3, 30); text(H.name, 300 - 42, y + 18, 19, t.winner === t.h ? '#fff' : '#cbd5e1', 'right', t.winner === t.h ? '800' : '500');
-          badge(Aw, 724 + 4, y + 3, 30); text(Aw.name, 724 + 42, y + 18, 19, t.winner === t.a ? '#fff' : '#cbd5e1', 'left', t.winner === t.a ? '800' : '500');
+          badge(H, 300 - 40, y - 1, 39); text(H.name, 300 - 48, y + 18, 19, t.winner === t.h ? '#fff' : '#cbd5e1', 'right', t.winner === t.h ? '800' : '500');
+          badge(Aw, 724 + 2, y - 1, 39); text(Aw.name, 724 + 48, y + 18, 19, t.winner === t.a ? '#fff' : '#cbd5e1', 'left', t.winner === t.a ? '800' : '500');
           text(t.winner ? `${t.hg} – ${t.ag}` : 'v', CW / 2, y + 18, 22, '#fff', 'center', '900');
           if (t.pens) text(`(${t.pens[0]}–${t.pens[1]} pens)`, CW / 2 + 70, y + 18, 15, '#facc15', 'left', '700');
         });
@@ -377,7 +382,7 @@ export class Menu {
     if (this.screen === 'fulltime' && st.fulltime) {
       const F = st.fulltime;
       text('FULL TIME', CW / 2, 52, 40, '#facc15', 'center', '900');
-      badge(F.home, 120, 90, 130); badge(F.away, CW - 250, 90, 130);
+      badge(F.home, 105, 80, 150); badge(F.away, CW - 255, 80, 150);
       text(`${F.hg} – ${F.ag}`, CW / 2, 160, 96, '#fff', 'center', '900');
       text(F.home.name, 185, 248, 22, '#fff', 'center', '700'); text(F.away.name, CW - 185, 248, 22, '#fff', 'center', '700');
       const col = F.outcome === 'W' ? '#22c55e' : F.outcome === 'L' ? '#ef4444' : '#e5e7eb';
@@ -420,12 +425,12 @@ export class Menu {
         const x = 40 + (i % 5) * 190, y = 164 + Math.floor(i / 5) * 104;
         const hovered = this.items.length === this.hover;
         btn('', x, y, 176, 96, () => { A.setVenue(t.id); this.draw(); }, { size: 1, selected: st.mapId === 'home:' + t.id });
-        badge(t, x + 8, y + 8, 56);
+        badge(t, x + 4, y + 4, 72);
         const words = t.name.split(' ');
         const l1 = words.slice(0, Math.ceil(words.length / 2)).join(' '), l2 = words.slice(Math.ceil(words.length / 2)).join(' ');
-        text(l1, x + 68, y + 30, 15, hovered ? '#fff' : '#e0e7ff', 'left', '700');
-        text(l2, x + 68, y + 52, 15, hovered ? '#fff' : '#e0e7ff', 'left', '700');
-        text(t.venue === 'elite' ? '★★★' : t.div === 2 ? (t.strength >= 71 ? 'small ground' : t.strength >= 68 ? 'medium ground' : 'little ground') : t.strength >= 80 ? '★★' : t.strength >= 74 ? '★' : 'small ground', x + 70, y + 76, 15, '#facc15', 'left', '700');
+        textFit(l1, x + 80, y + 26, 92, 16, hovered ? '#fff' : '#e0e7ff');
+        textFit(l2, x + 80, y + 48, 92, 16, hovered ? '#fff' : '#e0e7ff');
+        text(t.venue === 'elite' ? '★★★' : t.div === 2 ? (t.strength >= 71 ? 'small ground' : t.strength >= 68 ? 'medium ground' : 'little ground') : t.strength >= 80 ? '★★' : t.strength >= 74 ? '★' : 'small ground', x + 80, y + 74, 14, '#facc15', 'left', '700');
       });
       btn('Play here', CW - 56 - 300, CH - 104, 300, 72, () => A.freePlay(), { primary: true, size: 30 });
       backTo('maps');
