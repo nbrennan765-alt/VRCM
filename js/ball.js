@@ -38,10 +38,12 @@ export class Ball {
 
   // lights: list of { pos: Vector3 } (floodlight towers) or { dir: Vector3 } (the sun)
   setLights(lights) {
+    // one soft shadow straight under the ball (like VRFS), not one per floodlight
+    lights = [{ dir: new THREE.Vector3(0, 1, 0) }];
     this.lights = lights;
     while (this.shadows.length < lights.length) {
       const sh = new THREE.Mesh(new THREE.PlaneGeometry(this.r * 3.2, this.r * 3.2),
-        new THREE.MeshBasicMaterial({ map: this.shadowTex, transparent: true, opacity: 0.45, depthWrite: false }));
+        new THREE.MeshBasicMaterial({ map: this.shadowTex, transparent: true, opacity: 0.55, depthWrite: false }));
       sh.rotation.x = -Math.PI / 2; sh.renderOrder = 1;
       this.scene.add(sh); this.shadows.push(sh);
     }

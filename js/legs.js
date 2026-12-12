@@ -1,9 +1,8 @@
 // ============================================================
 // legs.js — VRFS-style lower legs.
 // No full leg: each boot has a knitted sock shin sticking out
-// of its ankle collar (about 36 cm). It is fixed to the boot,
-// so when you tilt or flip your foot, the shin goes with it,
-// exactly like VRFS. White band at the ankle, three white
+// of its ankle collar (about 36 cm), pointing up toward your
+// knee like VRFS (the ankle bends; the boot turns freely). White band at the ankle, three white
 // stripes near the top, and a dark open end at the top.
 // The shin is also a collider (see feet.js) — it can block
 // and knock the ball.
@@ -17,7 +16,7 @@ const ANKLE = new THREE.Vector3(0, 0.074, 0.111); // top of the boot collar (boo
 
 const e = new THREE.Euler(0, 0, 0, 'YXZ');
 const q = new THREE.Quaternion(), qt = new THREE.Quaternion();
-const ankle = new THREE.Vector3(), dir = new THREE.Vector3();
+const ankle = new THREE.Vector3(), dir = new THREE.Vector3(), hip = new THREE.Vector3(), up2 = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
 
 // soft vertical knit ribs, white so the material colour tints it
 function knitTexture() {
@@ -64,9 +63,13 @@ export class Legs {
 
   setSockColor(hex) { this.sockMat.color.setHex(hex); }
 
-  // The shin is rigid with the boot (same yaw and tilt), like VRFS.
-  // Also hands each foot its shin segment for collisions.
+  // Like VRFS: the sock comes out of the boot's ankle and always points toward your
+  // knee/hip (up toward you), so looking down you see the sock tops pointing at you.
+  // The boot itself still turns and tilts freely with the controller (the ankle bends).
   update(headWorld, bodyYaw, height, feet) {
+    const rx = Math.cos(bodyYaw), rz = -Math.sin(bodyYaw);
+    const fx = -Math.sin(bodyYaw), fz = -Math.cos(bodyYaw);
+    const hipY = Math.max(0.5, height * 0.5);
     for (const side of ['left', 'right']) {
       const shin = this.shins[side], f = feet[side];
       shin.visible = this.visible && f.visible;
@@ -75,11 +78,19 @@ export class Legs {
       e.set(f.pitch, f.yaw, 0, 'YXZ');
       q.setFromEuler(e);
       ankle.copy(ANKLE).applyQuaternion(q).add(f.pos);
-      qt.setFromAxisAngle(new THREE.Vector3(1, 0, 0), BACK_TILT); // lean back toward the heel
+      const s = side === 'left' ? -1 : 1;
+      // where your knee/hip is: under your head, a little to this side
+      hip.set(headWorld.x + rx * 0.12 * s - fx * 0.05, hipY, headWorld.z + rz * 0.12 * s - fz * 0.05);
+      dir.subVectors(hip, ankle);
+      if (dir.lengthSq() < 1e-4) dir.set(0, 1, 0);
+      dir.normalize();
+      // the ankle can only bend so far: blend toward the boot's own "up" if it would look broken
+      up2.set(0, 1, 0).applyQuaternion(q);
+      if (dir.dot(up2) < -0.2) dir.lerp(up2, 0.6).normalize();
+      qt.setFromUnitVectors(Y, dir);
       shin.position.copy(ankle);
-      shin.quaternion.copy(q).multiply(qt);
+      shin.quaternion.copy(qt);
       // collider: from just above the boot collar up the shin
-      dir.set(0, 1, 0).applyQuaternion(shin.quaternion);
       f.shinA.copy(ankle).addScaledVector(dir, 0.05);
       f.shinB.copy(ankle).addScaledVector(dir, SHIN_LENGTH - 0.03);
     }

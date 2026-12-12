@@ -204,7 +204,10 @@ export function footTarget(out, ctrlWorld, bodyYaw, calib, side, power) {
   const off = calib.offset[side];
   const rx = Math.cos(bodyYaw), rz = -Math.sin(bodyYaw);
   const fx = -Math.sin(bodyYaw), fz = -Math.cos(bodyYaw);
-  const lift = Math.max(0, ctrlWorld.y - calib.restY[side] + calib.heightTrim);
+  // small hand movements don't lift the boot (it stays planted on the grass, like VRFS);
+  // past the dead zone it rises smoothly
+  const raw = ctrlWorld.y - calib.restY[side] + calib.heightTrim, DZ = 0.07;
+  const lift = raw <= DZ ? 0 : raw < DZ * 2 ? (raw - DZ) * (raw - DZ) / (2 * DZ) * 2 : raw - DZ;
   const lat = off.x + (side === 'left' ? -1 : 1) * (calib.spacingTrim - 1) * 0.11; // stance width trim
   out.x = ctrlWorld.x + rx * lat + fx * off.z;
   out.z = ctrlWorld.z + rz * lat + fz * off.z;
