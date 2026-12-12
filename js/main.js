@@ -787,7 +787,7 @@ function makeSound() {
     let last = 0;
     for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
     const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
-    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
+    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 450; // soft, distant murmur (not wind)
     crowdGain = ac.createGain(); crowdGain.gain.value = 0;
     src.connect(f).connect(crowdGain).connect(ac.destination); src.start();
   };
@@ -797,18 +797,18 @@ function makeSound() {
       crowdLevel = level || 0;
       if (!ac) return;
       startCrowd();
-      crowdGain.gain.setTargetAtTime(api.enabled ? crowdLevel * 0.35 : 0, ac.currentTime, 0.5);
+      crowdGain.gain.setTargetAtTime(api.enabled ? crowdLevel * 0.06 : 0, ac.currentTime, 0.5);
     },
     roar() {
       if (!ac || !crowdGain || !api.enabled || !crowdLevel) return;
       const g = crowdGain.gain, now = ac.currentTime;
-      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * 1.4, now, 0.15); g.setTargetAtTime(crowdLevel * 0.35, now + 2.5, 1.2);
+      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * 0.45, now, 0.15); g.setTargetAtTime(crowdLevel * 0.06, now + 2.5, 1.2);
     },
     tick() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1400; g.gain.setValueAtTime(0.08, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.06); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.07); },
     unlock() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) { ac = null; } },
     kick(p) { noise(0.09, 180 + p * 200, 1.2, 0.5 + p); },
     post() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.3, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.5); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.5); },
-    whoosh() { noise(0.25, 900, 0.7, 0.4); },
+    whoosh() { noise(0.25, 900, 0.7, 0.15); },
     cheer() { noise(2.5, 1200, 0.4, 0.6); },
   };
   return api;

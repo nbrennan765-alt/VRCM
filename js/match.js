@@ -24,44 +24,95 @@ const LINE = ['GK', 'DEF', 'DEF', 'DEF', 'DEF', 'MID', 'MID', 'MID', 'FWD', 'FWD
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = THREE.MathUtils.clamp;
 
-// ---------- player models (simple athletic mannequins in team kit) ----------
+// ---------- player models (VRFS-style rounded footballers in team kit) ----------
+// Built from smooth, rounded parts: head with hair, shirt with collar + sleeves + number
+// on the back, shorts, skin, striped socks, rounded boots. Skin tone and hair vary.
+const cap = (r, len, rs = 12) => new THREE.CapsuleGeometry(r, len, 6, rs);
+const down = (geo, len) => { geo.translate(0, -len / 2, 0); return geo; };
 const GEO = {
-  torso: new THREE.CapsuleGeometry(0.17, 0.42, 4, 10),
-  shorts: new THREE.CylinderGeometry(0.19, 0.2, 0.26, 10),
-  thigh: (() => { const g = new THREE.CylinderGeometry(0.075, 0.06, 0.45, 8); g.translate(0, -0.225, 0); return g; })(),
-  shin: (() => { const g = new THREE.CylinderGeometry(0.058, 0.045, 0.45, 8); g.translate(0, -0.225, 0); return g; })(),
-  boot: (() => { const g = new THREE.BoxGeometry(0.1, 0.07, 0.26); g.translate(0, -0.035, 0.05); return g; })(),
-  arm: (() => { const g = new THREE.CylinderGeometry(0.05, 0.04, 0.62, 8); g.translate(0, -0.31, 0); return g; })(),
-  sleeve: (() => { const g = new THREE.CylinderGeometry(0.065, 0.06, 0.2, 8); g.translate(0, -0.1, 0); return g; })(),
-  head: new THREE.SphereGeometry(0.11, 14, 10),
-  neck: new THREE.CylinderGeometry(0.05, 0.055, 0.1, 8),
+  chest: (() => { const g = new THREE.CylinderGeometry(0.2, 0.15, 0.5, 18, 4); // wide shoulders, slim waist
+    const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i), x = p.getX(i), z = p.getZ(i);
+      const k = 1 + 0.12 * Math.cos((y / 0.5) * Math.PI); p.setXYZ(i, x * k, y, z * k * 0.62); }
+    g.computeVertexNormals(); return g; })(),
+  shoulders: (() => { const g = new THREE.SphereGeometry(0.2, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1.05, 0.45, 0.62); return g; })(),
+  collar: new THREE.TorusGeometry(0.06, 0.014, 8, 18),
+  shorts: (() => { const g = new THREE.CylinderGeometry(0.17, 0.19, 0.2, 18); g.scale(1, 1, 0.7); return g; })(),
+  shortLeg: down(new THREE.CylinderGeometry(0.085, 0.095, 0.2, 12), 0.2),
+  thigh: down(cap(0.068, 0.3), 0.42),
+  shin: down(new THREE.CylinderGeometry(0.058, 0.044, 0.4, 12), 0.4),
+  sockStripe: down(new THREE.CylinderGeometry(0.06, 0.059, 0.03, 12), 0.03),
+  boot: (() => { const g = cap(0.045, 0.16, 10); g.rotateX(Math.PI / 2); g.scale(1, 0.75, 1); g.translate(0, -0.035, 0.06); return g; })(),
+  sole: (() => { const g = new THREE.BoxGeometry(0.085, 0.015, 0.24); g.translate(0, -0.065, 0.06); return g; })(),
+  upperArm: down(cap(0.048, 0.22), 0.3),
+  sleeve: down(new THREE.CylinderGeometry(0.068, 0.062, 0.17, 12), 0.17),
+  foreArm: down(cap(0.04, 0.22), 0.28),
+  hand: new THREE.SphereGeometry(0.045, 10, 8),
+  glove: new THREE.SphereGeometry(0.065, 10, 8),
+  neck: new THREE.CylinderGeometry(0.05, 0.056, 0.1, 12),
+  head: new THREE.SphereGeometry(0.105, 20, 14),
+  hair: new THREE.SphereGeometry(0.11, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+  ear: new THREE.SphereGeometry(0.022, 8, 6),
+  numPlate: new THREE.PlaneGeometry(0.2, 0.2),
 };
-const SKIN = new THREE.MeshLambertMaterial({ color: 0x2d2f34 });
+const SKINS = [0x8d5524, 0xc68642, 0xe0ac69, 0xf1c27d, 0x5c3a21, 0xffdbac].map((c) => new THREE.MeshLambertMaterial({ color: c }));
+const HAIRS = [0x111111, 0x2b1a0e, 0x5a3a1a, 0x1a1a1a, 0xb8860b].map((c) => new THREE.MeshLambertMaterial({ color: c }));
+const SKIN = SKINS[0];
+const WHITE = new THREE.MeshLambertMaterial({ color: 0xf3f4f6 });
+const SOLE = new THREE.MeshLambertMaterial({ color: 0x111111 });
+const BOOTS = [0x19c6d0, 0xef4444, 0x111111, 0xf8fafc, 0xfacc15, 0x22c55e].map((c) => new THREE.MeshLambertMaterial({ color: c }));
+const GK_GLOVE = new THREE.MeshLambertMaterial({ color: 0x15161a });
+function numberTex(num, ink) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'); g.fillStyle = ink; g.font = '900 92px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(String(num), 64, 70);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function inkFor(hex) { const c = new THREE.Color(hex); return c.r * 0.3 + c.g * 0.59 + c.b * 0.11 > 0.6 ? '#111111' : '#ffffff'; }
 function kitMats(kit) {
   return {
     shirt: new THREE.MeshLambertMaterial({ color: kit.shirt }),
     shorts: new THREE.MeshLambertMaterial({ color: kit.shorts }),
-    sock: new THREE.MeshLambertMaterial({ color: kit.shirt }),
-    boot: new THREE.MeshLambertMaterial({ color: kit.boot || 0x111111 }),
+    sock: new THREE.MeshLambertMaterial({ color: kit.socks || kit.shirt }),
+    ink: inkFor(kit.shirt),
   };
 }
-function buildPlayer(m) {
+const NUMBERS = [1, 2, 5, 4, 3, 6, 8, 10, 7, 9, 11];
+function buildPlayer(m, slot = 5, gk = false) {
   const root = new THREE.Group();
-  const torso = new THREE.Mesh(GEO.torso, m.shirt); torso.position.y = 1.27; torso.scale.set(1.15, 1, 0.8); root.add(torso);
-  const shorts = new THREE.Mesh(GEO.shorts, m.shorts); shorts.position.y = 0.92; shorts.scale.set(1.05, 1, 0.8); root.add(shorts);
-  const neck = new THREE.Mesh(GEO.neck, SKIN); neck.position.y = 1.58; root.add(neck);
-  const head = new THREE.Mesh(GEO.head, SKIN); head.position.y = 1.7; head.scale.set(0.95, 1.08, 1); root.add(head);
+  const skin = SKINS[Math.floor(Math.random() * SKINS.length)];
+  const add = (parent, geo, mat, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); parent.add(o); return o; };
+  // body (front of the player faces +z)
+  add(root, GEO.chest, m.shirt, 0, 1.3, 0);
+  add(root, GEO.shoulders, m.shirt, 0, 1.53, 0);
+  const col = add(root, GEO.collar, WHITE, 0, 1.6, 0); col.rotation.x = Math.PI / 2; col.scale.set(1, 0.75, 1);
+  add(root, GEO.shorts, m.shorts, 0, 0.98, 0);
+  add(root, GEO.neck, skin, 0, 1.63, 0);
+  const head = new THREE.Group(); head.position.y = 1.76; root.add(head);
+  add(head, GEO.head, skin).scale.set(0.92, 1.08, 1);
+  const hair = add(head, GEO.hair, HAIRS[Math.floor(Math.random() * HAIRS.length)], 0, 0.012, -0.008);
+  hair.scale.set(0.97, 1.02, 1.03); hair.rotation.x = -0.25;
+  add(head, GEO.ear, skin, -0.095, 0, 0); add(head, GEO.ear, skin, 0.095, 0, 0);
+  // shirt number on the back
+  const num = new THREE.Mesh(GEO.numPlate, new THREE.MeshBasicMaterial({ map: numberTex(NUMBERS[slot] ?? slot + 1, m.ink), transparent: true }));
+  num.position.set(0, 1.36, -0.128); num.rotation.y = Math.PI; root.add(num);
+  const boot = BOOTS[Math.floor(Math.random() * BOOTS.length)];
   const legs = [], arms = [];
   for (const s of [-1, 1]) {
-    const hip = new THREE.Group(); hip.position.set(s * 0.1, 0.92, 0); root.add(hip);
-    hip.add(new THREE.Mesh(GEO.thigh, SKIN));
-    const knee = new THREE.Group(); knee.position.y = -0.45; hip.add(knee);
-    const shin = new THREE.Mesh(GEO.shin, m.sock); knee.add(shin);
-    const boot = new THREE.Mesh(GEO.boot, m.boot); boot.position.y = -0.45; knee.add(boot);
+    const hip = new THREE.Group(); hip.position.set(s * 0.1, 0.95, 0); root.add(hip);
+    add(hip, GEO.shortLeg, m.shorts, 0, 0.04, 0);
+    add(hip, GEO.thigh, skin);
+    const knee = new THREE.Group(); knee.position.y = -0.44; hip.add(knee);
+    add(knee, GEO.shin, m.sock);
+    add(knee, GEO.sockStripe, WHITE, 0, -0.02, 0); add(knee, GEO.sockStripe, WHITE, 0, -0.065, 0);
+    const foot = new THREE.Group(); foot.position.y = -0.42; knee.add(foot);
+    add(foot, GEO.boot, boot); add(foot, GEO.sole, SOLE);
     legs.push({ hip, knee });
-    const sh = new THREE.Group(); sh.position.set(s * 0.25, 1.48, 0); root.add(sh);
-    sh.add(new THREE.Mesh(GEO.arm, SKIN)); sh.add(new THREE.Mesh(GEO.sleeve, m.shirt));
-    sh.rotation.z = s * 0.12; arms.push(sh);
+    const sh = new THREE.Group(); sh.position.set(s * 0.235, 1.5, 0); root.add(sh);
+    add(sh, GEO.sleeve, m.shirt); add(sh, GEO.upperArm, skin);
+    const elbow = new THREE.Group(); elbow.position.y = -0.3; elbow.rotation.x = -0.35; sh.add(elbow);
+    add(elbow, GEO.foreArm, gk ? m.shirt : skin);
+    add(elbow, gk ? GEO.glove : GEO.hand, gk ? GK_GLOVE : skin, 0, -0.3, 0);
+    sh.rotation.z = s * 0.1; arms.push(sh);
   }
   root.userData = { legs, arms };
   return root;
@@ -94,7 +145,7 @@ export class Match {
       for (let slot = 0; slot < 11; slot++) {
         if (team === 0 && slot === opts.userSlot) continue; // that's you
         const s = opts.strengths[team] + rnd(-3, 3);
-        const mesh = buildPlayer(slot === 0 ? gkMats[team] : mats[team]);
+        const mesh = buildPlayer(slot === 0 ? gkMats[team] : mats[team], slot, slot === 0);
         this.group.add(mesh);
         const p = { team, slot, line: LINE[slot], gk: slot === 0, mesh, skill: s,
           speed: (5.6 + (s - 60) * 0.06) * rnd(0.96, 1.04), pos: new THREE.Vector3(), vel: new THREE.Vector3(), cool: 0, phase: Math.random() * 6 };
@@ -107,7 +158,9 @@ export class Match {
 
   dispose() {
     this.scene.remove(this.group);
-    this.group.traverse((o) => { if (o.material && o.material !== SKIN) o.material.dispose?.(); });
+    // shared materials (skins, hair, boots…) stay; per-kit + number materials are freed
+    const shared = new Set([...SKINS, ...HAIRS, ...BOOTS, WHITE, SOLE, GK_GLOVE]);
+    this.group.traverse((o) => { if (o.material && !shared.has(o.material)) { o.material.map?.dispose(); o.material.dispose?.(); } });
   }
 
   dir(team) { return team === 0 ? 1 : -1; }
