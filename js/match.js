@@ -54,12 +54,13 @@ const GEO = {
   ear: new THREE.SphereGeometry(0.022, 8, 6),
   numPlate: new THREE.PlaneGeometry(0.2, 0.2),
 };
-const SKINS = [0x8d5524, 0xc68642, 0xe0ac69, 0xf1c27d, 0x5c3a21, 0xffdbac].map((c) => new THREE.MeshLambertMaterial({ color: c }));
-const HAIRS = [0x111111, 0x2b1a0e, 0x5a3a1a, 0x1a1a1a, 0xb8860b].map((c) => new THREE.MeshLambertMaterial({ color: c }));
+// realistic shading: soft sheen on skin, fabric-like kits (lit by the stadium + reflections)
+const SKINS = [0x8d5524, 0xc68642, 0xe0ac69, 0xf1c27d, 0x5c3a21, 0xffdbac].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.62, envMapIntensity: 0.5 }));
+const HAIRS = [0x111111, 0x2b1a0e, 0x5a3a1a, 0x1a1a1a, 0xb8860b].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, envMapIntensity: 0.3 }));
 const SKIN = SKINS[0];
-const WHITE = new THREE.MeshLambertMaterial({ color: 0xf3f4f6 });
+const WHITE = new THREE.MeshStandardMaterial({ color: 0xf3f4f6, roughness: 0.8, envMapIntensity: 0.4 });
 const SOLE = new THREE.MeshLambertMaterial({ color: 0x111111 });
-const BOOTS = [0x19c6d0, 0xef4444, 0x111111, 0xf8fafc, 0xfacc15, 0x22c55e].map((c) => new THREE.MeshLambertMaterial({ color: c }));
+const BOOTS = [0x19c6d0, 0xef4444, 0x111111, 0xf8fafc, 0xfacc15, 0x22c55e].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.4, envMapIntensity: 0.6 }));
 const GK_GLOVE = new THREE.MeshLambertMaterial({ color: 0x15161a });
 function numberTex(num, ink) {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -70,9 +71,9 @@ function numberTex(num, ink) {
 function inkFor(hex) { const c = new THREE.Color(hex); return c.r * 0.3 + c.g * 0.59 + c.b * 0.11 > 0.6 ? '#111111' : '#ffffff'; }
 function kitMats(kit) {
   return {
-    shirt: new THREE.MeshLambertMaterial({ color: kit.shirt }),
-    shorts: new THREE.MeshLambertMaterial({ color: kit.shorts }),
-    sock: new THREE.MeshLambertMaterial({ color: kit.socks || kit.shirt }),
+    shirt: new THREE.MeshStandardMaterial({ color: kit.shirt, roughness: 0.55, envMapIntensity: 0.45 }),
+    shorts: new THREE.MeshStandardMaterial({ color: kit.shorts, roughness: 0.55, envMapIntensity: 0.45 }),
+    sock: new THREE.MeshStandardMaterial({ color: kit.socks || kit.shirt, roughness: 0.8, envMapIntensity: 0.3 }),
     ink: inkFor(kit.shirt),
   };
 }
@@ -114,9 +115,19 @@ function buildPlayer(m, slot = 5, gk = false) {
     add(elbow, gk ? GEO.glove : GEO.hand, gk ? GK_GLOVE : skin, 0, -0.3, 0);
     sh.rotation.z = s * 0.1; arms.push(sh);
   }
+  // soft shadow on the grass under the player
+  const sh = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.012; root.add(sh);
   root.userData = { legs, arms };
   return root;
 }
+const SHADOW_GEO = new THREE.CircleGeometry(0.5, 24);
+const SHADOW_MAT = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false });
+})();
 
 export class Match {
   // opts: { scene, teams:[clubA, clubB], kits:[kitA, kitB], strengths:[sA, sB], userSlot, minutes, homeIs: 0|1, onGoal, onWhistle }
@@ -159,7 +170,7 @@ export class Match {
   dispose() {
     this.scene.remove(this.group);
     // shared materials (skins, hair, boots…) stay; per-kit + number materials are freed
-    const shared = new Set([...SKINS, ...HAIRS, ...BOOTS, WHITE, SOLE, GK_GLOVE]);
+    const shared = new Set([...SKINS, ...HAIRS, ...BOOTS, WHITE, SOLE, GK_GLOVE, SHADOW_MAT]);
     this.group.traverse((o) => { if (o.material && !shared.has(o.material)) { o.material.map?.dispose(); o.material.dispose?.(); } });
   }
 

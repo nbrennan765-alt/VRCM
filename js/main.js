@@ -218,7 +218,9 @@ ui.vrBtn.addEventListener('click', async () => {
     renderer.xr.setFramebufferScaleFactor(prefs.quality === '2k' ? 1.25 : 1.0);
     const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
     await renderer.xr.setSession(session);
-    renderer.xr.setFoveation(1);
+    // foveation draws the edges of your view at low resolution: that made boots look blocky
+    // when you look down. 2K = no foveation (sharp everywhere); Normal = a little, for speed.
+    renderer.xr.setFoveation(prefs.quality === '2k' ? 0 : 0.3);
     G.mode = 'vr';
     ui.menu.hidden = true; ui.pad.hidden = true;
     sound.crowd(world.crowd);
