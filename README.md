@@ -19,7 +19,7 @@ vrcm/
     ├── net.js          peer-to-peer connection (Trystero / WebRTC); ?net=local = offline test network
     ├── remote.js       other players: body, boots and legs that follow their controllers
     ├── arena.js        cage pitch walls, nets and goals for online
-    ├── vendor/trystero.mjs  Trystero 0.27 (MIT licence, see TRYSTERO_LICENSE.txt)
+    ├── vendor/trystero.js   Trystero 0.27 (MIT licence, see TRYSTERO_LICENSE.txt)
     ├── input.js        reads Quest 3 controller buttons/sticks/positions
     ├── locomotion.js   stick running, Grip sprint, sprint-with-ball limit, keeper dash
     ├── calibration.js  A+X calibration, boot height/spacing trims

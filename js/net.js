@@ -2,7 +2,7 @@
 // net.js — how VRCM headsets talk to each other online.
 // Peer-to-peer: players connect DIRECTLY to each other (WebRTC).
 // To find each other they use free public "signalling" relays
-// (Nostr, via the Trystero library in js/vendor). There is no VRCM
+// (Nostr, via the Trystero library in js/vendor/trystero.js). There is no VRCM
 // game server: in a match, one player's headset (the host) runs
 // the score and the clock.
 //   openRoom(id) → { self, peers(), send(type, data, to?), on(type, fn),
@@ -23,7 +23,7 @@ export async function openRoom(roomId, opts = {}) {
 // ---------- real internet: Trystero (WebRTC + Nostr signalling) ----------
 let trystero = null;
 async function p2pRoom(roomId, opts) {
-  trystero = trystero || await import('./vendor/trystero.mjs');
+  trystero = trystero || await import('./vendor/trystero.js');
   const room = trystero.joinRoom({ appId: APP_ID, maxUsers: opts.maxUsers || 12 }, roomId);
   let self = null;
   try { self = (await Promise.race([room.getSelf(), new Promise((r) => setTimeout(() => r(null), 8000))]))?.peerId; } catch (e) { self = null; }
