@@ -237,12 +237,20 @@ function homeGround(scene, ctx, venue) {
     } else { night(); ctx.exposure = 1.1; }
     buildPitch(g, { c1: stripes[0], c2: stripes[1], apron: 0x2f7d27, apronSize: 220 });
     buildBoards(g, ads, day ? new THREE.Color(mix(team.c1, '#000000', 0.5)).getHex() : 0x05070d);
-    ctx.crowd = 0.6;
+    ctx.crowd = 0.4;
     const main = new THREE.Color(team.c1 === '#ffffff' ? team.c2 : team.c1).getHex();
-    straightStand(g, 90, 0, -(W / 2 + 6), 0, crowdOpts, { rows: 13, roof: true, color: main, ctx });
-    straightStand(g, 80, 0, W / 2 + 6, Math.PI, crowdOpts, { rows: 10, roof: true, color: 0x1f2937, ctx });
-    straightStand(g, 56, -(L / 2 + 7), 0, Math.PI / 2, crowdOpts, { rows: 9, roof: true, color: main, ctx });
-    straightStand(g, 56, L / 2 + 7, 0, -Math.PI / 2, crowdOpts, { rows: 9, roof: (hsh & 2) === 0, color: 0x4b5563, ctx });
+    // small, old-school ground (these clubs will be in a lower division later):
+    // one small covered main stand, a little stand opposite, open terraces behind the goals
+    const terrace = { fill: 0.45, seat: '#8b8f98', aisles: false };
+    straightStand(g, 54, 0, -(W / 2 + 6), 0, crowdOpts, { rows: 7, roof: true, color: main, ctx });
+    straightStand(g, 36, 0, W / 2 + 6, Math.PI, crowdOpts, { rows: 5, roof: (hsh & 2) === 0, color: 0x1f2937, ctx });
+    straightStand(g, 26, -(L / 2 + 7), 0, Math.PI / 2, terrace, { rows: 4, roof: false, color: 0x4b5563, ctx });
+    straightStand(g, 26, L / 2 + 7, 0, -Math.PI / 2, terrace, { rows: 4, roof: false, color: 0x4b5563, ctx });
+    clubhouse(g, -(L / 2 + 16), -(W / 2 + 18), Math.PI / 4);
+    for (let i = 0; i < 30; i++) {
+      const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 0.25;
+      tree(g, Math.cos(a) * (L / 2 + 30) * r, Math.sin(a) * (W / 2 + 30) * r, 1 + Math.random() * 0.6, false);
+    }
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) pylon(g, sx * (L / 2 + 10), sz * (W / 2 + 10));
     if (!day) {
       const pl = glowTexture();

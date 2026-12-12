@@ -87,7 +87,13 @@ export class Foot {
 
     // boot velocity: body movement 1:1, controller swing amplified (real legs swing faster than arms)
     const shoot = r01(CONFIG.ratings.shooting), drib = r01(CONFIG.ratings.dribbling);
-    const gain = shin ? 1.0 : this.power ? F.powerGain * (0.8 + 0.45 * shoot) : F.touchGain;
+    // Like VRFS: you don't need the trigger to strike it hard. Soft touches stay soft
+    // (good for dribbling), but a fast swing hits nearly as hard as a power shot.
+    // Holding the trigger (power stance) only adds a little more.
+    const swing = v1.subVectors(this.vel, rigVel).length();
+    const hard = THREE.MathUtils.smoothstep(swing, 2.0, 6.5);
+    const full = F.powerGain * (0.8 + 0.45 * shoot);
+    const gain = shin ? 1.0 : this.power ? full : THREE.MathUtils.lerp(F.touchGain, full * 0.88, hard);
     effV.subVectors(this.vel, rigVel).multiplyScalar(gain).add(rigVel);
 
     vrel.subVectors(ball.vel, effV);
@@ -96,7 +102,7 @@ export class Foot {
 
     const soft = !this.power && !shin && -vn < F.softTouchSpeed;
     // soft touches: better dribblers kill the ball's bounce and keep it close
-    const e = shin ? 0.35 : this.power ? 0.66 : soft ? THREE.MathUtils.lerp(0.45, 0.06, drib) : F.touchBounce;
+    const e = shin ? 0.35 : this.power ? 0.66 : soft ? THREE.MathUtils.lerp(0.45, 0.06, drib) : THREE.MathUtils.lerp(F.touchBounce, 0.62, hard);
     const mu = soft ? THREE.MathUtils.lerp(0.25, 0.65, drib) : 0.22;
 
     vt.copy(vrel).addScaledVector(n, -vn);           // sliding part of the contact

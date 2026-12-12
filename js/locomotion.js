@@ -69,7 +69,7 @@ export class Locomotion {
     this.dashCool = Math.max(0, this.dashCool - dt);
     this.dashBlocked = '';
     if (dashPressed) {
-      if (!isKeeper) this.dashBlocked = 'Only goalkeepers can dash';
+      if (!isKeeper) this.dashBlocked = ''; // outfield: trigger away from the ball does nothing (no pop-up)
       else if (!inBox) this.dashBlocked = 'Dash only works in your box';
       else if (this.dashCool > 0) this.dashBlocked = `Dash ready in ${this.dashCool.toFixed(1)}s`;
       else {

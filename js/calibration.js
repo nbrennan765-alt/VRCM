@@ -33,7 +33,7 @@ export class Calibration {
   }
 
   // Called every frame in VR. Returns true on the frame a recentre is requested.
-  update(dt, input, headLocal, headWorld, bodyYaw) {
+  update(dt, input, headLocal, headWorld, bodyYaw, rigYaw = bodyYaw) {
     const L = input.left, R = input.right;
     let recentre = false;
     this.msgT = Math.max(0, this.msgT - dt);
@@ -42,7 +42,7 @@ export class Calibration {
     if (L.down(BTN.A) && R.down(BTN.A)) {
       this.hold += dt;
       this.progress = Math.min(1, this.hold / HOLD);
-      if (this.hold >= HOLD && this.hold - dt < HOLD) this.capture(input, headWorld, bodyYaw);
+      if (this.hold >= HOLD && this.hold - dt < HOLD) this.capture(input, headWorld, bodyYaw, rigYaw);
     } else { this.hold = 0; this.progress = 0; }
 
     // trims while X held (but not during A+X capture)
@@ -61,15 +61,20 @@ export class Calibration {
     return recentre;
   }
 
-  capture(input, headWorld, bodyYaw) {
+  // Offsets are stored in PLAY-SPACE (the rig), not relative to where you look, so your
+  // boots follow your controllers freely and never swing round when you turn your head.
+  capture(input, headWorld, bodyYaw, rigYaw = bodyYaw) {
     const rx = Math.cos(bodyYaw), rz = -Math.sin(bodyYaw);
     const fx = -Math.sin(bodyYaw), fz = -Math.cos(bodyYaw);
+    const Rx = Math.cos(rigYaw), Rz = -Math.sin(rigYaw);
+    const Fx = -Math.sin(rigYaw), Fz = -Math.cos(rigYaw);
     for (const side of ['left', 'right']) {
       const c = input[side].world;
-      const dx = c.x - headWorld.x, dz = c.z - headWorld.z;
-      const right = dx * rx + dz * rz, fwd = dx * fx + dz * fz; // controller relative to body
       const wantRight = side === 'left' ? -0.11 : 0.11, wantFwd = 0.02;
-      this.data.offset[side] = { x: wantRight - right, z: wantFwd - fwd };
+      // where the boot should be (hip-width under you), minus where the controller is
+      const ox = headWorld.x + rx * wantRight + fx * wantFwd - c.x;
+      const oz = headWorld.z + rz * wantRight + fz * wantFwd - c.z;
+      this.data.offset[side] = { x: ox * Rx + oz * Rz, z: ox * Fx + oz * Fz };
       this.data.restY[side] = c.y;
       // resting tilt of the controller = boot flat on the floor
       const q = input[side].quat;

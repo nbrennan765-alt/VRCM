@@ -17,6 +17,7 @@ import { Calibration } from './calibration.js';
 import { HUD } from './hud.js';
 import { DesktopControls } from './desktop.js';
 import { Legs } from './legs.js';
+import { Gloves } from './gloves.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match } from './match.js';
 import { Career, positionById, overall, POSITIONS } from './career.js';
@@ -72,6 +73,7 @@ const hud = new HUD(camera);
 const desk = new DesktopControls(renderer.domElement);
 var sound = makeSound(); // (var: loadMap may run before this line)
 const legs = new Legs(scene);
+const gloves = new Gloves(scene); // goalkeeper hands (Y to switch)
 
 // ---------- saved player choices + settings ----------
 const prefs = { boot: 0, sock: 0, role: 'outfield', snap: 45, speed: 1, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
@@ -412,11 +414,11 @@ function stepVR(dt) {
   if (G.openMenuSoon && camera.position.y > 0.3) { G.openMenuSoon = false; openMenu('main'); }
 
   // --- calibration / trims / recentre ---
-  if (calib.update(dt, input, headLocal, headWorld, G.bodyYaw)) placeForRole();
+  if (calib.update(dt, input, headLocal, headWorld, G.bodyYaw, rig.rotation.y)) placeForRole();
   if (G.recalT > 0) { // countdown started from Settings › Recalibrate
     G.recalT -= dt;
     flash(G.recalT > 0 ? `Stand straight, arms by your sides… ${Math.ceil(G.recalT)}` : 'Calibrated!', '#93c5fd', 0.6);
-    if (G.recalT <= 0) calib.capture(input, headWorld, G.bodyYaw);
+    if (G.recalT <= 0) calib.capture(input, headWorld, G.bodyYaw, rig.rotation.y);
   }
 
   // --- B: tap = ball to your feet, hold = open/close the menu ---
@@ -433,6 +435,15 @@ function stepVR(dt) {
   const carry = carrying();
 
   if (G.match && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) G.match.callForBall();
+
+  // --- goalkeepers: Y switches between gloves and feet ---
+  if (!isKeeper) { if (gloves.held) gloves.release(ball); gloves.on = false; }
+  else if (Lh.pressed(BTN.B) && !menu.isOpen) {
+    if (gloves.held) gloves.release(ball);
+    gloves.on = !gloves.on;
+    flash(gloves.on ? 'Gloves on · TRIGGER to catch · Y for feet' : 'Feet · Y for gloves', '#b9f6ca', 1.6);
+  }
+  gloves.setVisible(gloves.on && !menu.isOpen);
 
   if (menu.isOpen) {
     // menu open: point & trigger to press buttons; you stand still
@@ -455,6 +466,18 @@ function stepVR(dt) {
   let dashPressed = false;
   for (const side of ['left', 'right']) {
     const h = input[side], f = feet[side];
+    if (gloves.on) {
+      // gloves: trigger near the ball = catch it, release = let go / throw; otherwise dash
+      if (h.pressed(BTN.TRIGGER)) {
+        if (gloves.near(side, ball)) {
+          if (!inBox) flash('Hands only in your box', '#fca5a5', 1.2);
+          else if (gloves.tryGrab(side, ball, true)) { onTouch(1, false); sound.kick(0.25); }
+        } else dashPressed = true;
+      }
+      if (gloves.held === side && !h.down(BTN.TRIGGER)) { gloves.release(ball); onTouch(gloves[side].vel.length(), false); }
+      G.powerLatch[side] = false;
+      continue;
+    }
     if (h.pressed(BTN.TRIGGER)) {
       const near = Math.hypot(f.pos.x - ball.pos.x, f.pos.z - ball.pos.z) < CONFIG.feet.powerKickRange;
       if (near) G.powerLatch[side] = true; else dashPressed = true;
@@ -483,9 +506,17 @@ function stepVR(dt) {
     f.visible = h.connected;
     if (!h.connected) continue;
     h.grip.getWorldPosition(v);
+    if (gloves.on) {
+      // gloves follow the controllers; boots stand still under you
+      gloves[side].update(v, h.quat, dt);
+      const sg = side === 'left' ? -1 : 1, rx = Math.cos(G.bodyYaw), rz = -Math.sin(G.bodyYaw);
+      tgt.set(headWorld.x + rx * 0.12 * sg, CONFIG.feet.radius, headWorld.z + rz * 0.12 * sg);
+      f.setTarget(tgt, G.bodyYaw, dt, false, 0);
+      continue;
+    }
     const power = G.powerLatch[side];
-    footTarget(tgt, v, G.bodyYaw, calib.data, side, power);
-    f.setTarget(tgt, footYaw(h), dt, power, footPitch(h, side));
+    footTarget(tgt, v, rig.rotation.y, calib.data, side, power); // play-space: feet are NOT tied to your head
+    f.setTarget(tgt, footYaw(h, f), dt, power, footPitch(h, side));
   }
 
   physics(dt, true);
@@ -501,14 +532,13 @@ function footPitch(h, side) {
   return THREE.MathUtils.clamp((p - rest) * 0.9, -1.1, 1.1);
 }
 
-function footYaw(h) {
-  // point the boot where the controller points (flattened); fall back to body direction
+function footYaw(h, f) {
+  // point the boot exactly where the controller points (flattened), any direction —
+  // not limited by where your body faces. Pointing straight up/down: keep the last yaw.
   v.set(0, 0, -1).applyQuaternion(h.quat);
   const flat = Math.hypot(v.x, v.z);
-  const cy = Math.atan2(-v.x, -v.z);
-  if (flat < 0.35) return G.bodyYaw;
-  let d = cy - G.bodyYaw; d = Math.atan2(Math.sin(d), Math.cos(d));
-  return G.bodyYaw + THREE.MathUtils.clamp(d, -1.3, 1.3);
+  if (flat < 0.2) return f.yaw;
+  return Math.atan2(-v.x, -v.z);
 }
 
 function snapTurn(a) {
@@ -601,13 +631,17 @@ function physics(dt, withFeet) {
   G.prevHead = (G.prevHead || new THREE.Vector3()).copy(headWorld);
   const n = CONFIG.substeps, h = dt / n;
   for (let i = 1; i <= n; i++) {
-    if (!(G.match && (G.match.restart || G.match.held))) ball.step(h);
+    if (!(G.match && (G.match.restart || G.match.held)) && !gloves.held) ball.step(h);
     if (withFeet) {
       for (const side of ['left', 'right']) {
         const f = feet[side];
         if (!f.visible) continue;
         const sp = f.collide(ball, i / n, rigVel);
         if (sp > 0) onTouch(sp, f.power);
+      }
+      if (gloves.on) {
+        const sp = gloves.collide(ball, rigVel, inOwnBox(headWorld.x, headWorld.z));
+        if (sp > 0) { onTouch(sp, false); if (sp > 4) flash('Save!', '#b9f6ca', 0.8); }
       }
       bodyCollide();
       headCollide();
@@ -617,6 +651,7 @@ function physics(dt, withFeet) {
     ball.collideNets();
     boards();
   }
+  if (gloves.held) gloves.carry(ball);
   if (!G.match) rules(dt);
 }
 
@@ -785,4 +820,4 @@ window.__setMap = (id) => { loadMap(id); placeForRole(); };
 window.__venue = (id) => { const t = teamById(id); loadMap('stadium', false, { team: t, tier: venueTier(t) }); placeForRole(); };
 window.__sim = (secs) => { for (let t = 0; t < secs; t += 1 / 60) { G.time += 1 / 60; headInfo(); physics(1 / 60, true); } };
 window.__view = (x, z, yaw, pitch, h) => { G.viewH = h; setPlayer(x, z, yaw); desk.pitch = pitch; ball.place(x + -Math.sin(yaw) * 2, z + -Math.cos(yaw) * 2); };
-window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, menu, camera, renderer, scene };
+window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, menu, camera, renderer, scene };
