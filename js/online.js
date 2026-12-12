@@ -408,7 +408,7 @@ export class Online {
     else if (g.phase === 'goal') {
       const us = g.lastTeam === mine;
       this.h.flash(g.own ? `Own goal${g.lastScorer ? ' · ' + g.lastScorer : ''}` : `GOAL! ${g.lastScorer || ''}`, us ? '#fde047' : '#fca5a5', 3.5);
-      S.cheer(); S.roar();
+      S.cheer(); S.roar(); if (S.goal) S.goal(false);
     } else if (g.phase === 'half') { this.h.flash(`Half-time · ${g.score[0]} - ${g.score[1]}`, '#fff', 4); if (S.whistle) S.whistle(true); }
     else if (g.phase === 'end') {
       const [a, b] = g.score, won = mine >= 0 && g.score[mine] > g.score[1 - mine], draw = a === b;
@@ -442,7 +442,7 @@ export class Online {
     const name = from === this.self ? this.h.me().name : this.info.get(from)?.name || 'Someone';
     this.h.flash(`GOAL! ${name}`, '#fde047', 2.5);
     this.h.sound.cheer();
-    if (this.h.goalFx) this.h.goalFx(name);
+    if (this.h.goalFx) this.h.goalFx(name, d && d.side);
   }
 
   // ---------------- every frame ----------------
@@ -476,7 +476,7 @@ export class Online {
       this.ball.sendT += dt;
       if (this.ball.sendT >= 1 / BALL_HZ) this.sendBall();
       if (A) {
-        const side = arenaGoal(b, A);
+        const side = A.full ? b.goalSide() : arenaGoal(b, A);   // big goals: side netting doesn't count
         if (side && !this.ball.goalSent) {
           this.ball.goalSent = true;
           if (this.phase === 'match' || (this.phase === 'private' && g && g.phase === 'play')) {

@@ -15,6 +15,7 @@ import { VERSION, NEWS } from './news.js';
 const teamObj = (id) => teamById(id);
 const teamName = (id) => (teamById(id) || { name: id }).name;
 import { POSITIONS, ATTRS } from './career.js';
+import { TEAM_STYLES } from './match.js';
 
 const CW = 1024, CH = 704;              // canvas pixels
 const PW = 1.5, PH = PW * CH / CW;      // panel size in metres
@@ -369,7 +370,7 @@ export class Menu {
       const inOnline = O.phase && O.phase !== 'off';
       btn('PLAY ONLINE', 56, 172, 440, 206, () => this.go('online'), { primary: true, icon: 'globe', iconSize: 50, size: 40, italic: true,
         sub: O.phase === 'searching' ? 'Searching for players…' : inOnline ? 'You\'re online · tap to see' : '1v1 · 2v2 · 3v3 · practice' });
-      if (!inOnline) { g.fillStyle = '#dc2626'; round(g, 386, 186, 96, 28, 9); g.fill(); text('NEW 0.2', 434, 200, 15, '#fff', 'center', '900'); }
+      if (!inOnline) { g.fillStyle = '#dc2626'; round(g, 386, 186, 96, 28, 9); g.fill(); text('VOICE CHAT', 434, 200, 13, '#fff', 'center', '900'); }
       btn('Career mode', 528, 172, 440, 98, () => A.openCareer(), { icon: 'trophy', size: 30, sub: C ? `${C.clubName} · Season ${C.season}` : 'Prem, Championship & FC Cup' });
       btn('Free play', 528, 280, 440, 98, () => A.freePlay(), { icon: 'ball', size: 30, sub: `${st.mapName} · ${st.roleName}` });
       const tw = (CW - 112 - 3 * 12) / 4;
@@ -548,6 +549,9 @@ export class Menu {
         text(C.cupTie ? `FC CUP · ${C.cupTie.round}${C.cupTie.final ? ' at Blue City Arena' : ` · ${N.isHome ? 'Home' : 'Away'}`}` : `Gameweek ${C.next.week} · ${C.next.isHome ? 'Home' : 'Away'}`, nx + 24, ny + 28, 22, C.cupTie ? '#facc15' : '#93c5fd', 'left', C.cupTie ? '900' : '600');
         const home = N.isHome ? C.club : N.opponent, away = N.isHome ? N.opponent : C.club;
         badge(home, nx + 30, ny + 40, 104); text(home.name, nx + 146, ny + 92, 26, '#fff', 'left', '800');
+        const plays = (t) => `Plays: ${(TEAM_STYLES[t.style] || TEAM_STYLES.balanced).name}`;
+        text(plays(home), nx + 146, ny + 122, 19, '#93c5fd', 'left', '600');
+        text(plays(N.isHome ? N.opponent : C.club), CW - nx - 146, ny + 122, 19, '#93c5fd', 'right', '600');
         text('v', CW / 2, ny + 92, 34, '#facc15', 'center', '900');
         badge(away, CW - nx - 134, ny + 40, 104); text(away.name, CW - nx - 146, ny + 92, 26, '#fff', 'right', '800');
         btn('Play match', 56, 356, 440, 100, () => A.playMatch(), { primary: true, sub: `3 min halves · 11 v 11 · A = call for the ball` });

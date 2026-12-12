@@ -21,6 +21,10 @@ export class Ball {
     this.spin = new THREE.Vector3(); // angular velocity, rad/s (world axes)
     this.lastTouch = -99;            // time of last contact by the player
     this.onGround = true;
+    this.prevPos = this.pos.clone(); // where it was one physics step ago (nets are solid from both sides)
+    // GOAL LINE: how the ball last crossed a goal line. ±1 = between the posts and under the bar
+    // (a goal if it goes all the way over), 9 = it went out wide / over (side netting is NOT a goal), 0 = in play
+    this.lineState = 0;
 
     this.mesh = new THREE.Mesh(
       new THREE.SphereGeometry(this.r, 32, 24),
@@ -66,10 +70,33 @@ export class Ball {
 
   place(x, z, y = this.r) {
     this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.spin.set(0, 0, 0);
+    this.prevPos.copy(this.pos); this.lineState = 0;
+  }
+
+  // ±1 if the ball is fully over a goal line AND it crossed between the posts, else 0
+  goalSide() {
+    const hx = CONFIG.pitch.length / 2, ax = Math.abs(this.pos.x), sx = Math.sign(this.pos.x);
+    if (ax <= hx + this.r) return 0;
+    if (this.lineState === sx) return sx;
+    if (this.lineState === 0) {   // (carried over by hand / teleported: fall back to where it is)
+      return Math.abs(this.pos.z) < CONFIG.goal.width / 2 && this.pos.y < CONFIG.goal.height ? sx : 0;
+    }
+    return 0;
+  }
+  // which way it crossed the goal-line plane this step
+  trackLine(px, py, pz) {
+    const hx = CONFIG.pitch.length / 2, x = this.pos.x;
+    if (Math.abs(x) < hx - 0.3) { this.lineState = 0; return; }           // back in play
+    if (Math.abs(px) <= hx && Math.abs(x) > hx) {
+      const t = (Math.sign(x) * hx - px) / (x - px || 1e-9);
+      const zc = pz + (this.pos.z - pz) * t, yc = py + (this.pos.y - py) * t;
+      this.lineState = Math.abs(zc) < CONFIG.goal.width / 2 && yc < CONFIG.goal.height ? Math.sign(x) : 9;
+    }
   }
 
   step(dt) {
     const v = this.vel, w = this.spin, r = this.r;
+    this.prevPos.copy(this.pos);
     if (this.dribbleT > 0) this.dribbleT -= dt;
     const speed = v.length();
 
@@ -123,6 +150,7 @@ export class Ball {
     // cap speed
     const s2 = v.length();
     if (s2 > B.maxSpeed) v.multiplyScalar(B.maxSpeed / s2);
+    const q = this.prevPos; this.trackLine(q.x, q.y, q.z);
   }
 
   // Friction at the contact patch: removes slip between ball surface and grass.
@@ -165,20 +193,46 @@ export class Ball {
     return Math.abs(vn) > 2;
   }
 
-  // Keep the ball inside the goal net once it's in, and soak up its energy.
+  // Goal nets: back, sides and roof are SOLID FROM BOTH SIDES. A ball inside stays inside
+  // (and loses its pace); a ball hitting the OUTSIDE of the side netting bounces off and
+  // stays out — it can never sneak in through the side or the back.
   collideNets() {
     const { width: gw, height: gh, depth: gd } = CONFIG.goal;
-    const hx = CONFIG.pitch.length / 2, p = this.pos, v = this.vel, r = this.r;
+    const hx = CONFIG.pitch.length / 2, p = this.pos, v = this.vel, r = this.r, q = this.prevPos;
     const ax = Math.abs(p.x), sx = Math.sign(p.x);
-    if (ax < hx || ax > hx + gd + 0.5) return;
-    const inside = Math.abs(p.z) < gw / 2 && p.y < gh;
-    if (!inside) return;
-    // back net
-    if (ax > hx + gd - r) { p.x = sx * (hx + gd - r); if (v.x * sx > 0) v.x *= -0.15; v.z *= 0.6; v.y *= 0.6; }
-    // side nets
-    if (Math.abs(p.z) > gw / 2 - r) { p.z = Math.sign(p.z) * (gw / 2 - r); v.z *= -0.15; v.x *= 0.7; }
-    // roof net
-    if (p.y > gh - r) { p.y = gh - r; if (v.y > 0) v.y *= -0.15; }
+    if (ax < hx - r || ax > hx + gd + r + 0.6) return;
+    const qax = Math.abs(q.x);
+    // side nets: the planes z = ±gw/2, from the goal line back to the back net, floor to bar
+    if (ax > hx + 0.05 && ax < hx + gd + r && p.y < gh + r) {
+      for (const sz of [-1, 1]) {
+        const plane = sz * gw / 2, d = p.z - plane, dq = q.z - plane;
+        if (Math.abs(d) >= r && Math.sign(d) === Math.sign(dq)) continue;    // not touching it, didn't pass through
+        const side = Math.sign(dq) || Math.sign(d) || -sz;                    // keep it on the side it came from
+        p.z = plane + side * r;
+        if (v.z * side < 0) v.z *= -0.15;
+        v.x *= 0.7;
+      }
+    }
+    // back net: the plane |x| = hx + gd, between the posts, floor to bar
+    if (Math.abs(p.z) < gw / 2 + r && p.y < gh + r) {
+      const plane = hx + gd, d = ax - plane, dq = qax - plane;
+      if (Math.abs(d) < r || Math.sign(d) !== Math.sign(dq)) {
+        const side = dq < 0 || (dq === 0 && d < 0) ? -1 : 1;                   // -1 = inside the goal
+        p.x = sx * (plane + side * r);
+        if (v.x * sx * side < 0) v.x *= -0.15;
+        v.z *= 0.6; v.y *= 0.6;
+      }
+    }
+    // roof net: the plane y = gh over the goal
+    if (ax > hx + 0.05 && ax < hx + gd + r && Math.abs(p.z) < gw / 2) {
+      const d = p.y - gh, dq = q.y - gh;
+      if (Math.abs(d) < r || Math.sign(d) !== Math.sign(dq)) {
+        const side = dq < 0 ? -1 : 1;
+        p.y = gh + side * r;
+        if (v.y * side < 0) v.y *= side < 0 ? -0.15 : -0.25;
+        if (side > 0) { v.x *= 0.85; v.z *= 0.85; }                            // lands on top: rolls off slowly
+      }
+    }
   }
 
   sync() {

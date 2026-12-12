@@ -59,8 +59,22 @@ export const DIVISIONS = [
   { id: 1, name: 'Premier Division', short: 'Prem' },
   { id: 2, name: 'Championship', short: 'Championship' },
 ];
+// PLAY STYLE (0.3) — how each club's AI plays (details in match.js TEAM_STYLES):
+//   possession = lots of short passes · direct = long balls up to the striker
+//   shooter = shoots on sight · counter = sits deep then breaks fast · wings = down the wings and cross
+const STYLE_OF = {
+  mred: 'counter', mblue: 'possession', mersa: 'wings', nlon: 'possession', wlon: 'wings', lhot: 'shooter',
+  newc: 'direct', bvil: 'wings', meru: 'direct', elon: 'direct', brig: 'possession', slon: 'counter',
+  nott: 'counter', leic: 'counter', wolv: 'shooter', bour: 'wings', fulh: 'possession', bren: 'direct',
+  sund: 'shooter', burn: 'direct',
+  leed: 'possession', shef: 'direct', midd: 'counter', norw: 'possession', cove: 'wings', wbro: 'direct',
+  blac: 'counter', watf: 'shooter', mill: 'direct', derb: 'wings', swan: 'possession', stok: 'direct',
+  port: 'shooter', hull: 'counter', qpar: 'wings', pres: 'direct', bris: 'shooter', oxfo: 'possession',
+  wrex: 'shooter', char: 'counter',
+};
 // every club, with the division it STARTS in (careers can move clubs up and down)
-export const TEAMS = [...PREM.map((t) => ({ ...t, div: 1 })), ...CHAMP.map((t) => ({ ...t, div: 2 }))];
+export const TEAMS = [...PREM.map((t) => ({ ...t, div: 1 })), ...CHAMP.map((t) => ({ ...t, div: 2 }))]
+  .map((t) => ({ ...t, style: STYLE_OF[t.id] || 'balanced' }));
 export const PREM_TEAMS = TEAMS.filter((t) => t.div === 1);
 export const CHAMP_TEAMS = TEAMS.filter((t) => t.div === 2);
 

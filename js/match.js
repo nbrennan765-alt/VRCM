@@ -48,6 +48,23 @@ export function levelStrength(s, side) {
   return s;
 }
 
+// TEAM PLAY STYLES (0.3) — every club plays its own way (teams.js says which).
+//   passMul: how often they pass   passMin/passMax: pass length (m)   forward/open/short: what makes a good pass
+//   (forward = gaining ground, open = a free team-mate, short = keep it short)   need: how good a pass must be
+//   shootRange (m) / shootMul: when they shoot   target: the slot they always look for (9 = striker)
+//   wide: bonus for passes out wide   cross: wingers cross from near the box   push/drop: team higher / deeper (m)
+//   carry: dribbling speed + (m/s)
+export const TEAM_STYLES = {
+  balanced: { name: 'Balanced', passMul: 1, passMin: 5, passMax: 42, forward: 1, open: 1, short: 1, need: 4, shootRange: 34, shootMul: 1,
+    target: -1, targetBonus: 0, wide: 0, cross: false, push: 0, drop: 0, carry: 0 },
+  possession: { name: 'Lots of passing', passMul: 1.8, passMin: 4, passMax: 30, forward: 0.45, open: 1.6, short: 3.5, need: 0, shootRange: 23, shootMul: 0.75, push: 4, carry: -0.6 },
+  direct: { name: 'Long balls to the striker', passMul: 1.35, passMin: 8, passMax: 68, forward: 1.5, open: 0.7, short: 0, need: 2, shootRange: 30, shootMul: 1.05, target: 9, targetBonus: 14, push: 2, drop: -2 },
+  shooter: { name: 'Shoots on sight', passMul: 0.8, shootRange: 40, shootMul: 1.9, need: 5, push: 2, carry: 0.4 },
+  counter: { name: 'Counter-attack', passMax: 58, forward: 1.9, open: 0.9, need: 3, shootRange: 30, shootMul: 1.1, push: 5, drop: -9, carry: 1.0 },
+  wings: { name: 'Down the wings', passMul: 1.2, forward: 0.9, wide: 5, cross: true, shootRange: 27, shootMul: 0.9, push: 2 },
+};
+export const teamStyle = (id) => ({ ...TEAM_STYLES.balanced, ...(TEAM_STYLES[id] || {}) });
+
 const LINE = ['GK', 'DEF', 'DEF', 'DEF', 'DEF', 'MID', 'MID', 'MID', 'FWD', 'FWD', 'FWD'];
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = THREE.MathUtils.clamp;
@@ -203,6 +220,7 @@ export class Match {
     this.shot = null;                      // current shot keepers are reacting to
     this.colliders = [];
     this.message = ''; this.msgT = 0;
+    this.style = [teamStyle(opts.styles && opts.styles[0]), teamStyle(opts.styles && opts.styles[1])];
     this.players = [];
     const mats = opts.kits.map(kitMats);
     const gkMats = [kitMats({ shirt: '#22c55e', shorts: '#111827' }), kitMats({ shirt: '#facc15', shorts: '#111827' })];
@@ -238,7 +256,8 @@ export class Match {
     let x = fx * (L / 2 - 2), z = fz * (W / 2 - 4);
     if (ball) {
       const bx = ball.x * d, bz = ball.z * d;
-      x += bx * 0.5 + (attacking ? 13 : -3);
+      const st = this.style[team];
+      x += bx * 0.5 + (attacking ? 13 + st.push : -3 + st.drop);
       z += (bz - z) * 0.22;
       const maxX = { GK: -L / 2 + 2, DEF: 8, MID: 30, FWD: L / 2 - 8 }[LINE[slot]];
       x = clamp(x, -L / 2 + 4, maxX);
@@ -268,6 +287,7 @@ export class Match {
     this.frozen = true; this.held = null; this.shot = null;
     this.koTaker = null;
     this.say(first ? 'Kick-off!' : 'Kick-off');
+    this.o.onKickoff?.(team, first);   // main puts YOU back in your position
   }
 
   setRestart(kind, team, spot) {
@@ -345,6 +365,32 @@ export class Match {
     this.shot = { team: p.team, decided: false };
   }
 
+  // a cross into the box (wing play): lofted toward the penalty spot area, the striker attacks it
+  cross(p, ball, time, user) {
+    const d = this.dir(p.team);
+    const tgt = new THREE.Vector3(d * (L / 2 - rnd(6, 12)), 0, rnd(-6, 6));
+    this.lob(p, ball, tgt, time, 19);
+    const runner = this.players.filter((m) => m.team === p.team && m !== p && !m.gk && m.line !== 'DEF')
+      .sort((a, b) => a.pos.distanceTo(tgt) - b.pos.distanceTo(tgt))[0];
+    if (runner) runner.receiveT = 2;
+  }
+  // keeper / goal kick: where the ball goes depends on the team's style
+  distribute(k, ball, time, user, speed = 18) {
+    const st = this.style[k.team], mates = this.mates(k.team, user).filter((m) => m !== k && !m.gk);
+    const slotOf = (m) => (m === user ? this.o.userSlot : m.slot);
+    if (st.target >= 0) {                                  // long ball straight up to the striker
+      const t = mates.find((m) => slotOf(m) === st.target);
+      if (t) { this.lob(k, ball, t.pos, time, 23); if (t !== user) t.receiveT = 2.5; return; }
+    }
+    if (st.short > 2) {                                    // play it out short to a defender
+      const defs = mates.filter((m) => (m === user ? false : m.line === 'DEF')).sort((a, b) => a.pos.distanceTo(k.pos) - b.pos.distanceTo(k.pos));
+      if (defs[0]) { this.pass(k, ball, defs[0], time, user); return; }
+    }
+    const targets = mates.filter((m) => m !== user && m.line !== 'FWD');
+    const m = targets[(Math.random() * targets.length) | 0] || mates[0];
+    if (m) this.lob(k, ball, m.pos, time, speed);
+  }
+
   decide(p, ball, time, user) {
     const d = this.dir(p.team);
     const goalX = d * L / 2;
@@ -357,24 +403,37 @@ export class Match {
       const du = Math.hypot(user.pos.x - p.pos.x, user.pos.z - p.pos.z);
       if (du > 2 && du < 50) { this.callT = 0; return this.pass(p, ball, user, time, user); }
     }
-    // shoot?
-    if (toGoal < 34 && Math.random() < (toGoal < 14 ? 0.92 : toGoal < 22 ? 0.7 : p.line === 'FWD' ? 0.45 : 0.22) * p.ai.shoot) return this.shoot(p, ball, time);
+    const st = this.style[p.team];
+    // shoot? (shoot-on-sight teams try it from much further out)
+    const shootP = (toGoal < 14 ? 0.92 : toGoal < 22 ? 0.7 : p.line === 'FWD' ? 0.45 : 0.22) * st.shootMul;
+    if (toGoal < st.shootRange && Math.random() < Math.min(0.97, shootP) * p.ai.shoot) return this.shoot(p, ball, time);
+    // wing play: wide players near the box whip in a cross
+    const fromGoal = (goalX - p.pos.x) * d;
+    if (st.cross && Math.abs(p.pos.z) > 13 && fromGoal < 26 && fromGoal > 2 && Math.random() < 0.75) return this.cross(p, ball, time, user);
+    // long-ball teams: defenders and midfielders look for the striker first, every time
+    if (st.target >= 0 && p.line !== 'FWD' && Math.random() < 0.75) {
+      const t = this.mates(p.team, user).find((m) => m !== p && (m === user ? this.o.userSlot : m.slot) === st.target);
+      if (t && (t.pos.x - p.pos.x) * d > 6 && Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z) < st.passMax) return this.pass(p, ball, t, time, user);
+    }
     // pass?
     const pressured = nearestOpp < 3;
-    if (pressured || Math.random() < (p.line === 'DEF' ? 0.75 : p.line === 'MID' ? 0.5 : 0.25)) {
+    if (pressured || Math.random() < Math.min(0.95, (p.line === 'DEF' ? 0.75 : p.line === 'MID' ? 0.5 : 0.25) * st.passMul)) {
       let best = null, bestS = -1e9;
       for (const m of this.mates(p.team, user)) {
         if (m === p) continue;
         const dist = Math.hypot(m.pos.x - p.pos.x, m.pos.z - p.pos.z);
-        if (dist < 5 || dist > 42) continue;
+        if (dist < st.passMin || dist > st.passMax) continue;
+        const slot = m === user ? this.o.userSlot : m.slot;
         const progress = (m.pos.x - p.pos.x) * d;
         const open = Math.min(...opps.map((o) => Math.hypot(o.pos.x - m.pos.x, o.pos.z - m.pos.z)));
-        let s = progress * 0.8 + Math.min(open, 8) * 1.2 - dist * 0.06 + (m === user ? 3 : 0) + rnd(0, 3);
-        if (this.laneBlocked(p.team, ball.pos, m.pos)) s -= 6;
+        let s = progress * 0.8 * st.forward + Math.min(open, 8) * 1.2 * st.open - dist * 0.06 * st.short + (m === user ? 3 : 0) + rnd(0, 3);
+        if (slot === st.target) s += st.targetBonus * (open > 2.5 ? 1 : 0.5);          // the one player they always look for
+        if (st.wide && (slot === 8 || slot === 10 || slot === 1 || slot === 4)) s += st.wide;
+        if (this.laneBlocked(p.team, ball.pos, m.pos)) s -= st.target >= 0 ? 2 : 6;   // long-ball teams just go over the top
         if (m.gk) s -= 12;
         if (s > bestS) { bestS = s; best = m; }
       }
-      if (best && (pressured || bestS > 4)) return this.pass(p, ball, best, time, user);
+      if (best && (pressured || bestS > st.need)) return this.pass(p, ball, best, time, user);
     }
     // dribble: push the ball ahead, steering away from the nearest opponent
     const ahead = new THREE.Vector3(d, 0, 0);
@@ -383,7 +442,7 @@ export class Match {
     ahead.z += (-p.pos.z / (W / 2)) * 0.4; // drift back infield
     ahead.normalize();
     const free = !threat || threat.pos.distanceTo(p.pos) > 5;
-    const sp = Math.max(3.5, p.vel.length()) + (free ? 2.2 : 0.9); // run into space, or keep it close under pressure
+    const sp = Math.max(3.5, p.vel.length()) + (free ? 2.2 : 0.9) + st.carry; // run into space, or keep it close under pressure
     ball.vel.set(ahead.x * sp, 0, ahead.z * sp);
     p.cool = 0.28;
     this.registerTouch(p.team, false, p, time);
@@ -425,9 +484,7 @@ export class Match {
       k.holdT -= dt;
       if (k.holdT <= 0) {
         this.held = null;
-        const targets = this.players.filter((p) => p.team === k.team && !p.gk && p.line !== 'FWD');
-        const m = targets[(Math.random() * targets.length) | 0];
-        this.lob(k, ball, m.pos, time, 18);
+        this.distribute(k, ball, time, user, 18);
       }
     }
 
@@ -592,17 +649,20 @@ export class Match {
       this.lob(p, ball, (nearest[0] || p).pos, time, 11);
     } else if (R.kind === 'corner') {
       this.lob(p, ball, new THREE.Vector3(d * (L / 2 - rnd(6, 11)), 0, rnd(-7, 7)), time, 20);
-    } else { // goal kick: long ball forward
-      const fw = mates.filter((m) => m.line !== 'DEF');
-      this.lob(p, ball, fw[(Math.random() * fw.length) | 0].pos, time, 22);
+    } else { // goal kick: depends on the style (long to the striker, short to a defender, or a long ball forward)
+      const st = this.style[R.team];
+      if (st.target >= 0 || st.short > 2) this.distribute(p, ball, time, user, 22);
+      else { const fw = mates.filter((m) => m.line !== 'DEF'); this.lob(p, ball, (fw[(Math.random() * fw.length) | 0] || p).pos, time, 22); }
     }
   }
 
   // goals and out of play
   checkBall(ball, time) {
     const p = ball.pos, r = ball.r;
-    if (Math.abs(p.x) > L / 2 + r && Math.abs(p.z) < GW / 2 && p.y < GH) {
-      const team = p.x > 0 ? 0 : 1;
+    // a goal only if the ball crossed the line BETWEEN the posts (into the side netting = out)
+    const side = ball.goalSide ? ball.goalSide() : (Math.abs(p.x) > L / 2 + r && Math.abs(p.z) < GW / 2 && p.y < GH ? Math.sign(p.x) : 0);
+    if (side) {
+      const team = side > 0 ? 0 : 1;
       this.score[team]++;
       // credit: who scored / assisted (for your stats)
       const last = this.touches[this.touches.length - 1];

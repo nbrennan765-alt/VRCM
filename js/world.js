@@ -82,7 +82,7 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     screen: ctx.screen || { show() {} }, walls: ctx.walls, outOfPlay: ctx.outOfPlay,
     ballStyle: ctx.ballStyle || 'classic', ballFeel: ctx.ballFeel || null,
     ballLights: ctx.ballLights, crowd: ctx.crowd, exposure: ctx.exposure || 1, store: ctx.store || null, mirror: ctx.mirror || null,
-    arena: ctx.arena || null,
+    arena: ctx.arena || null, flare: ctx.flare || null,
     celebrate: () => { cheerT = 4; },
     update: (dt) => ctx.updaters.forEach((u) => u(dt)),
   };
@@ -110,6 +110,7 @@ function stadium(scene, ctx) {
   buildBoards(g, [['#3b82f6', 'VRCM'], ['#f8fafc', 'KICKSTART'], ['#22d3ee', 'NORTHFIELD'], ['#ef4444', 'GOLDEN GOAL'], ['#a3e635', 'PITCHSIDE'], ['#f8fafc', 'U19 LEAGUE']]);
   const bowl = { A: L / 2 + 12, B: W / 2 + 12, N: 6 };
   ctx.crowd = 1;
+  ctx.flare = { x: L / 2 + 12.8, y: 2.1 };   // fans' flares: front rows behind each goal
   const concrete = new THREE.MeshLambertMaterial({ color: 0x3a3e47, side: THREE.DoubleSide });
   // ball shadows: one from each corner of the floodlight ring
   ctx.ballLights = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => ({ pos: new THREE.Vector3(sx * (L / 2 + 20), 30, sz * (W / 2 + 20)) })));
@@ -181,7 +182,7 @@ function homeGround(scene, ctx, venue) {
     buildPitch(g, { c1: stripes[0], c2: stripes[1], apron: 0x236c1b, apronSize: 200 });
     buildBoards(g, ads);
     const bowl = { A: L / 2 + 12, B: W / 2 + 12, N: 7 };
-    ctx.crowd = 1;
+    ctx.crowd = 1; ctx.flare = { x: L / 2 + 12.8, y: 2.1 };
     g.add(loft(bowl, [[0, 0], [0, 1.6]], teamDark));
     crowdTiers(g, ctx, bowl, 0.3, 1.6, 15, 9.5, 17, { ...crowdOpts, floor: 0x24262d });
     g.add(loft(bowl, [[15, 9.5], [15, 12.6], [16.5, 12.6]], concrete));
@@ -213,6 +214,7 @@ function homeGround(scene, ctx, venue) {
     buildPitch(g, { c1: stripes[0], c2: stripes[1], apron: 0x236c1b, apronSize: 170 });
     buildBoards(g, ads);
     const bowl = { A: L / 2 + 11, B: W / 2 + 11, N: 6 };
+    ctx.flare = { x: L / 2 + 11.8, y: 2.1 };
     ctx.crowd = 0.95;
     g.add(loft(bowl, [[0, 0], [0, 1.6]], dark));
     crowdTiers(g, ctx, bowl, 0.3, 1.6, 15, 9.5, 17, crowdOpts);
@@ -233,6 +235,7 @@ function homeGround(scene, ctx, venue) {
     buildPitch(g, { c1: stripes[0], c2: stripes[1], apron: 0x236c1b, apronSize: 150 });
     buildBoards(g, ads);
     const bowl = { A: L / 2 + 10, B: W / 2 + 10, N: 5 + (hsh % 3) };
+    ctx.flare = { x: L / 2 + 10.8, y: 1.9 };
     ctx.crowd = 0.85;
     g.add(loft(bowl, [[0, 0], [0, 1.4]], dark));
     crowdTiers(g, ctx, bowl, 0.3, 1.4, 19, 12.5, 20, crowdOpts);
@@ -260,6 +263,7 @@ function homeGround(scene, ctx, venue) {
     // small, old-school ground (these clubs will be in a lower division later):
     // one small covered main stand, a little stand opposite, open terraces behind the goals
     const terrace = { fill: 0.45, seat: '#8b8f98', aisles: false };
+    ctx.flare = { x: L / 2 + 7.6, y: 1.2 };     // terraces / grass banks behind the goals
     if (tier === 'tiny') {
       // lower Championship club: one small covered stand, a little terrace opposite,
       // grass banks behind the goals — a proper small-town ground
@@ -350,6 +354,7 @@ function starter(scene, ctx) {
   g.add(loft(bowl, [[0, 0], [0, 1.6]], dark));
   // empty blue seats (just a handful of coaches and staff watching)
   const seats = { fill: 0.28, seat: '#1d4ed8', floor: 0x1e2433 }; // a small crowd watching training
+  ctx.flare = { x: L / 2 + 12.8, y: 2.1 };
   crowdTiers(g, ctx, bowl, 0.3, 1.6, 16, 10, 18, seats);
   g.add(loft(bowl, [[16, 10], [16, 13], [17.5, 13]], concrete));
   crowdTiers(g, ctx, bowl, 17.5, 13, 31, 25, 15, seats);
@@ -598,7 +603,7 @@ function club(scene, ctx) {
   buildBoards(g, [['#ffffff', 'ASHFORD MOTORS'], ['#fde047', 'THE RED LION'], ['#ffffff', 'VRCM'], ['#93c5fd', 'MILLBROOK BAKERY'], ['#ffffff', 'KICKSTART']], 0x1e3a8a);
   const crowd = { fill: 0.55, seat: '#1e40af' };
   const terrace = { fill: 0.32, seat: '#8b8f98', aisles: false };
-  ctx.crowd = 0.5; ctx.exposure = 0.9;
+  ctx.crowd = 0.5; ctx.exposure = 0.9; ctx.flare = { x: L / 2 + 7.6, y: 1.2 };
   ctx.ballLights = [{ dir: new THREE.Vector3(-40, 70, 30).normalize() }];
   // main stand (covered) on one side, smaller stand on the other, terraces behind goals
   straightStand(g, 70, 0, -(W / 2 + 6), 0, crowd, { rows: 10, roof: true, color: 0x7f1d1d, ctx });
@@ -669,6 +674,7 @@ function christmas(scene, ctx) {
   const snowRoof = new THREE.MeshLambertMaterial({ color: 0xf1f5f9, side: THREE.DoubleSide });
   g.add(loft(bowl, [[0, 0], [0, 1.4]], dark));
   crowdTiers(g, ctx, bowl, 0.3, 1.4, 18, 12, 20, { hats: true });
+  ctx.flare = { x: L / 2 + 10.8, y: 1.9 };
   g.add(loft(bowl, [[18, 12], [18, 16]], dark));
   g.add(loft(bowl, [[18.5, 16], [6, 18]], snowRoof)); // snow on the roof
   g.add(loft(bowl, [[6, 18], [6, 17.3]], snowRoof));   // snowy lip

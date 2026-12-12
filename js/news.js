@@ -2,9 +2,23 @@
 // news.js — the version number and "What's new" for players.
 // Add the newest update at the TOP. Plain words, no code.
 // ============================================================
-export const VERSION = '0.2';
+export const VERSION = '0.3';
 
 export const NEWS = [
+  {
+    title: 'Version 0.3',
+    items: [
+      'VOICE CHAT online: talk to everyone in your match or practice · mute anyone, or everyone',
+      'Every club has its own PLAY STYLE: lots of passing, long balls to the striker, shoots on sight, counter-attack or down the wings',
+      'Goals: fans light FLARES behind the goal, a stadium goal horn, and the net swishes',
+      'After every goal (and at half-time) you go back to your position for the kick-off',
+      'Fixed: a shot into the SIDE NETTING is no longer a goal (the nets are solid from outside too)',
+      'Make your own public practice on ANY map, even club stadiums · others join from the list',
+      'Flares before kick-off in career matches · crowd a bit quieter',
+      'New VRCM logo · you get your player ID the first time you start the game',
+      'Some club names changed so they are not the same as real clubs',
+    ],
+  },
   {
     title: 'Version 0.2',
     items: [
@@ -22,12 +36,6 @@ export const NEWS = [
       'Crowd: no more robot voices, now hundreds of voices, chants and clapping',
       'Boot logo removed',
       'Fixes: the ball curls properly again, new sock look, your boot no longer slips under the ball when tracking glitches',
-      'New VRCM logo on the loading screen',
-      'Some club names changed so they are not the same as real clubs',
-      'VOICE CHAT online: talk to everyone in your match or practice · mute anyone, or everyone',
-      'Make your own public practice on ANY map, even club stadiums · others can join from the list',
-      'Crowd a bit quieter',
-      'You get your player ID the first time you start the game',
     ],
   },
   {

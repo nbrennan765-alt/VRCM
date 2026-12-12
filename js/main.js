@@ -27,10 +27,11 @@ import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } f
 import { buildPlayer, kitMats, SKINS, HAIRS } from './match.js';
 import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
-import { Match, DIFFICULTY, levelStrength } from './match.js';
+import { Match, DIFFICULTY, levelStrength, teamStyle } from './match.js';
 import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup } from './career.js';
 import { TEAMS, teamById, homeKit, awayKit, venueTier } from './teams.js';
 import { Voice } from './voice.js';
+import { Flares } from './flares.js';
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
 
@@ -53,6 +54,8 @@ const rig = new THREE.Group(); // your play space; moving it = running
 rig.add(camera);
 scene.add(rig);
 
+const flares = new Flares(scene);   // fans' flares behind the goals (0.3)
+
 // ---------- maps ----------
 let world = null;
 const BALL_DEFAULTS = { ...CONFIG.ball };
@@ -62,6 +65,7 @@ var avatarReady = false; // (var: set once settings + career are loaded; the mir
 // map ids: 'starter', 'stadium', … or 'home:<club id>' for a club's own stadium
 function loadMap(id, remember = true, venue = null) {
   if (world) disposeWorld(scene, world);
+  flares.clear();
   if (!venue && id.startsWith('home:')) {
     const t = teamById(id.slice(5));
     if (t) venue = { team: t, tier: venueTier(t) }; else id = 'starter';
@@ -311,7 +315,7 @@ var online = new Online({
   },
   mapName: (id) => (id === 'practice' || id === 'arena:practice' ? 'Practice Cage' : mapLabel(id)),
   goalInfo: () => world.arena || { hx: L / 2, hz: W / 2, gw: CONFIG.goal.width, gh: CONFIG.goal.height, full: true },
-  goalFx: (name) => { if (!world.arena) { world.celebrate(); world.screen.show('GOAL!', String(name).toUpperCase().slice(0, 14)); } },
+  goalFx: (name, side) => { if (!world.arena) { goalFx(side || 0); world.screen.show('GOAL!', String(name).toUpperCase().slice(0, 14)); } else sound.goal(false); },
   setPlayer: (x, z, yaw) => { loco.stop(); setPlayer(x, z, yaw); },
   shiftPlayer: (dx, dz) => { rig.position.x += dx; rig.position.z += dz; },
   flash: (t, c, secs) => flash(t, c, secs),
@@ -544,6 +548,7 @@ renderer.setAnimationLoop(() => {
   camera.getWorldDirection(v);
   hud.mesh.visible = G.mode !== 'menu' && v.y > -0.5 && !menu.isOpen;
   world.update(dt);
+  flares.update(dt);
   for (const t of world.targets) { // hit targets pulse
     if (t.flash > 0) { t.flash -= dt; t.mesh.scale.setScalar(1 + 0.35 * Math.abs(Math.sin(t.flash * 10))); }
     else t.mesh.scale.setScalar(1);
@@ -624,21 +629,40 @@ function startMatch() {
   CONFIG.role = pos.id === 'GK' ? 'keeper' : 'outfield';
   G.match = new Match({
     scene, kits, userSlot: pos.slot, minutes: 6, ai: DIFFICULTY[D.difficulty || 'expert'],
+    styles: [club.style, opp.style],   // each club plays its own way (0.3)
     strengths: [levelStrength(D.strengths[club.id], DIFFICULTY[D.difficulty || 'expert'].mine), levelStrength(D.strengths[opp.id], DIFFICULTY[D.difficulty || 'expert'].theirs)],
-    onGoal: (team) => { sound.cheer(); sound.roar(); world.celebrate(); },
+    onGoal: (team) => goalFx(team === 0 ? 1 : -1),
     onWhistle: () => sound.whistle(true),
+    // every kick-off (start, after a goal, second half): you go back to your position
+    onKickoff: (team) => { if (G.match) userToKickoff(team); },
     onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7),
   });
   G.match.opponent = opp; G.match.isHome = fx.isHome; G.match.fx = fx; G.match.cup = cupTie ? cupTie.round : null;
   // you start in your position (in your own half for kick-off)
-  const v = new THREE.Vector3();
-  G.match.homePos(0, pos.slot, v);
-  setPlayer(Math.min(v.x, -1.5), v.z, -Math.PI / 2);
+  userToKickoff(0);
+  // pre-match atmosphere: flares at both ends
+  setTimeout(() => { if (G.match) { flares.burst(1, world.flare, 6, 8); flares.burst(-1, world.flare, 6, 8); } }, 600);
   loco.stop(); loco.ballSprint = CONFIG.move.ballSprintSeconds;
   G.fulltime = null;
   menu.close();
   sound.crowd(1);
-  flash(`${fx.isHome ? 'Home' : 'Away'} v ${opp.name} · A = call for the ball`, '#fde047', 4);
+  flash(`${fx.isHome ? 'Home' : 'Away'} v ${opp.name} · they play: ${teamStyle(opp.style).name}`, '#fde047', 5);
+}
+// back to your formation position for a kick-off (your own half). If you're the striker and
+// it's our kick-off, you stand at the ball to take it.
+function userToKickoff(team) {
+  const m = G.match, slot = positionById(career.data.player.pos).slot;
+  const v = new THREE.Vector3();
+  m.homePos(0, slot, v);
+  if (team === 0 && slot === 9) setPlayer(-0.9, 0, -Math.PI / 2);
+  else setPlayer(Math.min(v.x, -1.5), v.z, -Math.PI / 2);
+  loco.stop();
+}
+// a goal: crowd roar, goal horn, net swish, flares behind that goal (side = +1 / -1)
+function goalFx(side) {
+  sound.cheer(); sound.roar(); sound.goal(world.crowd > 0);
+  world.celebrate();
+  if (side) flares.burst(side, world.flare);
 }
 function stopMatch() {
   if (!G.match) return;
@@ -1006,8 +1030,9 @@ function rules(dt) {
     return;
   }
   if (G.mode === 'menu') return;
-  const p = ball.pos, { width: gw, height: gh } = CONFIG.goal;
-  if (Math.abs(p.x) > L / 2 + ball.r && Math.abs(p.z) < gw / 2 && p.y < gh) {
+  const p = ball.pos;
+  const side = ball.goalSide();   // ±1 only if it crossed the line BETWEEN the posts (side netting doesn't count)
+  if (side) {
     const kmh = (G.lastKick * 3.6).toFixed(0);
     const own = CONFIG.role === 'keeper' && p.x < 0;
     // did it go through one of the corner target rings?
@@ -1018,7 +1043,7 @@ function rules(dt) {
       flash(own ? 'Conceded!' : `GOAL! ${kmh} km/h`, own ? '#fca5a5' : '#fde047', 3);
       world.screen.show(own ? 'CONCEDED' : 'GOAL!', `${kmh} KM/H`);
     }
-    sound.cheer(); sound.roar(); world.celebrate();
+    goalFx(side);
     G.goalLock = 3; G.pendingReset = () => { placeForRole(); world.screen.show('VRCM', 'TRAINING'); };
   } else if (world.outOfPlay && (Math.abs(p.x) > L / 2 + 0.6 || Math.abs(p.z) > W / 2 + 0.6)) {
     flash('Out of play', '#e5e7eb', 1.5);
@@ -1083,7 +1108,7 @@ function makeSound() {
   };
   // ---- crowd: recorded-style crowd sounds in /audio (made by tools/make_crowd_audio.py) ----
   let crowdGain = null, crowdLevel = 0, crowdSrc = null;
-  const CV = 0.62;   // overall crowd volume (0.2.1: a bit quieter)
+  const CV = 0.5;    // overall crowd volume (0.3: quieter again — background, never loud)
   const bufs = {}, loading = {};
   const AUDIO = 'audio/';
   const load = (name) => {
@@ -1121,7 +1146,7 @@ function makeSound() {
     crowdEnabled: true,          // Settings › Crowd noise
     chantTeams: () => [],        // [main club id, other club id] — set by the game
     // warm up the sounds (used by the loading screen); resolves when done
-    preload(extra = []) { return Promise.all(['crowd_loop', 'cheer', 'chant_1', 'chant_2', 'chant_3', ...extra].map(load)); },
+    preload(extra = []) { return Promise.all(['crowd_loop', 'cheer', 'chant_1', 'chant_2', 'chant_3', 'goal_horn', ...extra].map(load)); },
     crowd(level) { // 0 = silent, 1 = full stadium
       crowdLevel = level || 0;
       if (!ac) return;
@@ -1142,7 +1167,7 @@ function makeSound() {
     roar() {
       if (!ac || !crowdGain || !crowdOn()) return;
       const g = crowdGain.gain, now = ac.currentTime;
-      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * 0.85 * CV, now, 0.15); g.setTargetAtTime(crowdLevel * 0.5 * CV, now + 3, 1.2);
+      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * 0.72 * CV, now, 0.15); g.setTargetAtTime(crowdLevel * 0.5 * CV, now + 3, 1.2);
       // and a big "YEAH! GOAL!"
       load('cheer').then((b) => { if (b) playOnce(b, crowdLevel * 0.8 * CV); else playOnce(makeCheerBuffer(ac), crowdLevel * 0.45 * CV); });
       chantT = Math.max(chantT, 6) ; // fans chant again soon after
@@ -1169,6 +1194,13 @@ function makeSound() {
       }
     },
     cheer() { /* the goal roar is played by roar() (real crowd "YEAAAH") */ },
+    // GOAL: the ball rippling the net, then the stadium goal horn (audio/goal_horn.mp3, tools/make_goal_horn.py)
+    goal(horn = true) {
+      if (!ac || !api.enabled) return;
+      noise(0.32, 2600, 0.7, 0.22);
+      // the horn sits UNDER the crowd, not over it (not too loud)
+      if (horn) setTimeout(() => load('goal_horn').then((b) => { if (b && api.enabled) playOnce(b, 0.28); }), 350);
+    },
   };
   return api;
 }
@@ -1182,4 +1214,4 @@ window.__cupSim = (h, a, st) => simulateCup(h, a, st);
 window.__sim = (secs) => { for (let t = 0; t < secs; t += 1 / 60) { G.time += 1 / 60; headInfo(); physics(1 / 60, true); } };
 window.__view = (x, z, yaw, pitch, h) => { G.viewH = h; setPlayer(x, z, yaw); desk.pitch = pitch; ball.place(x + -Math.sin(yaw) * 2, z + -Math.cos(yaw) * 2); };
 window.__vr = { get input() { return input; }, step: (dt) => stepVR(dt), rig };
-window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, menu, camera, renderer, scene };
+window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, menu, camera, renderer, scene, flares };
