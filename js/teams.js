@@ -73,6 +73,11 @@ export function venueTier(t) {
   return t.strength >= 80 ? 'big' : t.strength >= 74 ? 'mid' : 'small';
 }
 
+// Stadium rating out of 5 stars. Prem grounds are 3–5 stars (lowest Prem side = 3),
+// Championship grounds are 1–2 stars (highest Championship side = 2).
+const STARS = { 1: { elite: 5, big: 4.5, mid: 4, small: 3 }, 2: { small: 2, compact: 1.5, tiny: 1 } };
+export function stadiumStars(t) { return (STARS[t.div] || STARS[1])[venueTier(t)] || (t.div === 2 ? 1 : 3); }
+
 export const teamById = (id) => TEAMS.find((t) => t.id === id);
 
 // Colour distance, used to pick an away kit when two kits clash

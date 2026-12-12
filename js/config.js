@@ -21,9 +21,16 @@ export const CONFIG = {
   ball: {
     radius: 0.11,
     gravity: 9.81,
-    airDrag: 0.011,          // quadratic air drag
-    magnus: 0.0019,          // how much spin curves the ball
-    bounce: 0.6,             // bounciness on grass
+    airK: 0.053,             // ½·air density·area / mass (size-5 ball, 430 g)
+    cdSlow: 0.45,            // drag coefficient for slow balls (lobs, floated passes)
+    cdFast: 0.18,            // drag coefficient for hard shots (above ~14 m/s)
+    liftSlope: 0.75,         // Magnus lift per unit spin ratio (rω/v): how much spin curls the ball
+    liftMax: 0.28,           // most lift spin can give
+    spinDecay: 0.12,         // spin lost per second in the air
+    bounce: 0.68,            // bounciness on grass (gentle landings)
+    bounceMin: 0.5,          // bounciness for very hard landings
+    bounceLoss: 0.014,       // bounciness lost per m/s of landing speed above 3 m/s
+    grassMu: 0.45,           // grass grip during a bounce
     rollingResistance: 0.3,  // m/s² slowing a rolling ball (passes roll further)
     grassDrag: 0.16,         // extra slowing per second on grass
     maxSpeed: 36,            // hard cap (≈130 km/h)

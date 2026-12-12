@@ -2,9 +2,27 @@
 // news.js — the version number and "What's new" for players.
 // Add the newest update at the TOP. Plain words, no code.
 // ============================================================
-export const VERSION = '0.1';
+export const VERSION = '0.2';
 
 export const NEWS = [
+  {
+    title: 'Version 0.2',
+    items: [
+      'PLAY ONLINE: 1v1, 2v2 and 3v3 matches against real players (Europe or North America)',
+      'Public practice: kick about with anyone online · private rooms with a 4-letter code',
+      'See other players\' boots and legs move exactly like their controllers',
+      'Player IDs: you get yours (A-1, A-2 …) the first time you go online',
+      'Better ball physics: real air drag, spin curls the ball more, backspin checks up',
+      'Hold the trigger to keep a boot in the power-shot stance',
+      'Better legs: calf-shaped socks and knees, still free to go anywhere (even over your head)',
+      'New menu · Locker has your boots, balls and hats (swipe sideways)',
+      'OG Bundle: OG Camo boots, OG Ball, OG Bucket Hat (real-money buying not switched on yet)',
+      '50 free coins every day (new day at 12 am UK time) instead of coins per match',
+      'Stadiums rated out of 5 stars · Expert AI tougher, Intermediate a bit easier',
+      'Crowd: no more robot voices, now hundreds of voices, chants and clapping',
+      'Boot logo removed',
+    ],
+  },
   {
     title: 'Version 0.1',
     items: [
@@ -23,7 +41,6 @@ export const NEWS = [
       'Goalkeeper gloves (tap Y), name with a swear filter, Locker with 5 balls',
       'Mirror in the Hub to see your outfit · new-look players',
       'Player IDs like VRFS (A-0 is the owner) · LIMITED OG Bucket Hat',
-      'COMING IN 0.2: MULTIPLAYER',
     ],
   },
 ];

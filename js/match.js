@@ -31,12 +31,12 @@ export const DIFFICULTY = {
   },
   intermediate: {
     name: 'Intermediate', desc: 'Decent AI. A weak team against a strong team gets cooked',
-    theirs: { speed: 0.92, error: 1.5, shoot: 0.8, tackle: 0.8, save: -0.07, think: 0.15, shift: -4 },
+    theirs: { speed: 0.88, error: 1.8, shoot: 0.7, tackle: 0.7, save: -0.1, think: 0.22, shift: -5 },
     mine: { speed: 0.95, error: 1.3, shoot: 0.9, tackle: 0.85, save: -0.04, think: 0.1, shift: -4 },
   },
   expert: {
-    name: 'Expert', desc: 'Full-strength AI (the hardest)',
-    theirs: { speed: 1, error: 1, shoot: 1, tackle: 1, save: 0, think: 0 },
+    name: 'Expert', desc: 'Sharp, quick AI that punishes mistakes (the hardest)',
+    theirs: { speed: 1.05, error: 0.78, shoot: 1.12, tackle: 1.15, save: 0.05, think: -0.08, shift: 2 },
     mine: { speed: 1, error: 1, shoot: 1, tackle: 1, save: 0, think: 0 },
   },
 };
@@ -472,7 +472,7 @@ export class Match {
             if (Math.random() > chance) { p.cool = 0.7; this.animate(p, ball, dt); continue; }
           }
           this.decide(p, ball, time, user);
-          p.cool += p.ai.think; // weaker AI hesitates before its next action
+          p.cool = Math.max(-0.1, p.cool + p.ai.think); // weaker AI hesitates; expert AI reacts faster
         }
       }
       this.animate(p, ball, dt);

@@ -1,176 +1,136 @@
 #!/usr/bin/env python3
 """
-make_crowd_audio.py — builds VRCM's crowd sounds (run once; the results go in /audio).
+make_crowd_audio.py — builds VRCM's crowd sounds (run once; results go in /audio).
 
-Every sound is made here from scratch with the free espeak-ng speech synthesiser:
-dozens of different "people" (voices, pitches, speeds, a few whispered/shouty) say the
-same words slightly out of time, spread left/right, then a big stadium echo is added.
-Lots of voices together hide the robotic sound of any single one.
+No speech synthesiser and no recordings: tools/crowd.c makes hundreds of separate
+"people" (each a voice buzz + breath shaped into vowels, with its own pitch, loudness,
+distance and timing). This script adds crowd clapping, a drum, a stadium echo, and
+saves MP3s:
 
-  audio/crowd_loop.mp3     — background chatter (seamless 14 s loop)
-  audio/cheer.mp3          — goal roar ("Yeah!" / "Goal!")
-  audio/lads.mp3           — "Come on lads!" chant
-  audio/chant_<club>.mp3   — each club's name chanted twice
+  audio/crowd_loop.mp3  — background murmur (seamless 20 s loop)
+  audio/cheer.mp3       — goal roar
+  audio/chant_1.mp3     — wordless sung chant ("oh-oh-oh"), with claps
+  audio/chant_2.mp3     — a second sung chant, with claps
+  audio/chant_3.mp3     — clap-clap-clapclapclap rhythm with a drum
+
+Build crowd.c first:  gcc -O3 -march=native -ffast-math -o /tmp/crowd tools/crowd.c -lm
 """
-import os, random, subprocess, sys, tempfile, wave
+import os, subprocess, sys
 import numpy as np
 from scipy.signal import fftconvolve, butter, sosfilt
 
 SR = 44100
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'audio'
+CROWD = os.environ.get('CROWD_BIN', '/tmp/crowd')
 os.makedirs(OUT, exist_ok=True)
-VOICES = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'Alex', 'Andy', 'Denis', 'Gene', 'Hugo', 'Lee', 'Mike',
-          'adam', 'benjamin', 'caleb', 'david', 'ed', 'edward', 'john', 'max', 'norbert', 'paul', 'rob', 'robert',
-          'travis', 'victor', 'zac', 'f1', 'f2', 'f3', 'f4', 'linda', 'steph']
-ACCENTS = ['en-gb', 'en-gb-x-gbclan', 'en-gb-x-gbcwmd', 'en-gb-scotland', 'en-gb-x-rp', 'en-us']
-TMP = tempfile.mkdtemp()
+rng = np.random.default_rng(7)
 
 
-def say(text, voice, accent, pitch, speed, amp=180, gap=0):
-    f = os.path.join(TMP, f'{random.random():.12f}.wav')
-    subprocess.run(['espeak-ng', '-v', f'{accent}+{voice}', '-p', str(pitch), '-s', str(speed), '-a', str(amp),
-                    '-g', str(gap), '-w', f, text], check=True, capture_output=True)
-    with wave.open(f) as w:
-        sr, x = w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
-    os.remove(f)
-    n = int(len(x) * SR / sr)
-    return np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x).astype(np.float32)
+def voices(mode, secs, seed=1):
+    raw = subprocess.run([CROWD, mode, str(secs), str(seed)], check=True, capture_output=True).stdout
+    x = np.frombuffer(raw, dtype=np.float32).reshape(-1, 2).copy()
+    return sosfilt(butter(2, 110, 'high', fs=SR, output='sos'), x, axis=0)   # no rumble
 
 
-def shout_voice(text, shout=True):
-    """one fan: random voice/accent; chanting = higher pitch, a bit slow, loud"""
-    v, a = random.choice(VOICES), random.choice(ACCENTS)
-    if shout:
-        return say(text, v, a, random.randint(55, 90), random.randint(115, 150), amp=200)
-    return say(text, v, a, random.randint(25, 70), random.randint(150, 200), amp=random.randint(60, 140))
-
-
-def place(buf_l, buf_r, x, start, gain, pan):
-    n = len(buf_l)
-    gl, gr = np.cos(pan * np.pi / 2) * gain, np.sin(pan * np.pi / 2) * gain
-    idx = (np.arange(len(x)) + start) % n            # wraps round (for loops)
-    np.add.at(buf_l, idx, x * gl)
-    np.add.at(buf_r, idx, x * gr)
-
-
-def stadium(l, r, decay=1.8, wet=0.45, lp=3800, hp=120):
-    """big open stadium: bright early echoes + long soft tail; tame espeak's buzz"""
-    n = int(SR * decay)
+def stadium_ir(secs=1.8, t60=1.5):
+    n = int(secs * SR)
     t = np.arange(n) / SR
-    rng = np.random.default_rng(7)
-    irl = rng.standard_normal(n) * np.exp(-t * 6.9 / decay)
-    irr = rng.standard_normal(n) * np.exp(-t * 6.9 / decay)
-    for d, g in [(0.031, 0.7), (0.057, 0.5), (0.089, 0.4), (0.143, 0.3)]:
-        k = int(d * SR); irl[k] += g; irr[k + 7] += g
-    irl[:int(0.012 * SR)] = 0; irr[:int(0.012 * SR)] = 0
-    irl /= np.abs(irl).sum() ** 0.5; irr /= np.abs(irr).sum() ** 0.5
-    sos = butter(2, [hp, lp], btype='band', fs=SR, output='sos')
-    l, r = sosfilt(sos, l), sosfilt(sos, r)
-    wl = fftconvolve(l, irl)[:len(l) + n]
-    wr = fftconvolve(r, irr)[:len(r) + n]
-    L = np.zeros(len(wl)); R = np.zeros(len(wr))
-    L[:len(l)] += l * (1 - wet); R[:len(r)] += r * (1 - wet)
-    L += wl * wet * 0.35; R += wr * wet * 0.35
-    return L, R
+    env = np.exp(-6.9 * t / t60)
+    ir = rng.standard_normal((n, 2)) * env[:, None]
+    ir = sosfilt(butter(2, 6000, 'low', fs=SR, output='sos'), ir, axis=0)       # air soaks up the highs
+    for d, g in [(0.023, 0.5), (0.041, 0.35), (0.067, 0.3), (0.093, 0.22)]:      # early echoes off the stands
+        k = int(d * SR); ir[k, 0] += g; ir[k + 37, 1] += g
+    ir[0] = [1.0, 1.0]
+    return ir / np.abs(ir).sum(axis=0).max() * 6
 
 
-def noise_bed(n, lo=250, hi=2500, level=0.15, seed=1):
-    """the 'hhhhh' of thousands of far-away people under the voices"""
-    rng = np.random.default_rng(seed)
-    sos = butter(2, [lo, hi], btype='band', fs=SR, output='sos')
-    return sosfilt(sos, rng.standard_normal(n)) * level, sosfilt(sos, rng.standard_normal(n)) * level
+IR = stadium_ir()
 
 
-def save(name, L, R, peak=0.9, fade_in=0.0, fade_out=0.0):
-    m = max(np.abs(L).max(), np.abs(R).max(), 1e-6)
-    L, R = L / m * peak, R / m * peak
-    if fade_in:
-        k = int(fade_in * SR); L[:k] *= np.linspace(0, 1, k); R[:k] *= np.linspace(0, 1, k)
-    if fade_out:
-        k = int(fade_out * SR); L[-k:] *= np.linspace(1, 0, k); R[-k:] *= np.linspace(1, 0, k)
-    pcm = (np.stack([L, R], 1) * 32767).astype(np.int16)
-    wav = os.path.join(TMP, name + '.wav')
+def reverb(x, wet=0.55):
+    y = np.stack([fftconvolve(x[:, c], IR[:, c])[:len(x)] for c in range(2)], axis=1)
+    y *= np.abs(x).max() / (np.abs(y).max() + 1e-9)
+    return x * (1 - wet) + y * wet
+
+
+def claps(times, n_people=260, secs=None, loud=1.0):
+    """crowd clapping: each beat = hundreds of people clapping slightly out of time"""
+    secs = secs or (max(times) + 1)
+    out = np.zeros((int(secs * SR), 2), np.float32)
+    burst_len = int(0.03 * SR)
+    for t in times:
+        for _ in range(n_people):
+            s = int((t + rng.normal(0, 0.022)) * SR)
+            if s < 0 or s + burst_len >= len(out): continue
+            b = rng.standard_normal(burst_len) * np.exp(-np.arange(burst_len) / (SR * rng.uniform(0.004, 0.012)))
+            pan, g = rng.random(), rng.uniform(0.2, 1) * loud
+            out[s:s + burst_len, 0] += b * g * (1 - pan); out[s:s + burst_len, 1] += b * g * pan
+    return sosfilt(butter(2, [700, 5000], 'band', fs=SR, output='sos'), out, axis=0)
+
+
+def drum(times, secs):
+    out = np.zeros((int(secs * SR), 2), np.float32)
+    n = int(0.45 * SR); t = np.arange(n) / SR
+    hit = np.sin(2 * np.pi * (55 + 60 * np.exp(-t * 30)) * t) * np.exp(-t * 7)
+    for tt in times:
+        s = int(tt * SR)
+        if s + n < len(out): out[s:s + n] += hit[:, None] * 0.9
+    return out
+
+
+def presence(x, amount=2.0, f=700):
+    """lift the voice range (vowels and consonants) above the low hum, so it sounds like people, not wind"""
+    return x + amount * sosfilt(butter(1, f, 'high', fs=SR, output='sos'), x, axis=0)
+
+
+def norm(x, peak=0.7):
+    x = x - x.mean(axis=0)
+    return x * (peak / (np.abs(x).max() + 1e-9))
+
+
+def fade(x, a=0.05, b=0.3):
+    n = len(x); x = x.copy()
+    x[:int(a * SR)] *= np.linspace(0, 1, int(a * SR))[:, None]
+    x[n - int(b * SR):] *= np.linspace(1, 0, int(b * SR))[:, None]
+    return x
+
+
+def save(name, x):
+    wav = f'/tmp/{name}.wav'
+    import wave
+    pcm = (np.clip(x, -1, 1) * 32767).astype('<i2')
     with wave.open(wav, 'wb') as w:
         w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes(pcm.tobytes())
-    out = os.path.join(OUT, name + '.mp3')   # MP3 plays in every browser (Quest, iPhone, PC)
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', wav, '-c:a', 'libmp3lame', '-b:a', '96k', out], check=True)
-    print('wrote', out, f'{os.path.getsize(out) // 1024} KB')
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-b:a', '96k', os.path.join(OUT, name + '.mp3')], check=True)
+    print('wrote', name, f'{len(x) / SR:.1f}s')
 
 
-def chant(name, text, voices=34, reps=2, beat=None):
-    """a section of fans chanting 'text' together, slightly out of sync"""
-    parts = [shout_voice(text) for _ in range(voices)]
-    length = max(len(p) for p in parts)
-    beat = beat or length / SR + 0.35
-    n = int(SR * (beat * reps + 2.2))
-    L = np.zeros(n); R = np.zeros(n)
-    for k in range(reps):
-        for p in parts:
-            start = int((0.15 + k * beat + random.gauss(0, 0.045)) * SR)
-            place(L, R, p, max(0, start), random.uniform(0.5, 1.0), random.random())
-    nl, nr = noise_bed(n, level=0.02)
-    L += nl; R += nr
-    L, R = stadium(L, R)
-    save(name, L, R, fade_out=0.6)
+# 1) background murmur: 22 s rendered, the last 2 s cross-faded into the start → seamless 20 s loop
+m = presence(voices('murmur', 22, 1), 3.0)
+air = sosfilt(butter(2, [150, 1800], 'band', fs=SR, output='sos'), rng.standard_normal(m.shape), axis=0) * np.abs(m).mean() * 0.35
+m = reverb(m + air, 0.45)
+L, X = 20 * SR, 2 * SR
+loop = m[:L].copy()
+w = np.linspace(0, 1, X)[:, None]
+loop[:X] = loop[:X] * w + m[L:L + X] * (1 - w)
+save('crowd_loop', norm(loop, 0.6))
 
+# 2) goal roar
+c = presence(voices('cheer', 6.5, 2), 1.2)
+c = c + claps(np.arange(1.2, 6.0, 0.11) + rng.normal(0, 0.03, 44), 60, 6.5, 0.6)  # applause joins in
+save('cheer', fade(norm(reverb(c, 0.5), 0.85)))
 
-CLUBS = CLUBS_LATE = {
-    'mred': 'Manchester Red', 'mblue': 'Manchester Blue', 'mersa': 'Mersey Athletic', 'nlon': 'North London',
-    'wlon': 'West London', 'lhot': 'London Hotspur', 'newc': 'Newcastle', 'bvil': 'Villa',
-    'meru': 'Mersey United', 'elon': 'East London', 'brig': 'Brighton', 'slon': 'South London',
-    'nott': 'Nottingham', 'leic': 'Leicester', 'wolv': 'Wolves', 'bour': 'Bournemouth',
-    'fulh': 'Fulham', 'bren': 'Brentford', 'sund': 'Sunderland', 'burn': 'Burnley',
-    # Championship
-    'leed': 'Leeds City', 'shef': 'Sheffield', 'midd': 'Middlesbrough', 'norw': 'Norwich', 'cove': 'Coventry',
-    'wbro': 'West Brom', 'blac': 'Blackburn', 'watf': 'Watford', 'mill': 'Millwall', 'derb': 'Derby',
-    'swan': 'Swansea', 'stok': 'Stoke', 'port': 'Portsmouth', 'hull': 'Hull', 'qpar': 'Queens Park',
-    'pres': 'Preston', 'bris': 'Bristol', 'oxfo': 'Oxford', 'wrex': 'Wrexham', 'char': 'Charlton',
-}
-ONLY = sys.argv[3:] if len(sys.argv) > 2 and sys.argv[2] == 'chants-only' else None
-random.seed(11)
-if ONLY:
-    for cid in ONLY:
-        chant('chant_' + cid, CLUBS_LATE[cid] + '!', voices=30, reps=2)
-    sys.exit(0)
-# ---- background chatter: lots of people talking at once (seamless loop) ----
-PHRASES = ['come on', 'pass it', 'get forward', 'what was that', 'unbelievable', 'he has to score that', 'shoot',
-           'come on ref', 'offside', 'go on son', 'brilliant', 'keep it', 'man on', 'that is a foul', 'hold it up',
-           'great ball', 'oh no', 'push up', 'get in there', 'close him down', 'cross it', 'well played', 'nearly',
-           'what a save', 'square it', 'run', 'get it wide', 'switch it', 'have a go', 'lovely']
-LOOP = 14.0
-n = int(SR * LOOP)
-L = np.zeros(n); R = np.zeros(n)
-for i in range(150):
-    x = shout_voice(random.choice(PHRASES), shout=random.random() < 0.15)
-    place(L, R, x, random.randint(0, n - 1), random.uniform(0.15, 0.6) * (0.5 if i % 3 else 1), random.random())
-nl, nr = noise_bed(n, level=0.06)
-L += nl; R += nr
-L2, R2 = stadium(L, R, wet=0.6, lp=2600)
-# fold the echo tail back to the start so the loop is seamless
-tail = len(L2) - n
-L2[:tail] += L2[n:]; R2[:tail] += R2[n:]
-save('crowd_loop', L2[:n], R2[:n], peak=0.8)
+# 3) two sung chants with claps on the beat
+for k, (seed, beat) in enumerate([(2, 0.32), (1, 0.36)], 1):
+    v = presence(voices('chant', 9, seed), 1.5)
+    secs = len(v) / SR
+    v = v + claps(list(np.arange(0.0, secs - 0.5, beat * 2)), 220, secs, 0.9)
+    save(f'chant_{k}', fade(norm(reverb(v, 0.55), 0.75), 0.05, 0.8))
 
-# ---- goal roar ----
-n = int(SR * 5.0)
-L = np.zeros(n); R = np.zeros(n)
-for i in range(70):
-    word = random.choice(['yeah', 'yes', 'goal', 'yeeeah', 'get in'])
-    x = say(word, random.choice(VOICES), random.choice(ACCENTS), random.randint(65, 99), random.randint(70, 110), amp=200)
-    place(L, R, x, int(random.uniform(0.02, 0.5) * SR), random.uniform(0.4, 1.0), random.random())
-    if random.random() < 0.5:   # many keep shouting
-        place(L, R, x, int(random.uniform(0.7, 2.2) * SR), random.uniform(0.3, 0.7), random.random())
-t = np.arange(n) / SR
-env = np.minimum(1, t * 6) * np.exp(-np.maximum(0, t - 1.2) * 0.9)
-nl, nr = noise_bed(n, lo=300, hi=3200, level=0.5, seed=3)
-L += nl * env; R += nr * env
-L, R = stadium(L, R, wet=0.5)
-save('cheer', L, R, fade_out=1.0)
-
-# ---- "come on lads" ----
-chant('lads', 'come on lads', voices=36, reps=2)
-
-# ---- every club's name ----
-for cid, name in CLUBS.items():
-    chant('chant_' + cid, name + '!', voices=30, reps=2)
-print('done')
+# 4) clap rhythm: clap clap · clap clap clap · (x4), with a drum, building up
+secs = 9.0
+pattern = [0, 0.5, 1.25, 1.5, 1.75]
+times = [bar * 2.2 + p for bar in range(4) for p in pattern]
+x = claps(times, 300, secs, 1.0) + drum([t for t in times], secs) * 0.6
+x = x + voices('murmur', secs, 5) * 0.4
+save('chant_3', fade(norm(reverb(x, 0.45), 0.75), 0.05, 0.8))

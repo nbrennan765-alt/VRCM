@@ -1,5 +1,5 @@
 # VRCM – Virtual Reality Career Mode
-Stage 1: training pitch (WebXR + Three.js, for Meta Quest 3)
+Version 0.2 — career mode + online multiplayer (WebXR + Three.js, for Meta Quest 3)
 
 ## Files and where they go
 ```
@@ -13,7 +13,13 @@ vrcm/
     ├── world.js        the MAPS: Training stadium (starter), night stadium, club ground, training ground, Christmas (1 Dec–5 Jan)
     ├── ball.js         ball physics (drag, spin/curl, bounce, rolling)
     ├── feet.js         controllers → virtual boots, boot–ball contact
-    ├── legs.js         VRFS-style lower legs (shin above each boot)
+    ├── legs.js         your legs (boot + sock + knee, free to go anywhere)
+    ├── legrig.js       leg shapes + knee maths, shared with other players' legs
+    ├── online.js       multiplayer: matchmaking (1v1/2v2/3v3), practice, private rooms, ball + score sync
+    ├── net.js          peer-to-peer connection (Trystero / WebRTC); ?net=local = offline test network
+    ├── remote.js       other players: body, boots and legs that follow their controllers
+    ├── arena.js        cage pitch walls, nets and goals for online
+    ├── vendor/trystero.mjs  Trystero 0.27 (MIT licence, see TRYSTERO_LICENSE.txt)
     ├── input.js        reads Quest 3 controller buttons/sticks/positions
     ├── locomotion.js   stick running, Grip sprint, sprint-with-ball limit, keeper dash
     ├── calibration.js  A+X calibration, boot height/spacing trims

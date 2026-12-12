@@ -29,6 +29,14 @@ export const MAPS = [
   { id: 'christmas', name: 'Christmas stadium', desc: 'Snow and festive lights · until 5 Jan', seasonal: true },
 ];
 
+// Online cage pitches (used by multiplayer): half-length hx, half-width hz, goal width/height
+export const ARENAS = {
+  '1v1': { id: '1v1', hx: 14, hz: 9, gw: 3, gh: 2, name: '1v1 Cage' },
+  '2v2': { id: '2v2', hx: 17, hz: 11, gw: 4, gh: 2, name: '2v2 Cage' },
+  '3v3': { id: '3v3', hx: 21, hz: 13, gw: 5, gh: 2.2, name: '3v3 Cage' },
+  practice: { id: 'practice', hx: 21, hz: 13, gw: 5, gh: 2.2, name: 'Practice Cage' },
+};
+
 // Christmas map is only in the game from 1 December to 5 January.
 export function mapAvailable(id, date = new Date()) {
   if (id !== 'christmas') return true;
@@ -46,7 +54,9 @@ function hi(w, h) {
 }
 
 export function buildWorld(scene, mapId = 'starter', venue = null) {
+  const arenaKey = mapId.startsWith('arena:') ? mapId.slice(6) : null;
   if (venue) mapId = 'home';
+  else if (arenaKey && ARENAS[arenaKey]) { /* online cage */ }
   else if (!mapAvailable(mapId) || !MAPS.some((m) => m.id === mapId)) mapId = 'starter';
   const group = new THREE.Group();
   scene.add(group);
@@ -54,9 +64,12 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     walls: { x: L / 2 + 4, z: W / 2 + 4, h: 0.9 }, outOfPlay: true,
     crowdTex: [], crowd: 0, ballLights: [{ dir: new THREE.Vector3(0, 1, 0) }] };
   if (venue) homeGround(scene, ctx, venue);
+  else if (arenaKey && ARENAS[arenaKey]) cage(scene, ctx, ARENAS[arenaKey]);
   else ({ starter, stadium, club, training, christmas })[mapId](scene, ctx);
-  for (const side of [-1, 1]) ctx.colliders.push(...buildGoal(group, side));
-  ctx.targets = buildTargets(group, 1);
+  if (!ctx.arena) {
+    for (const side of [-1, 1]) ctx.colliders.push(...buildGoal(group, side));
+    ctx.targets = buildTargets(group, 1);
+  }
   // the crowd gently bounces, and jumps up and down when a goal goes in
   let t = 0, cheerT = 0;
   if (ctx.crowdTex.length) ctx.updaters.push((dt) => {
@@ -69,6 +82,7 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     screen: ctx.screen || { show() {} }, walls: ctx.walls, outOfPlay: ctx.outOfPlay,
     ballStyle: ctx.ballStyle || 'classic', ballFeel: ctx.ballFeel || null,
     ballLights: ctx.ballLights, crowd: ctx.crowd, exposure: ctx.exposure || 1, store: ctx.store || null, mirror: ctx.mirror || null,
+    arena: ctx.arena || null,
     celebrate: () => { cheerT = 4; },
     update: (dt) => ctx.updaters.forEach((u) => u(dt)),
   };
@@ -464,6 +478,111 @@ function blueNightSky() {
     g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2);
   }
   return canvasTex(c);
+}
+
+// ============================================================
+// ONLINE CAGE — small walled pitch for 1v1 / 2v2 / 3v3 / practice.
+// Boards all round (1 m) with a tall net fence on top, so the ball
+// never goes out: it bounces back in. Small goals set into the ends.
+// ============================================================
+function cage(scene, ctx, A) {
+  const g = ctx.group, { hx, hz, gw, gh } = A, gd = 1.2, top = 4.5;
+  scene.background = new THREE.Color(0x0b1e4f);
+  scene.fog = new THREE.Fog(0x14285e, 90, 300);
+  nightLights(g);
+  g.add(skyDome(blueNightSky()));
+  // ground: dark apron + the playing surface with stripes and lines
+  const apron = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshLambertMaterial({ color: 0x1b4d16 }));
+  apron.rotation.x = -Math.PI / 2; apron.position.y = -0.01; g.add(apron);
+  const m = 1, ppm = 24, PL = (hx + m) * 2, PW = (hz + m) * 2;
+  const { c, g: cg } = hi(Math.round(PL * ppm / 2), Math.round(PW * ppm / 2));
+  const S = ppm / 2;                                      // canvas units per metre (hi() doubles it)
+  const n = 10;
+  for (let i = 0; i < n; i++) { cg.fillStyle = i % 2 ? '#2f8a26' : '#287a20'; cg.fillRect(i * PL * S / n, 0, PL * S / n + 1, PW * S); }
+  for (let i = 0; i < 2600; i++) { cg.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.035)'; cg.fillRect(Math.random() * PL * S, Math.random() * PW * S, 2, 1); }
+  const X = (x) => (x + hx + m) * S, Z = (z) => (z + hz + m) * S;
+  cg.strokeStyle = 'rgba(255,255,255,0.92)'; cg.lineWidth = 0.1 * S;
+  cg.strokeRect(X(-hx), Z(-hz), 2 * hx * S, 2 * hz * S);
+  cg.beginPath(); cg.moveTo(X(0), Z(-hz)); cg.lineTo(X(0), Z(hz)); cg.stroke();
+  cg.beginPath(); cg.arc(X(0), Z(0), 2.5 * S, 0, Math.PI * 2); cg.stroke();
+  cg.fillStyle = '#fff'; cg.beginPath(); cg.arc(X(0), Z(0), 0.15 * S, 0, Math.PI * 2); cg.fill();
+  const box = Math.min(hz - 1, gw / 2 + 2.5), depth = Math.min(hx * 0.3, 5);
+  for (const sd of [-1, 1]) {
+    const x0 = sd < 0 ? X(-hx) : X(hx - depth);
+    cg.strokeRect(x0, Z(-box), depth * S, 2 * box * S);
+    cg.beginPath(); cg.arc(X(sd * (hx - depth * 0.7)), Z(0), 0.12 * S, 0, Math.PI * 2); cg.fill();
+  }
+  const pt = canvasTex(c); pt.anisotropy = 8;
+  const pitch = new THREE.Mesh(new THREE.PlaneGeometry(PL, PW), new THREE.MeshLambertMaterial({ map: pt }));
+  pitch.rotation.x = -Math.PI / 2; g.add(pitch);
+  // boards: dark with a glowing VRCM strip, all the way round (gaps for the goal mouths)
+  const { c: bc, g: bg } = hi(1024, 64);
+  bg.fillStyle = '#07090f'; bg.fillRect(0, 0, 1024, 64);
+  const ads = [['#22d3ee', 'VRCM ONLINE'], ['#fde047', '1V1 · 2V2 · 3V3'], ['#f472b6', 'VRCM'], ['#a3e635', 'PUBLIC PRACTICE']];
+  ads.forEach(([col, t], i) => { bg.fillStyle = col; bg.shadowColor = col; bg.shadowBlur = 8; bg.font = 'italic 800 24px sans-serif'; bg.textAlign = 'center'; bg.textBaseline = 'middle'; bg.fillText(t, (i + 0.5) * 256, 33); });
+  const bt = canvasTex(bc); bt.wrapS = THREE.RepeatWrapping;
+  const face = new THREE.MeshBasicMaterial({ map: bt }), dark = new THREE.MeshLambertMaterial({ color: 0x0a0c12 });
+  const bh = 1.0, th = 0.16;
+  const board = (len, x, z, rotY) => {
+    const t2 = bt.clone(); t2.needsUpdate = true; t2.repeat.set(Math.max(1, len / 14), 1);
+    const mb = new THREE.Mesh(new THREE.BoxGeometry(len, bh, th), [dark, dark, dark, dark, new THREE.MeshBasicMaterial({ map: t2 }), dark]);
+    mb.position.set(x, bh / 2, z); mb.rotation.y = rotY; g.add(mb);
+  };
+  board(2 * hx + 2 * th, 0, -(hz + th / 2), 0); board(2 * hx + 2 * th, 0, hz + th / 2, Math.PI);
+  const endLen = hz - gw / 2;
+  for (const sd of [-1, 1]) for (const zs of [-1, 1]) board(endLen, sd * (hx + th / 2), zs * (gw / 2 + endLen / 2), -sd * Math.PI / 2);
+  // net fence on top of the boards (and above the goals), with posts
+  const pts = [], step = 0.4, line = (a, b) => pts.push(...a, ...b);
+  const wall = (ax, az, bx, bz, y0, y1) => {
+    const len = Math.hypot(bx - ax, bz - az), k = Math.max(1, Math.round(len / step));
+    for (let i = 0; i <= k; i++) { const t = i / k, x = ax + (bx - ax) * t, z = az + (bz - az) * t; line([x, y0, z], [x, y1, z]); }
+    for (let y = y0; y <= y1 + 1e-6; y += step) line([ax, y, az], [bx, y, bz]);
+  };
+  wall(-hx, -hz, hx, -hz, bh, top); wall(-hx, hz, hx, hz, bh, top);
+  for (const sd of [-1, 1]) {
+    wall(sd * hx, -hz, sd * hx, -gw / 2, bh, top); wall(sd * hx, gw / 2, sd * hx, hz, bh, top);
+    wall(sd * hx, -gw / 2, sd * hx, gw / 2, gh + 0.05, top);
+  }
+  const ng = new THREE.BufferGeometry(); ng.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  g.add(new THREE.LineSegments(ng, new THREE.LineBasicMaterial({ color: 0x9ca3af, transparent: true, opacity: 0.28 })));
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6, metalness: 0.4 });
+  const post = (x, z) => { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, top, 8), postMat); p.position.set(x, top / 2, z); g.add(p); };
+  for (let x = -hx; x <= hx + 1e-6; x += hx / 3) { post(x, -hz - th); post(x, hz + th); }
+  for (const sd of [-1, 1]) for (const z of [-hz, -gw / 2 - 0.1, gw / 2 + 0.1, hz]) post(sd * (hx + th), z);
+  // goals set into the ends
+  for (const sd of [-1, 1]) ctx.colliders.push(...cageGoal(g, sd * hx, sd, gw, gh, gd));
+  // four floodlight poles at the corners
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff7d6 });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const x = sx * (hx + 3), z = sz * (hz + 3);
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 14, 8), postMat); p.position.set(x, 7, z); g.add(p);
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.9, 0.3), lampMat); lamp.position.set(x, 14, z); lamp.lookAt(0, 0, 0); g.add(lamp);
+  }
+  ctx.ballLights = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => ({ pos: new THREE.Vector3(sx * (hx + 3), 14, sz * (hz + 3)) })));
+  ctx.arena = { id: A.id, hx, hz, gw, gh, gd, top };
+  ctx.walls = { x: hx + 0.25, z: hz + 0.25, h: top };   // keeps players inside (0.25 m from the boards)
+  ctx.outOfPlay = false;
+  ctx.crowd = 0;
+  ctx.exposure = 1.1;
+}
+
+// a small goal: posts at x (goal line), net going back 'gd' metres
+function cageGoal(group, x, side, gw, gh, gd) {
+  const pr = 0.05, white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.05 });
+  for (const z of [-gw / 2, gw / 2]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(pr, pr, gh + pr, 12), white); p.position.set(x, (gh + pr) / 2, z); group.add(p); }
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(pr, pr, gw + pr * 2, 12), white); bar.rotation.x = Math.PI / 2; bar.position.set(x, gh, 0); group.add(bar);
+  const xb = x + side * gd, pts = [], step = 0.14, seg = (a, b) => pts.push(...a, ...b);
+  for (let z = -gw / 2; z <= gw / 2 + 1e-6; z += step) { seg([xb, 0, z], [xb, gh, z]); seg([x, gh, z], [xb, gh, z]); }
+  for (let y = 0; y <= gh + 1e-6; y += step) seg([xb, y, -gw / 2], [xb, y, gw / 2]);
+  for (const zs of [-gw / 2, gw / 2]) {
+    for (let y = 0; y <= gh + 1e-6; y += step) seg([x, y, zs], [xb, y, zs]);
+    for (let t = 0; t <= gd + 1e-6; t += step) seg([x + side * t, 0, zs], [x + side * t, gh, zs]);
+  }
+  for (let t = 0; t <= gd + 1e-6; t += step) seg([x + side * t, gh, -gw / 2], [x + side * t, gh, gw / 2]);
+  const ng = new THREE.BufferGeometry(); ng.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  group.add(new THREE.LineSegments(ng, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 })));
+  const V = (a, b, c) => new THREE.Vector3(a, b, c);
+  return [{ a: V(x, 0, -gw / 2), b: V(x, gh, -gw / 2), r: pr }, { a: V(x, 0, gw / 2), b: V(x, gh, gw / 2), r: pr }, { a: V(x, gh, -gw / 2), b: V(x, gh, gw / 2), r: pr }];
 }
 
 // ============================================================

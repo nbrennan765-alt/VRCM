@@ -6,6 +6,7 @@
 // ball toward a player — only contacts move it.
 // ============================================================
 import * as THREE from 'three';
+import { camoCanvas, drawOG } from './hats.js';
 import { CONFIG } from './config.js';
 import { SHOP_BALLS } from './shop.js';
 
@@ -58,7 +59,7 @@ export class Ball {
     this.styleId = style;
     const old = this.mesh.material.map;
     const b = style === 'orange' ? { base: '#f97316', panel: '#1c1c1c', seam: '#7c2d12' } : ballById(style);
-    this.mesh.material.map = makeBallTexture(b.base, b.panel, b.seam, b.accent);
+    this.mesh.material.map = makeBallTexture(b.base, b.panel, b.seam, b.accent, b.pattern);
     this.mesh.material.needsUpdate = true;
     if (old) old.dispose();
   }
@@ -75,11 +76,20 @@ export class Ball {
     // --- forces in the air ---
     v.y -= B.gravity * dt;
     if (speed > 0.01) {
-      v.addScaledVector(v, -B.airDrag * speed * dt);              // quadratic drag
-      tmp.crossVectors(w, v).multiplyScalar(B.magnus * dt);        // Magnus (curl/dip)
-      v.add(tmp);
+      // drag: a football's drag drops sharply above ~12 m/s ("drag crisis"), so slow lobs
+      // and floated passes die in the air while hard shots keep their pace
+      const cd = B.cdFast + (B.cdSlow - B.cdFast) / (1 + Math.exp((speed - 11) / 1.5));
+      v.addScaledVector(v, -B.airK * cd * speed * dt);
+      // Magnus: lift coefficient grows with spin rate / speed, then levels off
+      tmp.crossVectors(w, v);
+      const wp = tmp.length() / speed;                         // spin across the flight path
+      if (wp > 1e-3) {
+        const S = (r * wp) / speed, cl = Math.min(B.liftMax, B.liftSlope * S);
+        tmp.multiplyScalar((B.airK * cl * speed * speed) / (wp * speed) * dt);
+        v.add(tmp);
+      }
     }
-    w.multiplyScalar(Math.exp(-0.25 * dt));                        // spin slowly decays
+    w.multiplyScalar(Math.exp(-B.spinDecay * dt));               // spin slowly decays in the air
 
     this.pos.addScaledVector(v, dt);
 
@@ -88,9 +98,12 @@ export class Ball {
     if (this.pos.y <= r) {
       this.pos.y = r;
       if (v.y < -0.6) {
-        // bounce: lose vertical energy, grip the grass (spin ↔ speed exchange)
-        v.y = -v.y * B.bounce;
-        this.groundFriction(0.55);
+        // bounce: softer balls-on-grass lose more on hard landings
+        const vin = -v.y, e = Math.max(B.bounceMin, Math.min(B.bounce, B.bounce - B.bounceLoss * (vin - 3)));
+        v.y = vin * e;
+        // grass grips the ball during the bounce (Coulomb friction): backspin checks up,
+        // topspin skips on; the grip is limited by how hard the ball hits the ground
+        this.bounceFriction(B.grassMu * (1 + e) * vin);
       } else {
         v.y = 0;
         this.onGround = true;
@@ -123,6 +136,20 @@ export class Ball {
     w.x += (1.5 / r) * -jz;
     w.z += (1.5 / r) * jx;
     w.y *= 1 - 0.5 * amount; // sidespin bleeds off on grass
+  }
+
+  // Friction impulse during a bounce, at most maxJ (m/s): pushes the contact patch toward rolling.
+  bounceFriction(maxJ) {
+    const v = this.vel, w = this.spin, r = this.r;
+    const cx = v.x + r * w.z, cz = v.z - r * w.x;                 // slip of the contact patch
+    const slip = Math.hypot(cx, cz);
+    if (slip < 1e-4) return;
+    const need = 0.4 * slip, j = Math.min(need, maxJ) / slip;   // 0.4 = hollow sphere → rolls
+    const jx = -cx * j, jz = -cz * j;
+    v.x += jx; v.z += jz;
+    w.x += (1.5 / r) * -jz;
+    w.z += (1.5 / r) * jx;
+    w.y *= 0.7;
   }
 
   // Bounce off a capsule (goal posts / crossbar).
@@ -200,7 +227,7 @@ export const BALLS = [
 export const ALL_BALLS = [...BALLS, ...SHOP_BALLS];
 export const ballById = (id) => ALL_BALLS.find((b) => b.id === id) || BALLS[0];
 
-function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9ca3af', accent = null) {
+export function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9ca3af', accent = null, pattern = null) {
   const W = 1024, H = 512, c = document.createElement('canvas'); // 2K-class ball texture
   c.width = W; c.height = H;
   const g = c.getContext('2d'), img = g.createImageData(W, H), d = img.data;
@@ -215,6 +242,8 @@ function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9ca3af', 
   const P = pent.map(norm), Hx = hex.map(norm), all = [...P.map((v) => [v, 1]), ...Hx.map((v, i) => [v, accent && i % 3 === 0 ? 2 : 0])];
   const hexRGB = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
   const cB = hexRGB(base), cP = hexRGB(panel), cS = hexRGB(seam), cA = accent ? hexRGB(accent) : cB;
+  // OG ball: the white panels become OG camo (same colours as the OG hat)
+  const camo = pattern === 'ogcamo' ? camoCanvas(W, H, ['#141414', '#4b4b4b', '#e9e9e9', '#c8101b'], 23).g.getImageData(0, 0, W, H).data : null;
   for (let y = 0; y < H; y++) {
     const th = ((y + 0.5) / H) * Math.PI, st = Math.sin(th), ct = Math.cos(th);
     for (let x = 0; x < W; x++) {
@@ -226,6 +255,7 @@ function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9ca3af', 
         if (dt > b1) { b2 = b1; b1 = dt; isP = p; } else if (dt > b2) b2 = dt;
       }
       let col = isP === 1 ? cP : isP === 2 ? cA : cB;
+      if (camo && isP !== 1) { const k = (y * W + x) * 4; col = [camo[k], camo[k + 1], camo[k + 2]]; }
       if (b1 - b2 < 0.012) col = cS;                 // seam between panels
       const shade = 0.94 + 0.06 * Math.min(1, (b1 - b2) * 20); // slight puffiness in each panel
       const i = (y * W + x) * 4;
@@ -233,6 +263,7 @@ function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9ca3af', 
     }
   }
   g.putImageData(img, 0, 0);
+  if (pattern === 'ogcamo') for (const fx of [0.25, 0.75]) drawOG(g, W * fx, H * 0.56, 0.42);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;

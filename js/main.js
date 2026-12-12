@@ -17,11 +17,13 @@ import { Calibration } from './calibration.js';
 import { HUD } from './hud.js';
 import { DesktopControls } from './desktop.js';
 import { Legs } from './legs.js';
+import { arenaCollide } from './arena.js';
+import { Online, REGIONS, MODES, defaultRegion } from './online.js';
 import { Gloves } from './gloves.js';
 import { makeCrowdBuffer, makeCheerBuffer } from './crowd.js';
 import { checkName } from './names.js';
-import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, bootDesignById, matchCoins } from './shop.js';
-import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId } from './ids.js';
+import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, BUNDLES, PAYMENTS_ON, localCurrency, bootDesignById } from './shop.js';
+import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } from './ids.js';
 import { buildPlayer, kitMats, SKINS, HAIRS } from './match.js';
 import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
@@ -123,6 +125,31 @@ function giveOwnerEverything() {
 giveOwnerEverything();
 if (!Number.isFinite(prefs.coins)) prefs.coins = START_COINS;
 const savePrefs = () => { try { localStorage.setItem('vrcm.prefs', JSON.stringify(prefs)); } catch (e) { /* ignore */ } };
+// daily coins: +50 the first time you play each day; a new day starts at 12 am UK time
+const DAILY_COINS = 50;
+function ukDay(t = Date.now()) {
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(t); }
+  catch (e) { const d = new Date(t); return d.toISOString().slice(0, 10); }
+}
+function dailyCoins() {
+  const today = ukDay();
+  if (prefs.lastDaily === today) return;
+  prefs.lastDaily = today; prefs.coins += DAILY_COINS; savePrefs();
+  flash(`+${DAILY_COINS} daily coins`, '#facc15', 3);
+  try { if (menu.isOpen) menu.draw(); } catch (e) { /* menu not ready yet */ }
+}
+setTimeout(dailyCoins, 2500); setInterval(dailyCoins, 30000);
+window.__ukDay = ukDay;
+// your player ID (A-1, A-2 …): asked for once, the first time you go online or open the Store
+let idAsking = false;
+function ensurePlayerId() {
+  if (prefs.owner || prefs.playerId || idAsking) return;
+  idAsking = true;
+  claimPlayerId().then((id) => {
+    idAsking = false;
+    if (id && !prefs.playerId && !prefs.owner) { prefs.playerId = id; savePrefs(); flash(`Your player ID: ${id}`, '#facc15', 3); try { if (menu.isOpen) menu.draw(); } catch (e) { /* not ready */ } }
+  });
+}
 function applyPrefs() {
   CONFIG.role = prefs.role;
   CONFIG.move.snapTurnDegrees = prefs.snap;
@@ -153,17 +180,20 @@ const menu = new Menu(scene, {
     inVR: G.mode === 'vr',
     mapId: world.id, mapName: mapLabel(world.id),
     ball: prefs.ball, balls: [...BALLS, ...SHOP_BALLS.filter((b) => prefs.owned.balls.includes(b.id))], teams: TEAMS, name: prefs.name,
-    coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS,
+    coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON,
     levels: DIFFICULTY,
     loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
     role: prefs.role, roleName: prefs.role === 'keeper' ? 'Goalkeeper' : 'Outfield',
     boot: prefs.boot, sock: prefs.sock, snap: prefs.snap, speed: prefs.speed,
     bootHeight: calib.data.heightTrim, reach: prefs.reach, sound: prefs.sound, crowd: prefs.crowd, quality: prefs.quality,
+    online: typeof online === 'object' ? { phase: online.phase, mode: online.mode, region: online.region, regionName: REGIONS[online.region], msg: online.msg, code: online.code,
+      host: online.active && online.isHost(), roster: online.active ? online.roster() : [], result: online.result, line: online.hudLine(), gsPhase: online.gs ? online.gs.phase : null } : null,
+    regions: REGIONS, modes: Object.keys(MODES),
   }),
   click: () => sound.tick(),
-  freePlay: () => { menu.close(); placeForRole(); flash(G.mode === 'vr' ? 'Free play · hold Y for the menu' : 'Free play', '#93c5fd', 3); },
-  setMap: (id) => { loadMap(id); placeForRole(); menuReopen(); },
+  freePlay: () => { if (online.active) online.leave(true); menu.close(); placeForRole(); flash(G.mode === 'vr' ? 'Free play · hold Y for the menu' : 'Free play', '#93c5fd', 3); },
+  setMap: (id) => { if (online.active) online.leave(false); loadMap(id); placeForRole(); menuReopen(); },
   setRole: (r) => { prefs.role = r; savePrefs(); applyPrefs(); },
   setBoot: (i) => { prefs.boot = i; prefs.bootDesign = null; savePrefs(); applyPrefs(); },
   // owner code (typed on the keyboard) → you're A-0: every item, now and in future, is yours
@@ -178,6 +208,7 @@ const menu = new Menu(scene, {
     const list = kind === 'boots' ? SHOP_BOOTS : kind === 'hats' ? SHOP_HATS : SHOP_BALLS, item = list.find((x) => x.id === id);
     if (!item) return { ok: false, reason: 'Not found' };
     if (prefs.owned[kind].includes(id)) return { ok: false, reason: 'You already own it' };
+    if (item.bundle) return { ok: false, reason: 'Only in the OG Bundle' };
     if (!canGetLimited(item, prefs.playerId, prefs.owner)) return { ok: false, reason: 'Sold out: only for the first players' };
     if (!prefs.owner && prefs.coins < item.price) return { ok: false, reason: `You need ${item.price - prefs.coins} more coins` };
     if (!prefs.owner) prefs.coins -= item.price;      // the owner (A-0) gets everything free
@@ -186,10 +217,28 @@ const menu = new Menu(scene, {
     savePrefs(); applyPrefs(); sound.roar();
     return { ok: true };
   },
+  // real-money bundles: payments are not switched on (no payment account yet), so never pretend
+  buyBundle: (id) => {
+    const b = BUNDLES.find((x) => x.id === id);
+    if (!b) return { ok: false, reason: 'Not found' };
+    const ownsAll = Object.entries(b.items).every(([k, ids]) => ids.every((i) => prefs.owned[k].includes(i)));
+    if (ownsAll) return { ok: false, reason: prefs.owner ? 'You own it (owner)' : 'You already own it' };
+    if (!PAYMENTS_ON) return { ok: false, reason: 'Real-money payments aren\'t switched on yet' };
+    return { ok: false, reason: 'Payments not available' };
+  },
+  ensureId: () => ensurePlayerId(),
+  // ---- online (0.2) ----
+  setRegion: (r) => { if (online.phase === 'off') { online.setRegion(r); prefs.region = r; savePrefs(); } },
+  findMatch: (mode) => { ensurePlayerId(); online.findMatch(mode); },
+  joinPractice: () => { ensurePlayerId(); online.joinPractice().then(() => { menu.close(); }); },
+  createPrivate: () => { ensurePlayerId(); online.createPrivate(); },
+  joinPrivate: (code) => { ensurePlayerId(); return online.joinPrivate(code); },
+  startPrivate: () => online.startPrivate(),
+  leaveOnline: () => { online.leave(true); },
   setSock: (i) => { prefs.sock = i; savePrefs(); applyPrefs(); },
   setBall: (id) => { prefs.ball = id; savePrefs(); applyPrefs(); },
   setName: (n) => { const r = checkName(n); if (r.ok) { prefs.name = r.name; savePrefs(); } return r; },
-  setVenue: (teamId) => { loadMap('home:' + teamId); placeForRole(); menuReopen(); },
+  setVenue: (teamId) => { if (online.active) online.leave(false); loadMap('home:' + teamId); placeForRole(); menuReopen(); },
   adjust: (key, dir) => {
     if (key === 'snap') prefs.snap = SNAPS[(SNAPS.indexOf(prefs.snap) + dir + SNAPS.length) % SNAPS.length];
     if (key === 'speed') prefs.speed = Math.round(THREE.MathUtils.clamp(prefs.speed + dir * 0.05, 0.8, 1.3) * 100) / 100;
@@ -212,12 +261,36 @@ const menu = new Menu(scene, {
   pickLevel: (lv) => { G.newLevel = lv; },
   setDifficulty: (lv) => { career.setDifficulty(lv); },
   resetCareer: () => { career.reset(); menu.go('newlevel'); },
-  playMatch: () => startMatch(),
+  playMatch: () => { if (online.active || online.phase === 'searching') online.leave(true); startMatch(); },
   resume: () => menu.close(),
   quitMatch: () => { stopMatch(); menu.go('hub'); },
   upgrade: (a) => { career.upgrade(a); },
   newSeason: () => { G.seasonEnd = career.newSeason(); menu.draw(); },
 });
+// ---------- online (0.2) ----------
+if (prefs.region !== 'eu' && prefs.region !== 'na') prefs.region = defaultRegion();
+var online = new Online({
+  scene, get ball() { return ball; }, get feet() { return feet; },
+  me: () => ({ name: prefs.name || 'Player', pid: prefs.owner ? OWNER_ID : (prefs.playerId || ''),
+    look: { boot: prefs.boot, bootDesign: prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? prefs.bootDesign : null, sock: prefs.sock, hat: prefs.hat && prefs.owned.hats.includes(prefs.hat) ? prefs.hat : null } }),
+  head: (out) => { rig.updateMatrixWorld(true); return camera.getWorldPosition(out); },
+  headQuat: (out) => camera.getWorldQuaternion(out),
+  bodyYaw: () => G.bodyYaw,
+  eyeHeight: () => (G.mode === 'vr' ? (calib.data.headY || 1.6) : 1.7),
+  loadArena: (key) => { if (world.id !== 'arena:' + key) loadMap('arena:' + key, false); CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false; loco.stop(); },
+  leaveArena: () => { let m = 'starter'; try { m = localStorage.getItem('vrcm.map') || 'starter'; } catch (e) { /* ignore */ } loadMap(m.startsWith('arena:') ? 'starter' : m, false); applyPrefs(); placeForRole(); },
+  arena: () => (world.arena ? world.arena.id : null),
+  arenaInfo: () => world.arena,
+  setPlayer: (x, z, yaw) => { loco.stop(); setPlayer(x, z, yaw); },
+  shiftPlayer: (dx, dz) => { rig.position.x += dx; rig.position.z += dz; },
+  flash: (t, c, secs) => flash(t, c, secs),
+  get sound() { return sound; },
+  redraw: () => { if (menu.isOpen) menu.draw(); },
+  openMenu: (scr) => openMenu(scr),
+});
+online.setRegion(prefs.region);
+window.__online = online;
+
 // after switching map the player moved, so re-open the menu in front of them
 function menuReopen() { const sc = menu.screen; headInfo(); menu.open(sc, headWorld, G.bodyYaw); }
 function openMenu(screen = 'main') { headInfo(); menu.open(screen, headWorld, G.bodyYaw); }
@@ -240,7 +313,7 @@ function buildAvatar() {
     if (!avatar) return draw.apply(glass, a);
     // show the avatar (and hide your floating boots/socks) just for the reflection
     avatar.visible = true;
-    const hidden = [feet.left.mesh, feet.right.mesh, legs.shins.left, legs.shins.right].filter((o) => o.visible);
+    const hidden = [feet.left.mesh, feet.right.mesh, legs.group].filter((o) => o.visible);
     hidden.forEach((o) => { o.visible = false; });
     draw.apply(glass, a);
     avatar.visible = false; hidden.forEach((o) => { o.visible = true; });
@@ -261,8 +334,7 @@ function updateMirror() {
 function startLoading() {
   G.load = { t0: performance.now(), t: 0, p: 0, done: false, redraw: 0 };
   openMenu('loading');
-  const here = world.id.startsWith('home:') ? ['chant_' + world.id.slice(5)] : [];
-  Promise.race([sound.preload(here), new Promise((r) => setTimeout(r, 8000))]).then(() => { G.load.done = true; });
+  Promise.race([sound.preload(), new Promise((r) => setTimeout(r, 8000))]).then(() => { G.load.done = true; });
 }
 function updateLoading(dt) {
   const L = G.load;
@@ -349,6 +421,13 @@ if (navigator.xr && navigator.xr.isSessionSupported) {
   ui.status.textContent = 'This browser has no WebXR (iPhone Safari doesn’t). Use Test mode here; open the page in the Meta Quest Browser for VR.';
 }
 
+// Launched as the Meta Quest Store app (start_url has ?pwa=1): go straight into VR if the headset allows it
+try {
+  if (new URLSearchParams(location.search).get('pwa') === '1' && navigator.xr) {
+    navigator.xr.isSessionSupported('immersive-vr').then((ok) => { if (ok) setTimeout(() => { if (G.mode === 'menu') ui.vrBtn.click(); }, 600); }).catch(() => {});
+  }
+} catch (e) { /* not a Store launch */ }
+
 ui.vrBtn.addEventListener('click', async () => {
   sound.unlock();
   try {
@@ -391,6 +470,7 @@ function toMenu(e) {
   const s = renderer.xr.getSession();
   if (s && !(e && e.type === 'end')) { s.removeEventListener('end', toMenu); s.end().catch(() => {}); }
   stopMatch();
+  if (online.phase !== 'off') online.leave(true);   // taking the headset off / exiting leaves the online game
   G.mode = 'menu'; desk.active = false; menu.close();
   sound.crowd(0);
   ui.menu.hidden = false; ui.pad.hidden = true;
@@ -414,6 +494,7 @@ renderer.setAnimationLoop(() => {
   updateLoading(dt);
   if (G.mode === 'vr') stepVR(dt);
   else if (G.mode === 'desktop') stepDesktop(dt);
+  if (G.mode !== 'menu') online.update(dt);
   else { // menu: slow orbit camera
     const a = G.time * 0.05;
     rig.rotation.y = 0;
@@ -509,7 +590,7 @@ function startMatch() {
     scene, kits, userSlot: pos.slot, minutes: 6, ai: DIFFICULTY[D.difficulty || 'expert'],
     strengths: [levelStrength(D.strengths[club.id], DIFFICULTY[D.difficulty || 'expert'].mine), levelStrength(D.strengths[opp.id], DIFFICULTY[D.difficulty || 'expert'].theirs)],
     onGoal: (team) => { sound.cheer(); sound.roar(); world.celebrate(); },
-    onWhistle: () => sound.post(),
+    onWhistle: () => sound.whistle(true),
     onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7),
   });
   G.match.opponent = opp; G.match.isHome = fx.isHome; G.match.fx = fx; G.match.cup = cupTie ? cupTie.round : null;
@@ -545,8 +626,7 @@ function endMatch() {
   G.fulltime = { home: teamById(fx.home), away: teamById(fx.away), hg, ag, outcome: res.outcome, rating,
     goals: m.userStats.goals, assists: m.userStats.assists, earned: res.earned, clean: res.clean, position: career.position(),
     cup: res.cup ? { round: res.round, won: res.won, pens: res.pens, final: res.final } : null };
-  const coins = matchCoins({ goals: m.userStats.goals, assists: m.userStats.assists, outcome: res.outcome, cupWin: res.cup && res.won, cupFinal: res.cup && res.final });
-  prefs.coins += coins; savePrefs(); G.fulltime.coins = coins;
+  G.fulltime.coins = 0; // coins now come once a day (see dailyCoins), not per match
   stopMatch();
   openMenu('fulltime');
 }
@@ -636,6 +716,11 @@ function stepVR(dt) {
       }
       if (gloves.held === side && !h.down(BTN.TRIGGER)) { gloves.release(ball); onTouch(gloves[side].vel.length(), false); }
       G.powerLatch[side] = false;
+      continue;
+    }
+    if (CONFIG.role !== 'keeper') {
+      // outfield: hold the trigger = that boot holds the power-shot stance for as long as you hold it
+      G.powerLatch[side] = h.down(BTN.TRIGGER);
       continue;
     }
     if (h.pressed(BTN.TRIGGER)) {
@@ -817,15 +902,16 @@ function physics(dt, withFeet) {
     }
     for (const c of world.colliders) if (ball.collideCapsule(c, c.bounce ?? 0.6) && !c.soft) sound.post();
     if (G.match) for (const c of G.match.colliders) if (c.p.cool <= 0) ball.collideCapsule(c, c.bounce);
-    ball.collideNets();
-    boards();
+    if (world.arena) { if (arenaCollide(ball, world.arena)) sound.post(); }
+    else { ball.collideNets(); boards(); }
   }
   if (gloves.held) gloves.carry(ball);
-  if (!G.match) rules(dt);
+  if (!G.match && !world.arena) rules(dt);
 }
 
 function onTouch(speed, power) {
   ball.lastTouch = G.time;
+  if (online.active) online.localTouch(ball.vel.length());
   if (G.match) G.match.userTouch(G.time);
   if (speed > 3) { G.lastKick = ball.vel.length(); sound.kick(Math.min(1, speed / 20)); }
 }
@@ -859,6 +945,7 @@ function headCollide() {
     ball.vel.addScaledVector(G.headVel, 0.6);
     ball.lastTouch = G.time;
     if (G.match) G.match.userTouch(G.time);
+    if (online.active) online.localTouch(ball.vel.length());
     if (-vn > 3) { G.lastKick = ball.vel.length(); sound.kick(0.5); }
   }
 }
@@ -932,7 +1019,8 @@ function hudUpdate(dt, { carry, isKeeper, inBox }) {
     role: CONFIG.role, state: loco.state, speed: Math.hypot(rigVel.x, rigVel.z),
     carrying: carry, ballSprint: loco.ballSprint, inBox, dashCool: loco.dashCool,
     lastKick: G.lastKick, calibProgress: calib.progress || 0, message, messageColor: color,
-    hint: G.match ? `${matchLine()} · A: call for ball`
+    hint: online.active ? online.hudLine()
+      : G.match ? `${matchLine()} · A: call for ball`
       : G.mode === 'desktop'
       ? (isKeeper ? 'Q / DASH in your box · KICK near the ball' : 'Hold KICK near the ball · look up to lift it')
       : !calib.data.done ? 'Arms down, hold A + X to calibrate'
@@ -978,7 +1066,7 @@ function makeSound() {
     };
     // real chatter file; if it can't load, fall back to the built-in synthetic crowd
     load('crowd_loop').then((b) => play(b || makeCrowdBuffer(ac)));
-    load('cheer'); load('lads');
+    load('cheer'); load('chant_1');
   };
   const playOnce = (buf, gain) => {
     const s2 = ac.createBufferSource(); s2.buffer = buf;
@@ -991,24 +1079,22 @@ function makeSound() {
     crowdEnabled: true,          // Settings › Crowd noise
     chantTeams: () => [],        // [main club id, other club id] — set by the game
     // warm up the sounds (used by the loading screen); resolves when done
-    preload(extra = []) { return Promise.all(['crowd_loop', 'cheer', 'lads', ...extra].map(load)); },
+    preload(extra = []) { return Promise.all(['crowd_loop', 'cheer', 'chant_1', 'chant_2', 'chant_3', ...extra].map(load)); },
     crowd(level) { // 0 = silent, 1 = full stadium
       crowdLevel = level || 0;
       if (!ac) return;
       startCrowd();
       crowdGain.gain.setTargetAtTime(crowdOn() ? crowdLevel * 0.5 : 0, ac.currentTime, 0.5);
     },
-    // every 15–35 s the fans chant: the home club's name, sometimes the away fans, sometimes "come on lads"
+    // every 15–35 s the fans sing a chant (wordless "oh-oh-oh" songs) or clap along with a drum.
+    // (0.2: no more robot voices saying words — every crowd sound is made of hundreds of
+    //  synthesised voices, see tools/crowd.c)
     update(dt) {
       if (!ac || !crowdOn()) return;
       chantT -= dt;
       if (chantT > 0) return;
       chantT = 15 + Math.random() * 20;
-      const [main, other] = api.chantTeams();
-      let name = 'lads', vol = 0.55;
-      const r = Math.random();
-      if (main && r < 0.6) name = 'chant_' + main;
-      else if (other && r < 0.78) { name = 'chant_' + other; vol = 0.3; }  // away end, quieter
+      const name = 'chant_' + (1 + Math.floor(Math.random() * 3)), vol = 0.5;
       load(name).then((b) => { if (b && crowdOn()) playOnce(b, vol * crowdLevel); });
     },
     roar() {
@@ -1024,6 +1110,21 @@ function makeSound() {
     kick(p) { noise(0.09, 180 + p * 200, 1.2, 0.5 + p); },
     post() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.3, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.5); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.5); },
     whoosh() { noise(0.25, 900, 0.7, 0.15); },
+    // referee's whistle: two short peeps, or one long blast (long = true)
+    whistle(long = false) {
+      if (!ac || !api.enabled) return;
+      const t0 = ac.currentTime, blasts = long ? [[0, 0.9]] : [[0, 0.16], [0.24, 0.32]];
+      for (const [a, d] of blasts) {
+        const o = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain(), g = ac.createGain();
+        o.type = 'square'; o.frequency.value = 2700; lfo.frequency.value = 32; lg.gain.value = 140;
+        lfo.connect(lg).connect(o.frequency);
+        const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2900; f.Q.value = 2.5;
+        g.gain.setValueAtTime(0, t0 + a); g.gain.linearRampToValueAtTime(0.13, t0 + a + 0.02);
+        g.gain.setValueAtTime(0.13, t0 + a + d - 0.04); g.gain.linearRampToValueAtTime(0, t0 + a + d);
+        o.connect(f).connect(g).connect(ac.destination);
+        o.start(t0 + a); lfo.start(t0 + a); o.stop(t0 + a + d + 0.02); lfo.stop(t0 + a + d + 0.02);
+      }
+    },
     cheer() { /* the goal roar is played by roar() (real crowd "YEAAAH") */ },
   };
   return api;

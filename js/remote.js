@@ -1,0 +1,149 @@
+// ============================================================
+// remote.js — OTHER players online.
+// Each one is a VRFS-style footballer: head turns where they look,
+// body follows where they face, and their BOOTS + LEGS move exactly
+// like their controllers (boot position and rotation are sent ~20×
+// a second and smoothed). Socks and knees come out of the boots
+// (legrig.js); thighs hang from the shorts toward the knees.
+// Name + player ID float above their head. Kit = team colours.
+// ============================================================
+import * as THREE from 'three';
+import { buildPlayer, kitMats, SKINS, HAIRS } from './match.js';
+import { makeBoot, paintBoot, ANKLE } from './feet.js';
+import { LegRig, legSizes } from './legrig.js';
+import { makeHat } from './hats.js';
+import { bootDesignById } from './shop.js';
+
+// online kits (original VRCM colours): team 0 blue, team 1 red, practice white
+export const ONLINE_KITS = [
+  { name: 'Blue', shirt: 0x1d4ed8, shorts: 0xf8fafc, socks: 0x1d4ed8, css: '#3b82f6' },
+  { name: 'Red', shirt: 0xdc2626, shorts: 0x111827, socks: 0xdc2626, css: '#ef4444' },
+];
+export const PRACTICE_KIT = { name: 'Practice', shirt: 0xf1f5f9, shorts: 0x1f2937, socks: 0xf1f5f9, css: '#e5e7eb' };
+
+const BOOT_COLS = [0x19c6d0, 0xe11d48, 0x16181d, 0xf1f5f9, 0xf2b705, 0x22c55e, 0xf472b6];
+const SOCK_COLS = [0x17181c, 0x5b2bb5, 0x2d2f34, 0xf1f5f9, 0xb91c1c, 0x1d4ed8, 0xfacc15];
+const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
+const FLIP = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI);
+const t1 = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
+const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+
+function nameTag(text, sub, col) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const g = c.getContext('2d');
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.font = 'bold 54px sans-serif'; g.lineWidth = 10; g.strokeStyle = 'rgba(0,0,0,0.7)';
+  g.strokeText(text, 256, 48); g.fillStyle = '#fff'; g.fillText(text, 256, 48);
+  g.font = 'bold 34px sans-serif'; g.lineWidth = 8; g.strokeText(sub, 256, 102); g.fillStyle = col; g.fillText(sub, 256, 102);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, transparent: true }));
+  s.scale.set(0.8, 0.2, 1);
+  return s;
+}
+
+export class RemotePlayer {
+  constructor(scene, id) {
+    this.scene = scene; this.id = id;
+    this.group = new THREE.Group(); scene.add(this.group);
+    this.buf = [];                       // [{ t, pose }]
+    this.lookKey = '';
+    this.body = null; this.boots = null; this.legs = null; this.tag = null;
+    this.pose = { h: new THREE.Vector3(0, 1.6, 0), q: new THREE.Quaternion(), y: 0,
+      l: { p: new THREE.Vector3(-0.15, 0.06, 0), q: new THREE.Quaternion() }, r: { p: new THREE.Vector3(0.15, 0.06, 0), q: new THREE.Quaternion() }, s: 1.6 };
+    this.visible = false;
+  }
+
+  // look: { name, pid, skin, boot, bootDesign, sock, hat }, kit: ONLINE_KITS[n] / PRACTICE_KIT
+  setLook(look = {}, kit = PRACTICE_KIT) {
+    const key = JSON.stringify([look.name, look.pid, look.boot, look.bootDesign, look.sock, look.hat, kit.name]);
+    if (key === this.lookKey) return;
+    this.lookKey = key;
+    this.clear();
+    const h = hash(this.id);
+    const skin = SKINS[(look.skin ?? h) % SKINS.length], hair = HAIRS[(h >> 3) % HAIRS.length];
+    const sockHex = SOCK_COLS[look.sock ?? 0] ?? SOCK_COLS[0];
+    this.body = buildPlayer(kitMats(kit), 5 + (h % 5), false, { skin, hair, sock: sockHex, hat: look.hat ? makeHat(look.hat) : null });
+    for (const l of this.body.userData.legs) l.hip.visible = false;   // legs come from the boots instead
+    const shadow = this.body.children.find((o) => o.geometry && o.geometry.type === 'CircleGeometry');
+    if (shadow) shadow.visible = false;
+    this.group.add(this.body);
+    // boots: same model as yours, in their colour / Store design
+    const design = look.bootDesign ? bootDesignById(look.bootDesign) : null;
+    this.boots = { left: makeBoot('left'), right: makeBoot('right') };
+    for (const b of Object.values(this.boots)) {
+      paintBoot(b, design ? design.upper : BOOT_COLS[look.boot ?? 0] ?? BOOT_COLS[0], design || {});
+      b.userData.glow.visible = false; this.group.add(b);
+    }
+    this.legs = new LegRig({ sock: sockHex, shorts: kit.shorts, skin: skin.color.getHex() });
+    this.group.add(this.legs.group);
+    this.tag = nameTag(look.name || 'Player', look.pid || '', kit.css || '#93c5fd');
+    this.group.add(this.tag);
+  }
+
+  clear() {
+    this.group.traverse((o) => { if (o.material && o.material.map && o.isSprite) o.material.map.dispose(); });
+    this.group.clear();
+    this.body = this.boots = this.legs = this.tag = null;
+  }
+
+  // pose from the network: { h:[x,y,z], q:[x,y,z,w], y, l:[x,y,z,qx,qy,qz,qw], r:[…], s }
+  push(d, now = performance.now()) {
+    if (!d || !Array.isArray(d.h) || !Array.isArray(d.l) || !Array.isArray(d.r)) return;
+    this.buf.push({ t: now, d });
+    if (this.buf.length > 30) this.buf.shift();
+  }
+
+  update(now = performance.now()) {
+    if (!this.body || !this.buf.length) { this.group.visible = false; return; }
+    this.group.visible = true;
+    // draw ~110 ms in the past and blend between the two poses around that time (smooth motion)
+    const rt = now - 110, B = this.buf;
+    let a = B[0], b = B[B.length - 1], k = 1;
+    for (let i = B.length - 1; i > 0; i--) if (B[i - 1].t <= rt) { a = B[i - 1]; b = B[i]; k = Math.min(1, Math.max(0, (rt - a.t) / Math.max(1, b.t - a.t))); break; }
+    if (rt < B[0].t) { a = b = B[0]; k = 0; }
+    const P = this.pose, A = a.d, Bd = b.d;
+    P.h.set(lerp(A.h[0], Bd.h[0], k), lerp(A.h[1], Bd.h[1], k), lerp(A.h[2], Bd.h[2], k));
+    P.q.fromArray(A.q).slerp(q1.fromArray(Bd.q), k);
+    P.y = lerpAngle(A.y, Bd.y, k);
+    P.s = Bd.s || 1.6;
+    for (const side of ['l', 'r']) {
+      const x = A[side], y = Bd[side];
+      P[side].p.set(lerp(x[0], y[0], k), lerp(x[1], y[1], k), lerp(x[2], y[2], k));
+      P[side].q.set(x[3], x[4], x[5], x[6]).slerp(q1.set(y[3], y[4], y[5], y[6]), k);
+    }
+    this.apply();
+  }
+
+  apply() {
+    const P = this.pose, body = this.body;
+    // body stands under the head, facing where they face; crouching lowers it
+    const fx = -Math.sin(P.y), fz = -Math.cos(P.y);
+    const yOff = THREE.MathUtils.clamp(P.h.y - 1.74, -0.8, 0.15);
+    body.position.set(P.h.x - fx * 0.06, yOff, P.h.z - fz * 0.06);
+    body.rotation.set(0, P.y + Math.PI, 0);
+    body.updateMatrixWorld(true);
+    // head turns where they look (relative to the body)
+    const head = body.userData.head;
+    q2.copy(body.quaternion).invert().multiply(q1.copy(P.q).multiply(FLIP));
+    head.quaternion.copy(q2);
+    // boots exactly where their controllers put them
+    for (const [side, s] of [['left', 'l'], ['right', 'r']]) {
+      const b = this.boots[side]; b.position.copy(P[s].p); b.quaternion.copy(P[s].q);
+    }
+    // legs: hips from the body, ankles from the boots
+    const S = legSizes(P.s);
+    const hips = { left: body.localToWorld(new THREE.Vector3(0.1, 0.95, 0)), right: body.localToWorld(new THREE.Vector3(-0.1, 0.95, 0)) }; // (the model faces +z, so its left is +x)
+    const ankles = {}, ups = {};
+    for (const [side, s] of [['left', 'l'], ['right', 'r']]) {
+      ankles[side] = t1.copy(ANKLE).applyQuaternion(P[s].q).add(P[s].p).clone();
+      ups[side] = new THREE.Vector3(0, 1, 0).applyQuaternion(P[s].q).applyAxisAngle(new THREE.Vector3(1, 0, 0).applyQuaternion(P[s].q), 0.22);
+    }
+    this.legs.update(hips, ankles, ups, new THREE.Vector3(fx, 0, fz), S);
+    this.tag.position.set(P.h.x, P.h.y + 0.42, P.h.z);
+  }
+
+  dispose() { this.clear(); this.scene.remove(this.group); }
+}
+
+const lerp = (a, b, k) => a + (b - a) * k;
+function lerpAngle(a, b, k) { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * k; }

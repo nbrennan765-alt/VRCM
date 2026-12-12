@@ -6,6 +6,7 @@
 // height of contact and glancing touches (spin) all matter.
 // ============================================================
 import * as THREE from 'three';
+import { camoCanvas } from './hats.js';
 import { CONFIG, r01 } from './config.js';
 import { closestOnSegment } from './ball.js';
 
@@ -212,15 +213,7 @@ export class Foot {
 
   // Boot design. Each part can be set, ready for a boot shop:
   //   upper (main colour), accent (side flash + pull tab), panel (laces panel + heel), plate (sole)
-  setColor(hex, design = {}) {
-    const u = this.mesh.userData, m = u.upperMat;
-    if (m.map) m.map.dispose();
-    m.map = bootTexture(hex); m.needsUpdate = true;
-    const base = new THREE.Color(hex), light = base.r * 0.3 + base.g * 0.59 + base.b * 0.11 > 0.7;
-    u.accentMat.color.set(design.accent ?? (light ? 0x111827 : 0xffffff));
-    u.darkMat.color.set(design.panel ?? base.clone().multiplyScalar(light ? 0.75 : 0.55));
-    u.plateMat.color.set(design.plate ?? 0x0f172a);
-  }
+  setColor(hex, design = {}) { paintBoot(this.mesh, hex, design); }
 
   sync() {
     this.mesh.visible = this.visible;
@@ -263,9 +256,23 @@ export function footTarget(out, ctrlWorld, bodyYaw, calib, side, power, headWorl
   return out;
 }
 
+// OG boot: the same red / black / grey / white camo as the OG bucket hat
+function ogCamoTexture() {
+  const { c, g } = camoCanvas(512, 512, ['#141414', '#4b4b4b', '#e9e9e9', '#c8101b'], 11);
+  // fine knit lines so it still reads as a boot upper
+  g.globalAlpha = 0.12; g.strokeStyle = '#ffffff'; g.lineWidth = 1;
+  for (let y = 0; y < 512; y += 6) { g.beginPath(); g.moveTo(0, y); g.lineTo(512, y + 3); g.stroke(); }
+  g.globalAlpha = 1;
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1.6, 1.6); t.anisotropy = 8;
+  return t;
+}
+
 // Boot texture: the main colour with flowing white streaks and tiny pink/white flecks
 // (like the turquoise speed boots in VRFS). Re-made whenever you change boot colour.
-function bootTexture(baseHex) {
+function bootTexture(baseHex, pattern) {
+  if (pattern === 'ogcamo') return ogCamoTexture();
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   const base = new THREE.Color(baseHex);
@@ -394,18 +401,29 @@ function bootUpperGeometry(mirror) {
   return geo;
 }
 
+// Paint a boot (from makeBoot) in a colour or a Store design
+export function paintBoot(mesh, hex, design = {}) {
+  const u = mesh.userData, m = u.upperMat;
+  if (m.map) m.map.dispose();
+  m.map = bootTexture(hex, design.pattern); m.needsUpdate = true;
+  const base = new THREE.Color(hex), light = base.r * 0.3 + base.g * 0.59 + base.b * 0.11 > 0.7;
+  u.accentMat.color.set(design.accent ?? (light ? 0x111827 : 0xffffff));
+  u.darkMat.color.set(design.panel ?? base.clone().multiplyScalar(light ? 0.75 : 0.55));
+  u.plateMat.color.set(design.plate ?? 0x0f172a);
+}
+
 // A boot to show off (Store displays): right boot in a design / colour
 export function bootModel(design) {
   const grp = makeBoot('right');
   const u = grp.userData;
   if (u.upperMat.map) u.upperMat.map.dispose();
-  u.upperMat.map = bootTexture(design.upper);
+  u.upperMat.map = bootTexture(design.upper, design.pattern);
   u.accentMat.color.set(design.accent); u.darkMat.color.set(design.panel); u.plateMat.color.set(design.plate);
   grp.userData.body.position.y = 0;
   return grp;
 }
 
-function makeBoot(side) {
+export function makeBoot(side) {
   // VRFS-style speed boot (original VRCM design): chunky rounded upper, knitted ankle collar
   // the sock goes into, dark soleplate with gold studs.
   const grp = new THREE.Group();

@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 
 // camo pattern (seamless left-right so it wraps round the hat)
-function camoCanvas(w, h, cols, seed = 7) {
+export function camoCanvas(w, h, cols, seed = 7) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d');
   let s = seed; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -30,7 +30,7 @@ function camoCanvas(w, h, cols, seed = 7) {
 }
 
 // the stitched "OG" + crown logo
-function drawOG(g, cx, cy, s) {
+export function drawOG(g, cx, cy, s) {
   g.save(); g.translate(cx, cy); g.scale(s, s);
   // crown
   g.strokeStyle = '#d10f1a'; g.lineWidth = 5; g.lineJoin = 'round';

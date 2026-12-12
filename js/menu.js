@@ -9,7 +9,7 @@
 // `actions` that main.js gives it.
 // ============================================================
 import * as THREE from 'three';
-import { TEAMS, badgeCanvas, teamById } from './teams.js';
+import { TEAMS, badgeCanvas, teamById, stadiumStars } from './teams.js';
 import { drawHatIcon } from './hats.js';
 import { VERSION, NEWS } from './news.js';
 const teamObj = (id) => teamById(id);
@@ -23,6 +23,39 @@ const BLUE = '#0a1f5c', BLUE2 = '#06143d', ACCENT = '#fde047';
 export const BOOT_COLOURS = [['Turquoise', 0x19c6d0], ['Red', 0xe11d48], ['Black', 0x16181d], ['White', 0xf1f5f9], ['Gold', 0xf2b705], ['Green', 0x22c55e], ['Pink', 0xf472b6]];
 export const SOCK_COLOURS = [['Black', 0x17181c], ['Purple', 0x5b2bb5], ['Grey', 0x2d2f34], ['White', 0xf1f5f9], ['Red', 0xb91c1c], ['Blue', 0x1d4ed8], ['Yellow', 0xfacc15]];
 
+// OG camo blobs (red / black / grey / white) inside the current path
+function camoFill(g, x, y, w, h, seed = 5) {
+  let s = seed; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  g.save(); g.clip();
+  g.fillStyle = '#141414'; g.fillRect(x, y, w, h);
+  for (const col of ['#4b4b4b', '#e9e9e9', '#c8101b']) {
+    g.fillStyle = col;
+    for (let i = 0; i < 9; i++) { g.beginPath(); g.ellipse(x + rnd() * w, y + rnd() * h, 4 + rnd() * 9, 3 + rnd() * 6, rnd() * 3, 0, Math.PI * 2); g.fill(); }
+  }
+  g.restore();
+}
+
+// simple line icons for the menu tiles
+function drawIcon(g, name, cx, cy, s, col = '#fff') {
+  g.save(); g.translate(cx, cy); g.scale(s / 40, s / 40);
+  g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 3.2; g.lineCap = 'round'; g.lineJoin = 'round';
+  const circ = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); };
+  if (name === 'globe') { circ(0, 0, 17); g.stroke(); g.beginPath(); g.ellipse(0, 0, 7, 17, 0, 0, Math.PI * 2); g.stroke(); g.beginPath(); g.moveTo(-17, 0); g.lineTo(17, 0); g.moveTo(-14, -9); g.lineTo(14, -9); g.moveTo(-14, 9); g.lineTo(14, 9); g.stroke(); }
+  else if (name === 'trophy') { g.beginPath(); g.moveTo(-11, -16); g.lineTo(11, -16); g.lineTo(9, 2); g.quadraticCurveTo(0, 10, -9, 2); g.closePath(); g.stroke(); g.beginPath(); g.moveTo(-11, -12); g.quadraticCurveTo(-20, -11, -15, -2); g.moveTo(11, -12); g.quadraticCurveTo(20, -11, 15, -2); g.moveTo(0, 7); g.lineTo(0, 13); g.moveTo(-8, 16); g.lineTo(8, 16); g.stroke(); }
+  else if (name === 'ball') { circ(0, 0, 16); g.stroke(); g.beginPath(); for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; g.lineTo(Math.cos(a) * 6, Math.sin(a) * 6); } g.closePath(); g.fill(); for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; g.beginPath(); g.moveTo(Math.cos(a) * 6, Math.sin(a) * 6); g.lineTo(Math.cos(a) * 15, Math.sin(a) * 15); g.stroke(); } }
+  else if (name === 'locker') { g.strokeRect(-13, -17, 26, 34); g.beginPath(); g.moveTo(0, -17); g.lineTo(0, 17); g.moveTo(-8, -9); g.lineTo(-4, -9); g.moveTo(4, -9); g.lineTo(8, -9); g.stroke(); circ(-4, 3, 1.6); g.fill(); circ(4, 3, 1.6); g.fill(); }
+  else if (name === 'bag') { g.beginPath(); g.moveTo(-14, -6); g.lineTo(14, -6); g.lineTo(12, 17); g.lineTo(-12, 17); g.closePath(); g.stroke(); g.beginPath(); g.moveTo(-7, -6); g.quadraticCurveTo(-7, -17, 0, -17); g.quadraticCurveTo(7, -17, 7, -6); g.stroke(); }
+  else if (name === 'map') { g.beginPath(); g.moveTo(0, 17); g.quadraticCurveTo(-14, 0, -12, -6); g.arc(0, -6, 12, Math.PI, 0); g.quadraticCurveTo(14, 0, 0, 17); g.stroke(); circ(0, -6, 4.5); g.stroke(); }
+  else if (name === 'shirt') { g.beginPath(); g.moveTo(-6, -16); g.lineTo(-17, -10); g.lineTo(-12, -1); g.lineTo(-9, -3); g.lineTo(-9, 16); g.lineTo(9, 16); g.lineTo(9, -3); g.lineTo(12, -1); g.lineTo(17, -10); g.lineTo(6, -16); g.quadraticCurveTo(0, -10, -6, -16); g.stroke(); }
+  else if (name === 'gear') { circ(0, 0, 6); g.stroke(); for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; g.beginPath(); g.moveTo(Math.cos(a) * 11, Math.sin(a) * 11); g.lineTo(Math.cos(a) * 16, Math.sin(a) * 16); g.stroke(); } circ(0, 0, 11); g.stroke(); }
+  else if (name === 'star') { g.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 7 : 17, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.stroke(); }
+  else if (name === 'exit') { g.strokeRect(-14, -16, 18, 32); g.beginPath(); g.moveTo(-2, 0); g.lineTo(17, 0); g.moveTo(11, -6); g.lineTo(17, 0); g.lineTo(11, 6); g.stroke(); }
+  else if (name === 'people') { circ(-7, -7, 6); g.stroke(); circ(9, -5, 5); g.stroke(); g.beginPath(); g.moveTo(-17, 16); g.quadraticCurveTo(-7, -2, 3, 16); g.moveTo(1, 9); g.quadraticCurveTo(9, 0, 18, 15); g.stroke(); }
+  else if (name === 'key') { circ(-8, 0, 7); g.stroke(); g.beginPath(); g.moveTo(-1, 0); g.lineTo(17, 0); g.moveTo(12, 0); g.lineTo(12, 6); g.moveTo(16, 0); g.lineTo(16, 5); g.stroke(); }
+  else if (name === 'boot') { g.beginPath(); g.moveTo(-16, 10); g.quadraticCurveTo(-17, 0, -9, -2); g.lineTo(3, -5); g.quadraticCurveTo(7, -16, 13, -12); g.lineTo(15, 10); g.closePath(); g.stroke(); }
+  g.restore();
+}
+
 // little side-on picture of a boot in a design (Store cards)
 function drawBootIcon(g, d, cx, cy, s) {
   const hex = (n) => '#' + n.toString(16).padStart(6, '0');
@@ -30,6 +63,7 @@ function drawBootIcon(g, d, cx, cy, s) {
   g.fillStyle = hex(d.upper);
   g.beginPath(); g.moveTo(-48, 14); g.quadraticCurveTo(-52, -6, -30, -10); g.lineTo(10, -18);
   g.quadraticCurveTo(26, -44, 42, -34); g.lineTo(46, 14); g.closePath(); g.fill();
+  if (d.pattern === 'ogcamo') camoFill(g, -52, -46, 100, 62);
   g.fillStyle = hex(d.panel); g.beginPath(); g.moveTo(-6, -15); g.lineTo(14, -20); g.lineTo(18, -10); g.lineTo(-4, -6); g.closePath(); g.fill();
   g.strokeStyle = hex(d.accent); g.lineWidth = 4; g.beginPath(); g.moveTo(-34, 4); g.quadraticCurveTo(0, -4, 40, -8); g.stroke();
   g.lineWidth = 2.5; g.beginPath(); g.moveTo(-30, 9); g.quadraticCurveTo(0, 2, 41, -1); g.stroke();
@@ -43,6 +77,7 @@ function drawBallIcon(g, b, cx, cy, r) {
   g.save();
   g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.clip();
   g.fillStyle = b.base; g.fillRect(cx - r, cy - r, r * 2, r * 2);
+  if (b.pattern === 'ogcamo') { g.beginPath(); g.rect(cx - r, cy - r, r * 2, r * 2); camoFill(g, cx - r, cy - r, r * 2, r * 2, 9); }
   const spot = (x, y, rr, col) => {
     g.fillStyle = col; g.beginPath();
     for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
@@ -57,6 +92,16 @@ function drawBallIcon(g, b, cx, cy, r) {
   g.restore();
 }
 
+// row of 5 stars, filled to the rating (half stars allowed), centred on (x0 + 2 slots, y)
+function drawStars(g, rating, x0, y, r) {
+  const star = (cx) => { g.beginPath(); for (let i = 0; i < 10; i++) { const rr = i % 2 ? r * 0.45 : r, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(cx + Math.cos(a) * rr, y + Math.sin(a) * rr); } g.closePath(); };
+  for (let k = 0; k < 5; k++) {
+    const cx = x0 + k * r * 2.3, fill = Math.max(0, Math.min(1, rating - k));
+    g.fillStyle = 'rgba(255,255,255,0.18)'; star(cx); g.fill();
+    if (fill > 0) { g.save(); g.beginPath(); g.rect(cx - r, y - r, r * 2 * fill, r * 2); g.clip(); g.fillStyle = '#facc15'; star(cx); g.fill(); g.restore(); }
+  }
+}
+
 export class Menu {
   constructor(scene, actions) {
     this.actions = actions;
@@ -64,6 +109,7 @@ export class Menu {
     this.isOpen = false;
     this.hover = -1;
     this.items = [];
+    this.scroll = {}; this.scrollMax = {}; this.areas = []; this.drag = null;
 
     this.cv = document.createElement('canvas'); this.cv.width = CW * 2; this.cv.height = CH * 2; // drawn at 2K
     this.g = this.cv.getContext('2d'); this.g.scale(2, 2);
@@ -126,7 +172,18 @@ export class Menu {
       const hit = this.ray.intersectObject(this.panel)[0];
       laser.scale.z = hit ? hit.distance : 3;
       if (hit && (!best || side === input.lastPointer)) best = { hit, side };
-      if (hit && h.pressed(0)) { input.lastPointer = side; this.clickUV(hit.uv); }
+      if (hit && h.pressed(0)) { input.lastPointer = side; this.press(hit.uv, side); }
+      if (this.drag && this.drag.side === side) {
+        if (h.down(0)) { if (hit) this.dragTo(hit.uv); } else this.release();
+      }
+    }
+    // thumbstick left/right scrolls the row you're pointing at (Locker, Store)
+    const now = performance.now(), dt = Math.min(0.05, (now - (this.lastT || now)) / 1000); this.lastT = now;
+    if (best && this.areas.length) {
+      const sx = (input[best.side].stick && input[best.side].stick.x) || 0;
+      const x = best.hit.uv.x * CW, y = (1 - best.hit.uv.y) * CH;
+      const ar = this.areas.find((a) => x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h);
+      if (ar && Math.abs(sx) > 0.25) this.scrollBy(ar.key, sx * 900 * dt);
     }
     this.dot.visible = !!best;
     if (best) {
@@ -151,6 +208,27 @@ export class Menu {
     return this.items.findIndex((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
   }
   setHover(i) { if (i !== this.hover) { this.hover = i; this.draw(); } }
+  scrollBy(key, dx) {
+    const v = Math.max(0, Math.min(this.scrollMax[key] || 0, (this.scroll[key] || 0) + dx));
+    if (v !== this.scroll[key]) { this.scroll[key] = v; this.draw(); }
+  }
+  // trigger down: buttons press at once; cards in a sideways row wait to see if you drag (swipe) instead
+  press(uv, side) {
+    const i = this.itemAt(uv);
+    if (i < 0) return;
+    const b = this.items[i];
+    if (b.scroll) { this.drag = { side, key: b.scroll, x0: uv.x * CW, s0: this.scroll[b.scroll] || 0, item: i, moved: false }; return; }
+    this.clickUV(uv);
+  }
+  dragTo(uv) {
+    const d = this.drag, dx = d.x0 - uv.x * CW;
+    if (Math.abs(dx) > 14) d.moved = true;
+    if (d.moved) { this.scroll[d.key] = Math.max(0, Math.min(this.scrollMax[d.key] || 0, d.s0 + dx)); this.draw(); }
+  }
+  release() {
+    const d = this.drag; this.drag = null;
+    if (d && !d.moved && this.items[d.item]) { this.actions.click?.(); this.items[d.item].do(); if (this.isOpen) this.draw(); }
+  }
   clickUV(uv) {
     const i = this.itemAt(uv);
     if (i < 0) return;
@@ -166,10 +244,16 @@ export class Menu {
     this.items = [];
     // background: deep blue card
     g.clearRect(0, 0, CW, CH);
-    const grd = g.createLinearGradient(0, 0, 0, CH);
-    grd.addColorStop(0, BLUE); grd.addColorStop(1, BLUE2);
+    this.areas = [];
+    const grd = g.createLinearGradient(0, 0, CW * 0.4, CH);
+    grd.addColorStop(0, '#0d2a7a'); grd.addColorStop(0.5, BLUE); grd.addColorStop(1, BLUE2);
     g.fillStyle = grd; round(g, 0, 0, CW, CH, 36); g.fill();
-    g.fillStyle = ACCENT; g.fillRect(36, 0, CW - 72, 8);
+    // faint diagonal pitch stripes
+    g.save(); round(g, 0, 0, CW, CH, 36); g.clip(); g.globalAlpha = 0.045; g.fillStyle = '#fff';
+    for (let x = -CH; x < CW; x += 90) { g.beginPath(); g.moveTo(x, CH); g.lineTo(x + CH, 0); g.lineTo(x + CH + 45, 0); g.lineTo(x + 45, CH); g.closePath(); g.fill(); }
+    g.restore();
+    const bar = g.createLinearGradient(36, 0, CW - 36, 0); bar.addColorStop(0, ACCENT); bar.addColorStop(0.6, '#facc15'); bar.addColorStop(1, '#22d3ee');
+    g.fillStyle = bar; g.fillRect(36, 0, CW - 72, 8);
 
     const title = (t, sub) => {
       g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
@@ -177,11 +261,36 @@ export class Menu {
       if (sub) { g.fillStyle = '#93c5fd'; g.font = '600 28px sans-serif'; g.fillText(sub, 58, 146); }
     };
     const btn = (label, x, y, w, h, onClick, opts = {}) => {
-      const i = this.items.length, hov = i === this.hover;
-      this.items.push({ x, y, w, h, do: onClick });
-      g.fillStyle = opts.primary ? (hov ? '#fff27a' : ACCENT) : hov ? '#2a5bd7' : 'rgba(255,255,255,0.1)';
-      round(g, x, y, w, h, 18); g.fill();
+      const i = this.items.length, hov = i === this.hover && !(this.drag && this.drag.moved);
+      // hit area (cards in a sideways row are clipped to the row)
+      const hx = opts.clip ? Math.max(x, opts.clip[0]) : x, hw = opts.clip ? Math.min(x + w, opts.clip[1]) - hx : w;
+      if (hw > 4) this.items.push({ x: hx, y, w: hw, h, do: onClick, scroll: opts.scroll });
+      else this.items.push({ x: -999, y: -999, w: 0, h: 0, do: () => {} });
+      const fill = g.createLinearGradient(0, y, 0, y + h);
+      if (opts.primary) { fill.addColorStop(0, hov ? '#fff8b0' : '#fde047'); fill.addColorStop(1, hov ? '#fde047' : '#eab308'); }
+      else { fill.addColorStop(0, hov ? '#3d72f5' : 'rgba(255,255,255,0.14)'); fill.addColorStop(1, hov ? '#2449c7' : 'rgba(255,255,255,0.06)'); }
+      if (hov) { g.shadowColor = opts.primary ? 'rgba(253,224,71,0.7)' : 'rgba(96,165,250,0.8)'; g.shadowBlur = 20; }
+      g.fillStyle = fill; round(g, x, y, w, h, 18); g.fill(); g.shadowBlur = 0;
+      g.strokeStyle = opts.primary ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.13)'; g.lineWidth = 1.5; round(g, x + 0.75, y + 0.75, w - 1.5, h - 1.5, 17.5); g.stroke();
       if (opts.selected) { g.strokeStyle = ACCENT; g.lineWidth = 6; round(g, x + 3, y + 3, w - 6, h - 6, 16); g.stroke(); }
+      if (opts.icon && !opts.tile) {
+        // icon on the left, words next to it
+        const ink = opts.primary ? '#0a1f5c' : '#fff';
+        drawIcon(g, opts.icon, x + 44, y + h / 2, opts.iconSize || 34, ink);
+        g.fillStyle = ink; g.textAlign = 'left'; g.textBaseline = 'middle';
+        g.font = `${opts.italic ? 'italic 900' : 'bold'} ${opts.size || 32}px sans-serif`;
+        g.fillText(label, x + 84, y + h / 2 - (opts.sub ? 13 : 0));
+        if (opts.sub) { g.font = '21px sans-serif'; g.fillStyle = opts.primary ? '#1e3a8a' : '#bfdbfe'; g.fillText(opts.sub, x + 85, y + h / 2 + 21); }
+        return;
+      }
+      if (opts.icon && opts.tile) {
+        // small square tile: icon on top, word underneath
+        const ink = opts.primary ? '#0a1f5c' : '#fff';
+        drawIcon(g, opts.icon, x + w / 2, y + h / 2 - 14, opts.iconSize || 34, ink);
+        g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `bold ${opts.size || 24}px sans-serif`;
+        g.fillText(label, x + w / 2, y + h - 22);
+        return;
+      }
       if (opts.swatch !== undefined) {
         g.fillStyle = '#' + opts.swatch.toString(16).padStart(6, '0');
         round(g, x + 10, y + 10, w - 20, h - 20, 12); g.fill();
@@ -208,6 +317,38 @@ export class Menu {
     };
     const backTo = (scr) => btn('‹ Back', 56, CH - 104, 200, 72, () => this.go(scr), { size: 30 });
     const C = st.career;
+    // your name, ID and coins (top right)
+    const chip = () => {
+      const w = 330, x = CW - 56 - w, y = 40;
+      g.fillStyle = 'rgba(0,0,0,0.28)'; round(g, x, y, w, 78, 18); g.fill();
+      g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 1.5; round(g, x, y, w, 78, 18); g.stroke();
+      textFit(st.name || 'Player', x + 20, y + 27, 180, 26, '#fff', 'left', '800');
+      text(`ID ${st.owner ? 'A-0 · Owner' : st.playerId || 'pending'}`, x + 20, y + 56, 18, st.owner ? '#facc15' : '#93c5fd', 'left', '700');
+      text(st.owner ? 'OWNER' : `🪙 ${st.coins}`, x + w - 20, y + 40, st.owner ? 24 : 28, '#facc15', 'right', '900');
+    };
+    // a sideways row of cards: swipe it (hold the trigger and drag) or push the thumbstick left/right
+    const carousel = (key, x, y, w, h, n, cardW, gap, card) => {
+      const total = n * (cardW + gap) - gap;
+      this.scrollMax[key] = Math.max(0, total - w);
+      const sc = Math.min(this.scroll[key] || 0, this.scrollMax[key]); this.scroll[key] = sc;
+      this.areas.push({ key, x, y, w, h });
+      g.save(); g.beginPath(); g.rect(x - 6, y - 10, w + 12, h + 20); g.clip();
+      for (let i = 0; i < n; i++) {
+        const cx = x + i * (cardW + gap) - sc;
+        if (cx + cardW < x - 4 || cx > x + w + 4) continue;
+        card(i, cx, y, cardW, h, { clip: [x, x + w], scroll: key });
+      }
+      g.restore();
+      if (this.scrollMax[key] > 0) {
+        const step = (cardW + gap) * 2;
+        if (sc > 1) btn('‹', x - 50, y + h / 2 - 32, 40, 64, () => this.scrollBy(key, -step), { size: 36 });
+        if (sc < this.scrollMax[key] - 1) btn('›', x + w + 10, y + h / 2 - 32, 40, 64, () => this.scrollBy(key, step), { size: 36 });
+        // little position bar
+        const bw = Math.max(40, w * w / total), bx = x + (w - bw) * (sc / this.scrollMax[key]);
+        g.fillStyle = 'rgba(255,255,255,0.12)'; round(g, x, y + h + 6, w, 5, 2.5); g.fill();
+        g.fillStyle = 'rgba(253,224,71,0.8)'; round(g, bx, y + h + 6, bw, 5, 2.5); g.fill();
+      }
+    };
 
     if (this.screen === 'main' && st.inMatch) {
       title('Match paused', `${st.inMatch}`);
@@ -216,19 +357,91 @@ export class Menu {
       btn('Quit match', 56, 340, 440, 112, () => this.go('quitconfirm'), { sub: 'The result won\'t count' });
       text('A = call for the ball · Grip = sprint · Hold Y = this menu', CW / 2, CH - 60, 24, '#93c5fd', 'center', '400');
     } else if (this.screen === 'main') {
-      title('VRCM', `Virtual Reality Career Mode · Version ${VERSION}`);
-      btn("What's new", CW - 56 - 230, 48, 230, 64, () => this.go('news'), { size: 26, primary: false, selected: true });
-      const bw = 440, bh = 96, x1 = 56, x2 = CW - 56 - bw;
-      btn('Career mode', x1, 172, bw, bh, () => A.openCareer(), { primary: true, sub: C ? `${C.clubName} · Season ${C.season}` : 'Prem, Championship & FC Cup' });
-      btn('Free play', x2, 172, bw, bh, () => A.freePlay(), { sub: `${st.mapName} · ${st.roleName}` });
-      btn('Maps', x1, 280, bw, bh, () => this.go('maps'), { sub: st.mapName });
-      btn('Locker', x2, 280, bw, bh, () => this.go('locker'), { sub: 'Your balls · ' + (st.balls.find((b) => b.id === st.ball) || st.balls[0]).name });
-      btn('Customise player', x1, 388, bw, bh, () => this.go('custom'), { sub: 'Boots, socks, position' });
-      btn('Settings', x2, 388, bw, bh, () => this.go('settings'), { sub: 'Calibrate, turning, speed' });
-      btn('Store', x1, 496, bw, 84, () => { this.shopTab = this.shopTab || 'boots'; this.go('shop'); }, { sub: `🪙 ${st.coins} coins · boots & balls`, size: 30 });
-      btn(st.inVR ? 'Exit VR' : 'Exit test mode', x2, 496, bw, 84, () => A.exit(), { sub: 'Back to start screen', size: 30 });
-      g.fillStyle = '#93c5fd'; g.font = '24px sans-serif'; g.textAlign = 'center';
-      g.fillText(st.inVR ? 'Point with a controller and pull the trigger · Hold Y to open this menu' : 'Tap a button · Menu button opens this again', CW / 2, CH - 40);
+      g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+      g.font = 'italic 900 78px sans-serif'; g.fillText('VRCM', 56, 108);
+      g.fillStyle = '#93c5fd'; g.font = '600 24px sans-serif'; g.fillText(`Virtual Reality Career Mode · Version ${VERSION}`, 58, 144);
+      chip();
+      const O = st.online || {};
+      const inOnline = O.phase && O.phase !== 'off';
+      btn('PLAY ONLINE', 56, 172, 440, 206, () => this.go('online'), { primary: true, icon: 'globe', iconSize: 50, size: 40, italic: true,
+        sub: O.phase === 'searching' ? 'Searching for players…' : inOnline ? 'You\'re online · tap to see' : '1v1 · 2v2 · 3v3 · practice' });
+      if (!inOnline) { g.fillStyle = '#dc2626'; round(g, 386, 186, 96, 28, 9); g.fill(); text('NEW 0.2', 434, 200, 15, '#fff', 'center', '900'); }
+      btn('Career mode', 528, 172, 440, 98, () => A.openCareer(), { icon: 'trophy', size: 30, sub: C ? `${C.clubName} · Season ${C.season}` : 'Prem, Championship & FC Cup' });
+      btn('Free play', 528, 280, 440, 98, () => A.freePlay(), { icon: 'ball', size: 30, sub: `${st.mapName} · ${st.roleName}` });
+      const tw = (CW - 112 - 3 * 12) / 4;
+      [['Locker', 'locker', () => this.go('locker')], ['Store', 'bag', () => { this.shopTab = this.shopTab || 'bundles'; A.ensureId?.(); this.go('shop'); }],
+        ['Maps', 'map', () => this.go('maps')], ['Customise', 'shirt', () => this.go('custom')]]
+        .forEach(([l, ic, fn], i) => btn(l, 56 + i * (tw + 12), 394, tw, 104, fn, { icon: ic, tile: true, iconSize: 36 }));
+      btn('Settings', 56, 510, tw, 90, () => this.go('settings'), { icon: 'gear', tile: true, iconSize: 30, size: 22 });
+      btn("What's new", 56 + tw + 12, 510, tw, 90, () => this.go('news'), { icon: 'star', tile: true, iconSize: 30, size: 22 });
+      btn(st.inVR ? 'Exit VR' : 'Exit test mode', 56 + 2 * (tw + 12), 510, tw * 2 + 12, 90, () => A.exit(), { icon: 'exit', size: 28, sub: 'Back to the start screen' });
+      g.fillStyle = '#93c5fd'; g.font = '22px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+      g.fillText(st.inVR ? 'Point with a controller and pull the trigger · Hold Y to open this menu' : 'Tap a button · Menu button opens this again', CW / 2, CH - 46);
+    }
+
+    // ---------- online (0.2) ----------
+    if (this.screen === 'online') {
+      const O = st.online || { phase: 'off' };
+      title('Play online', O.phase === 'off' ? `Real players in ${O.regionName || 'your region'} · connect straight to each other` : O.msg || '');
+      chip();
+      if (O.phase === 'off') {
+        label('Region', 58, 204);
+        Object.entries(st.regions).forEach(([id, nm], i) => btn(nm, 190 + i * 252, 172, 238, 64, () => A.setRegion(id), { selected: O.region === id, size: 25 }));
+        const mw = (CW - 112 - 24) / 3, need = { '1v1': 2, '2v2': 4, '3v3': 6 };
+        st.modes.forEach((m, i) => {
+          const x = 56 + i * (mw + 12);
+          btn(m.toUpperCase(), x, 254, mw, 150, () => A.findMatch(m), { icon: 'people', tile: true, iconSize: 44, size: 40 });
+          text(`${need[m]} players · 2 × 3 min`, x + mw / 2, 254 + 168, 18, '#93c5fd', 'center', '600');
+        });
+        btn('Public practice', 56, 452, 440, 96, () => A.joinPractice(), { icon: 'ball', size: 28, sub: 'Kick about with anyone online' });
+        btn('Create private room', 528, 452, 440, 96, () => A.createPrivate(), { icon: 'key', size: 28, sub: 'Get a code for your friends' });
+        btn('Join with a code', 528, 560, 440, 76, () => { this.kbMode = 'code'; this.nameDraft = ''; this.nameMsg = ''; this.go('name'); }, { icon: 'key', size: 26 });
+        if (O.msg) text(O.msg, 290, 600, 20, '#fca5a5', 'center', '700');
+      } else if (O.phase === 'searching') {
+        g.fillStyle = 'rgba(0,0,0,0.25)'; round(g, 56, 190, CW - 112, 300, 24); g.fill();
+        const tt = performance.now() / 1000;
+        for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + tt * 2; g.fillStyle = `rgba(253,224,71,${0.25 + 0.75 * ((k + Math.floor(tt * 4)) % 8) / 8})`; g.beginPath(); g.arc(CW / 2 + Math.cos(a) * 46, 290 + Math.sin(a) * 46, 9, 0, Math.PI * 2); g.fill(); }
+        text(O.msg || 'Searching…', CW / 2, 390, 30, '#fff', 'center', '800');
+        text(`Region: ${O.regionName} · the match starts by itself when enough players are found`, CW / 2, 436, 20, '#93c5fd', 'center', '500');
+        btn('Cancel', CW / 2 - 150, 520, 300, 76, () => A.leaveOnline(), { size: 30 });
+      } else {
+        // in a room: who's here
+        const R = O.roster || [];
+        if (O.phase === 'private' && O.code) {
+          g.fillStyle = 'rgba(0,0,0,0.28)'; round(g, 56, 168, 300, 120, 20); g.fill();
+          text('ROOM CODE', 206, 196, 18, '#93c5fd', 'center', '800');
+          text(O.code.split('').join(' '), 206, 248, 54, '#fde047', 'center', '900');
+        }
+        const teamsOn = R.some((p) => p.team >= 0);
+        const col = (list, x, head, css) => {
+          text(head, x, 196, 22, css, 'left', '900');
+          list.forEach((p, i) => {
+            g.fillStyle = p.me ? 'rgba(253,224,71,0.16)' : 'rgba(255,255,255,0.08)'; round(g, x - 10, 214 + i * 48, 300, 42, 12); g.fill();
+            textFit(`${p.name}${p.me ? ' (you)' : ''}`, x + 4, 235 + i * 48, 190, 22, '#fff', 'left', '800');
+            text(`${p.pid || ''}${p.host ? ' · host' : ''}`, x + 282, 235 + i * 48, 16, '#93c5fd', 'right', '700');
+          });
+        };
+        if (teamsOn) { col(R.filter((p) => p.team === 0), 400, 'BLUE', '#60a5fa'); col(R.filter((p) => p.team === 1), 712, 'RED', '#f87171'); }
+        else col(R, O.phase === 'private' ? 400 : 56, `PLAYERS (${R.length})`, '#e0e7ff');
+        if (O.line) text(O.line, 56, 560, 22, '#e0e7ff', 'left', '700');
+        if (O.phase === 'private' && O.host && !O.gsPhase) btn(R.length >= 2 ? 'Start match' : 'Waiting for friends…', CW - 56 - 300, 470, 300, 76, () => { if (R.length >= 2) { A.startPrivate(); this.close(); } }, { primary: R.length >= 2, size: 28 });
+        btn('Back to game', CW - 56 - 300, CH - 104, 300, 72, () => this.close(), { primary: true, size: 28 });
+        btn('Leave', CW - 56 - 300 - 236, CH - 104, 220, 72, () => { A.leaveOnline(); this.go('online'); }, { size: 28 });
+      }
+      back();
+    }
+    if (this.screen === 'onlineEnd') {
+      const O = st.online || {}, R = O.result;
+      const head = !R ? 'Match over' : R.reason === 'left' ? 'The other team left' : R.reason === 'nobody' ? 'Not enough players' : R.draw ? 'It\'s a draw' : R.won ? 'YOU WON!' : 'You lost';
+      title(head, R ? `${R.mode || ''} · full time` : '');
+      if (R) {
+        g.fillStyle = 'rgba(0,0,0,0.28)'; round(g, 162, 200, 700, 200, 28); g.fill();
+        text('BLUE', 300, 250, 30, '#60a5fa', 'center', '900'); text('RED', 724, 250, 30, '#f87171', 'center', '900');
+        text(`${R.score[0]}  -  ${R.score[1]}`, CW / 2, 320, 96, '#fff', 'center', '900');
+        if (R.mine >= 0) text(`You played for ${R.mine === 0 ? 'BLUE' : 'RED'}`, CW / 2, 430, 22, '#93c5fd', 'center', '600');
+      }
+      if (R && R.mode) btn('Play again', CW - 56 - 300, CH - 104, 300, 72, () => { A.findMatch(R.mode); this.go('online'); }, { primary: true, size: 30 });
+      btn('Menu', 56, CH - 104, 220, 72, () => this.go('main'), { size: 30 });
     }
 
     if (this.screen === 'quitconfirm') {
@@ -449,24 +662,48 @@ export class Menu {
         const l1 = words.slice(0, Math.ceil(words.length / 2)).join(' '), l2 = words.slice(Math.ceil(words.length / 2)).join(' ');
         textFit(l1, x + 80, y + 26, 92, 16, hovered ? '#fff' : '#e0e7ff');
         textFit(l2, x + 80, y + 48, 92, 16, hovered ? '#fff' : '#e0e7ff');
-        text(t.venue === 'elite' ? '★★★' : t.div === 2 ? (t.strength >= 71 ? 'small ground' : t.strength >= 68 ? 'medium ground' : 'little ground') : t.strength >= 80 ? '★★' : t.strength >= 74 ? '★' : 'small ground', x + 80, y + 74, 14, '#facc15', 'left', '700');
+        drawStars(g, stadiumStars(t), x + 88, y + 76, 8);
       });
       btn('Play here', CW - 56 - 300, CH - 104, 300, 72, () => A.freePlay(), { primary: true, size: 30 });
       backTo('maps');
     }
 
     if (this.screen === 'locker') {
-      title('Locker', 'Your balls · pick one to play with');
-      st.balls.forEach((b, i) => {
-        const x = 56 + i * 184, y = 200, w = 168, h = 300;
-        const hovered = this.items.length === this.hover;
-        btn('', x, y, w, h, () => { A.setBall(b.id); this.draw(); }, { size: 1, selected: st.ball === b.id });
-        drawBallIcon(g, b, x + w / 2, y + 110, 62);
-        text(b.name, x + w / 2, y + 210, 26, hovered ? '#fff' : '#e0e7ff', 'center', '800');
-        text(b.desc, x + w / 2, y + 244, 19, '#93c5fd', 'center', '500');
-        if (st.ball === b.id) text('In use', x + w / 2, y + 276, 18, ACCENT, 'center', '800');
+      title('Locker', 'Your boots, balls and hats · swipe sideways to see them all');
+      const X0 = 80, XW = CW - 160;
+      const rowLabel = (t, y) => { g.fillStyle = '#bfdbfe'; g.font = '800 22px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(t, X0, y); };
+      // boots: the free colours + Store boots you own
+      const boots = [...BOOT_COLOURS.map(([n, c], i) => ({ kind: 'colour', i, name: n, d: { upper: c, accent: 0xffffff, panel: new THREE.Color(c).multiplyScalar(0.6).getHex(), plate: 0x0f172a } })),
+        ...st.shopBoots.filter((b) => st.owned.boots.includes(b.id)).map((b) => ({ kind: 'design', id: b.id, name: b.name, d: b }))];
+      rowLabel(`BOOTS  ${boots.length}`, 172);
+      carousel('lk_boots', X0, 188, XW, 112, boots.length, 150, 12, (i, x, y, w, h, o) => {
+        const b = boots[i], using = b.kind === 'colour' ? (!st.bootDesign && st.boot === b.i) : st.bootDesign === b.id;
+        btn('', x, y, w, h, () => { if (b.kind === 'colour') A.setBoot(b.i); else A.equipBoot(b.id); this.draw(); }, { size: 1, selected: using, ...o });
+        drawBootIcon(g, b.d, x + w / 2, y + 48, 110);
+        textFit(b.name, x + w / 2, y + 82, w - 16, 18, '#fff', 'center', '800');
+        if (using) text('IN USE', x + w / 2, y + 99, 13, ACCENT, 'center', '900');
       });
-      text('More balls and boots are coming to the shop.', 58, 560, 22, '#93c5fd', 'left', '400');
+      const balls = st.balls;
+      rowLabel(`BALLS  ${balls.length}`, 330);
+      carousel('lk_balls', X0, 346, XW, 112, balls.length, 150, 12, (i, x, y, w, h, o) => {
+        const b = balls[i], using = st.ball === b.id;
+        btn('', x, y, w, h, () => { A.setBall(b.id); this.draw(); }, { size: 1, selected: using, ...o });
+        drawBallIcon(g, b, x + w / 2, y + 40, 28);
+        textFit(b.name, x + w / 2, y + 82, w - 16, 18, '#fff', 'center', '800');
+        if (using) text('IN USE', x + w / 2, y + 99, 13, ACCENT, 'center', '900');
+      });
+      const hats = [{ id: null, name: 'No hat' }, ...st.shopHats.filter((hh) => st.owned.hats.includes(hh.id))];
+      rowLabel(`HATS  ${hats.length - 1}`, 488);
+      carousel('lk_hats', X0, 504, XW, 92, hats.length, 150, 12, (i, x, y, w, h, o) => {
+        const hh = hats[i], using = (st.hat || null) === hh.id;
+        btn('', x, y, w, h, () => { A.equipHat(hh.id); this.draw(); }, { size: 1, selected: using, ...o });
+        if (hh.id) drawHatIcon(g, hh.id, x + w / 2, y + 32, 64);
+        else { g.strokeStyle = '#93c5fd'; g.lineWidth = 3; g.beginPath(); g.arc(x + w / 2, y + 30, 17, 0, Math.PI * 2); g.moveTo(x + w / 2 - 12, y + 42); g.lineTo(x + w / 2 + 12, y + 18); g.stroke(); }
+        textFit(hh.name, x + w / 2, y + 66, w - 16, 17, '#fff', 'center', '800');
+        if (using) text('ON', x + w / 2, y + 81, 12, ACCENT, 'center', '900');
+      });
+      if (hats.length === 1) text('Get hats in the Store', X0 + 180, 550, 20, '#93c5fd', 'left', '600');
+      btn('Store', CW - 56 - 240, CH - 96, 240, 68, () => { this.shopTab = 'bundles'; this.go('shop'); }, { icon: 'bag', size: 26, iconSize: 26 });
       back();
     }
 
@@ -484,38 +721,73 @@ export class Menu {
 
     // ---------- VRCM Store ----------
     if (this.screen === 'shop') {
-      title('VRCM Store', 'Original VRCM boots & balls');
-      text(st.owner ? 'OWNER' : `🪙 ${st.coins}`, CW - 60, 70, 40, '#facc15', 'right', '900');
-      text(st.owner ? 'every item is yours, free' : 'coins', CW - 60, 108, 20, '#93c5fd', 'right', '600');
-      const tab = this.shopTab || 'boots';
-      btn('Boots', 56, 168, 200, 56, () => { this.shopTab = 'boots'; this.shopMsg = ''; this.draw(); }, { selected: tab === 'boots', size: 26 });
-      btn('Balls', 270, 168, 200, 56, () => { this.shopTab = 'balls'; this.shopMsg = ''; this.draw(); }, { selected: tab === 'balls', size: 26 });
-      btn('Hats', 484, 168, 200, 56, () => { this.shopTab = 'hats'; this.shopMsg = ''; this.draw(); }, { selected: tab === 'hats', size: 26 });
-      if (this.shopMsg) text(this.shopMsg, CW - 60, 198, 22, this.shopMsgOk ? '#86efac' : '#fca5a5', 'right', '800');
-      const items = tab === 'boots' ? st.shopBoots : tab === 'hats' ? st.shopHats : st.shopBalls;
-      items.forEach((it, i) => {
-        const cols = 4, x = 56 + (i % cols) * 232, y = 244 + Math.floor(i / cols) * 168, w = 216, h = 156;
-        const owned = st.owned[tab].includes(it.id);
-        const using = tab === 'boots' ? st.bootDesign === it.id : tab === 'hats' ? st.hat === it.id : st.ball === it.id;
-        btn('', x, y, w, h, () => {
-          if (owned && tab === 'hats' && using) { A.equipHat(null); this.shopMsg = 'Hat off'; this.shopMsgOk = true; this.draw(); return; }
-          if (owned) { if (tab === 'boots') A.equipBoot(it.id); else if (tab === 'hats') A.equipHat(it.id); else A.setBall(it.id); this.shopMsg = `Now using ${it.name}`; this.shopMsgOk = true; this.draw(); return; }
-          this.buyItem = { kind: tab, it }; this.go('buy');
-        }, { size: 1, selected: using });
-        if (tab === 'boots') drawBootIcon(g, it, x + w / 2, y + 62, 150); else if (tab === 'hats') drawHatIcon(g, it.id, x + w / 2, y + 60, 120); else drawBallIcon(g, it, x + w / 2, y + 58, 40);
-        text(it.name, x + w / 2, y + 114, 22, '#fff', 'center', '800');
-        const soldOut = !owned && it.until && st.playerId && !st.owner && st.idIndex(st.playerId) >= st.idIndex(it.until);
-        text(using ? 'In use' : owned ? 'Owned · tap to use' : soldOut ? 'Sold out' : `🪙 ${it.price}`, x + w / 2, y + 140, 19, using ? ACCENT : owned ? '#86efac' : soldOut ? '#fca5a5' : '#facc15', 'center', '800');
-        if (it.until) { g.fillStyle = '#dc2626'; round(g, x + w - 92, y + 8, 84, 24, 8); g.fill(); text('LIMITED', x + w - 50, y + 21, 14, '#fff', 'center', '900'); }
-      });
-      text('Earn coins in career matches: playing, goals, assists, wins and cup runs.', 58, CH - 130, 19, '#93c5fd', 'left', '400');
+      title('VRCM Store', 'Original VRCM boots, balls, hats & bundles');
+      chip();
+      const tab = this.shopTab || 'bundles';
+      [['bundles', 'Bundles'], ['boots', 'Boots'], ['balls', 'Balls'], ['hats', 'Hats']].forEach(([id, nm], i) =>
+        btn(nm, 56 + i * 172, 168, 160, 56, () => { this.shopTab = id; this.shopMsg = ''; this.draw(); }, { selected: tab === id, size: 25 }));
+      if (this.shopMsg) text(this.shopMsg, CW - 60, 196, 21, this.shopMsgOk ? '#86efac' : '#fca5a5', 'right', '800');
+      if (tab === 'bundles') {
+        const B = st.bundles[0], owned = Object.entries(B.items).every(([k, ids]) => ids.every((id) => st.owned[k].includes(id)));
+        const x = 56, y = 244, w = CW - 112, h = 300;
+        btn('', x, y, w, h, () => { this.bundleId = B.id; this.go('bundle'); }, { size: 1 });
+        const gr = g.createLinearGradient(x, y, x + w, y + h); gr.addColorStop(0, 'rgba(200,16,27,0.35)'); gr.addColorStop(1, 'rgba(20,20,20,0.35)');
+        g.fillStyle = gr; round(g, x + 4, y + 4, w - 8, h - 8, 16); g.fill();
+        g.font = 'italic 900 54px sans-serif'; g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(B.name.toUpperCase(), x + 36, y + 76);
+        text(B.desc, x + 38, y + 112, 22, '#fecaca', 'left', '700');
+        drawBootIcon(g, st.shopBoots.find((b) => b.id === 'ogboot'), x + 160, y + 200, 200);
+        drawBallIcon(g, st.shopBalls.find((b) => b.id === 'ogball'), x + 410, y + 200, 52);
+        drawHatIcon(g, 'og', x + 620, y + 196, 150);
+        g.fillStyle = owned ? '#16a34a' : '#fde047'; round(g, x + w - 236, y + 30, 200, 70, 18); g.fill();
+        text(owned ? 'OWNED' : B.price[st.currency] || B.price.USD, x + w - 136, y + 66, owned ? 30 : 40, owned ? '#fff' : '#0a1f5c', 'center', '900');
+        g.fillStyle = '#dc2626'; round(g, x + w - 236, y + 112, 200, 30, 9); g.fill(); text('LIMITED · OG', x + w - 136, y + 127, 16, '#fff', 'center', '900');
+        text('Tap to see the bundle', x + w - 40, y + h - 30, 18, '#bfdbfe', 'right', '600');
+      } else {
+        const items = tab === 'boots' ? st.shopBoots : tab === 'hats' ? st.shopHats : st.shopBalls;
+        carousel('shop_' + tab, 80, 248, CW - 160, 300, Math.ceil(items.length / 2), 210, 14, (col, x, y, w, h, o) => {
+          for (let r = 0; r < 2; r++) {
+            const it = items[col * 2 + r]; if (!it) continue;
+            const yy = y + r * 154, hh = 144;
+            const owned = st.owned[tab].includes(it.id);
+            const using = tab === 'boots' ? st.bootDesign === it.id : tab === 'hats' ? st.hat === it.id : st.ball === it.id;
+            btn('', x, yy, w, hh, () => {
+              if (owned && tab === 'hats' && using) { A.equipHat(null); this.shopMsg = 'Hat off'; this.shopMsgOk = true; this.draw(); return; }
+              if (owned) { if (tab === 'boots') A.equipBoot(it.id); else if (tab === 'hats') A.equipHat(it.id); else A.setBall(it.id); this.shopMsg = `Now using ${it.name}`; this.shopMsgOk = true; this.draw(); return; }
+              if (it.bundle) { this.bundleId = it.bundle; this.go('bundle'); return; }
+              this.buyItem = { kind: tab, it }; this.go('buy');
+            }, { size: 1, selected: using, ...o });
+            if (tab === 'boots') drawBootIcon(g, it, x + w / 2, yy + 54, 140); else if (tab === 'hats') drawHatIcon(g, it.id, x + w / 2, yy + 52, 110); else drawBallIcon(g, it, x + w / 2, yy + 50, 34);
+            textFit(it.name, x + w / 2, yy + 104, w - 20, 20, '#fff', 'center', '800');
+            const soldOut = !owned && it.until && st.playerId && !st.owner && st.idIndex(st.playerId) >= st.idIndex(it.until);
+            text(using ? 'In use' : owned ? 'Owned · tap to use' : it.bundle ? 'OG Bundle only' : soldOut ? 'Sold out' : `🪙 ${it.price}`, x + w / 2, yy + 128, 17, using ? ACCENT : owned ? '#86efac' : it.bundle ? '#fca5a5' : soldOut ? '#fca5a5' : '#facc15', 'center', '800');
+            if (it.until || it.bundle) { g.fillStyle = '#dc2626'; round(g, x + w - 86, yy + 8, 78, 22, 7); g.fill(); text(it.bundle ? 'BUNDLE' : 'LIMITED', x + w - 47, yy + 19, 12, '#fff', 'center', '900'); }
+          }
+        });
+      }
+      text('50 free coins every day (new day at 12 am UK time)', 300, CH - 66, 18, '#93c5fd', 'left', '500');
       back();
+    }
+    if (this.screen === 'bundle') {
+      const B = st.bundles.find((b) => b.id === (this.bundleId || 'og')) || st.bundles[0];
+      const owned = Object.entries(B.items).every(([k, ids]) => ids.every((id) => st.owned[k].includes(id)));
+      title(B.name, B.desc);
+      chip();
+      g.fillStyle = 'rgba(0,0,0,0.25)'; round(g, 56, 170, CW - 112, 300, 24); g.fill();
+      drawBootIcon(g, st.shopBoots.find((b) => b.id === 'ogboot'), 230, 300, 230);
+      drawBallIcon(g, st.shopBalls.find((b) => b.id === 'ogball'), 520, 300, 62);
+      drawHatIcon(g, 'og', 790, 296, 190);
+      text('OG Camo boots', 230, 430, 22, '#fff', 'center', '800'); text('OG Ball', 520, 430, 22, '#fff', 'center', '800'); text('OG Bucket Hat', 790, 430, 22, '#fff', 'center', '800');
+      if (this.shopMsg) text(this.shopMsg, CW / 2, 506, 22, this.shopMsgOk ? '#86efac' : '#fca5a5', 'center', '800');
+      else if (!owned && !st.paymentsOn) text('Real-money payments are not switched on yet — coming when VRCM is on the Meta Quest Store.', CW / 2, 506, 18, '#93c5fd', 'center', '500');
+      if (owned) btn('Wear it all', CW - 56 - 300, CH - 104, 300, 72, () => { A.equipBoot('ogboot'); A.setBall('ogball'); A.equipHat('og'); this.shopMsg = 'OG fit on!'; this.shopMsgOk = true; this.draw(); }, { primary: true, size: 30 });
+      else btn(`Buy for ${B.price[st.currency] || B.price.USD}`, CW - 56 - 300, CH - 104, 300, 72, () => { const r = A.buyBundle(B.id); this.shopMsg = r.ok ? 'Bought!' : r.reason; this.shopMsgOk = r.ok; this.draw(); }, { primary: true, size: 30 });
+      btn('‹ Back', 56, CH - 104, 220, 72, () => { this.shopMsg = ''; this.go('shop'); }, { size: 30 });
     }
     if (this.screen === 'buy' && this.buyItem) {
       const { kind, it } = this.buyItem;
       title(`Buy ${it.name}?`, `🪙 ${it.price} coins · you have ${st.coins}`);
       if (kind === 'boots') drawBootIcon(g, it, CW / 2, 300, 360); else if (kind === 'hats') drawHatIcon(g, it.id, CW / 2, 320, 300); else drawBallIcon(g, it, CW / 2, 300, 100);
-      if (kind === 'hats') text('Other players will see it on you in multiplayer · try it on in the Hub mirror', CW / 2, 470, 21, '#93c5fd', 'center', '500');
+      if (kind === 'hats') text('Other players see it on you online · try it on in the Hub mirror', CW / 2, 470, 21, '#93c5fd', 'center', '500');
       if (it.until) text(`LIMITED · only for players with an ID before ${it.until}`, CW / 2, 505, 21, '#fca5a5', 'center', '800');
       btn('Buy', CW - 56 - 300, CH - 104, 300, 72, () => {
         const r = A.buy(kind, it.id);
@@ -531,37 +803,31 @@ export class Menu {
       text(st.name || 'Player', 220, 150, 34, '#fff', 'left', '800');
       btn('Change name', CW - 56 - 260, 112, 260, 54, () => { this.kbMode = 'name'; this.nameDraft = st.name || ''; this.nameMsg = ''; this.go('name'); }, { size: 28 });
       label('Boots', 58, 214);
-      BOOT_COLOURS.forEach(([n, c], i) => btn(n, 220 + i * 104, 176, 88, 76, () => A.setBoot(i), { swatch: c, selected: !st.bootDesign && st.boot === i }));
-      if (st.owned.boots.length) {
-        label('Store boots', 58, 524);
-        st.shopBoots.filter((b) => st.owned.boots.includes(b.id)).forEach((b, i) => {
-          btn('', 220 + i * 92, 498, 84, 54, () => A.equipBoot(b.id), { size: 1, selected: st.bootDesign === b.id });
-          drawBootIcon(g, b, 220 + i * 92 + 42, 522, 70);
-        });
-      }
+      btn('Boots, balls & hats are in your Locker', 220, 176, 560, 76, () => this.go('locker'), { icon: 'locker', size: 24, iconSize: 28 });
       label('Socks', 58, 330);
       SOCK_COLOURS.forEach(([n, c], i) => btn(n, 220 + i * 104, 292, 88, 76, () => A.setSock(i), { swatch: c, selected: st.sock === i }));
       label('Position', 58, 446);
       btn('Outfield', 220, 408, 300, 76, () => A.setRole('outfield'), { selected: st.role === 'outfield', size: 30 });
       btn('Goalkeeper', 540, 408, 300, 76, () => A.setRole('keeper'), { selected: st.role === 'keeper', size: 30 });
       g.fillStyle = '#93c5fd'; g.font = '24px sans-serif'; g.textAlign = 'left';
-      g.fillText('Your name shows in career mode (and in multiplayer later).', 290, 644);
+      g.fillText('Your name shows in career mode and to other players online.', 290, 644);
       back();
     }
 
     // ---------- change your name (on-screen keyboard) ----------
     if (this.screen === 'name') {
-      const owner = this.kbMode === 'owner';
-      title(owner ? 'Owner code' : 'Your name', owner ? 'Only the owner has this code' : '2–16 letters or numbers · no swear words');
+      const owner = this.kbMode === 'owner', code = this.kbMode === 'code';
+      title(owner ? 'Owner code' : code ? 'Join a private room' : 'Your name', owner ? 'Only the owner has this code' : code ? 'Type the 4-letter room code from your friend' : '2–16 letters or numbers · no swear words');
       const draft = this.nameDraft || '';
       g.fillStyle = 'rgba(255,255,255,0.12)'; round(g, 56, 168, CW - 112, 76, 16); g.fill();
       text((owner ? draft.replace(/./g, '•') : draft) + '|', 80, 206, 40, '#fff', 'left', '800');
-      text(`${draft.length}/16`, CW - 80, 206, 22, '#93c5fd', 'right', '600');
+      text(`${draft.length}/${code ? 4 : 16}`, CW - 80, 206, 22, '#93c5fd', 'right', '600');
       const rows = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
       const kw = 84, kh = 62, gap = 8;
       rows.forEach((r, ri) => {
         const x0 = (CW - (r.length * (kw + gap) - gap)) / 2;
         [...r].forEach((ch, ci) => btn(ch, x0 + ci * (kw + gap), 262 + ri * (kh + gap), kw, kh, () => {
+          if (code) { if (/[A-Z]/.test(ch) && (this.nameDraft || '').length < 4) this.nameDraft = (this.nameDraft || '') + ch; this.nameMsg = ''; return; }
           if ((this.nameDraft || '').length < 16) this.nameDraft = (this.nameDraft || '') + (owner || !draft.length || draft.slice(-1) === ' ' ? ch : ch.toLowerCase());
           this.nameMsg = '';
         }, { size: 30 }));
@@ -570,7 +836,11 @@ export class Menu {
       btn('Space', 200, y, 300, kh, () => { if (draft && !draft.endsWith(' ') && draft.length < 16) this.nameDraft = draft + ' '; }, { size: 26 });
       btn('⌫ Delete', 520, y, 300, kh, () => { this.nameDraft = draft.slice(0, -1); this.nameMsg = ''; }, { size: 26 });
       if (this.nameMsg) text(this.nameMsg, CW - 60, 104, 24, this.nameMsgOk ? '#86efac' : '#fca5a5', 'right', '800');
-      btn(owner ? 'Enter' : 'Save', CW - 56 - 260, CH - 96, 260, 68, () => {
+      btn(owner || code ? 'Enter' : 'Save', CW - 56 - 260, CH - 96, 260, 68, () => {
+        if (code) {
+          if ((this.nameDraft || '').length !== 4) { this.nameMsg = 'Codes are 4 letters'; this.nameMsgOk = false; this.draw(); return; }
+          A.joinPrivate(this.nameDraft); this.kbMode = ''; this.go('online'); return;
+        }
         if (owner) {
           A.claimOwner(this.nameDraft || '').then((ok) => {
             if (ok) { this.kbMode = ''; this.go('settings'); } else { this.nameMsg = 'That code isn\'t right'; this.nameMsgOk = false; this.draw(); }
@@ -580,7 +850,7 @@ export class Menu {
         const res = A.setName(this.nameDraft || '');
         if (res.ok) { this.nameMsg = ''; this.go('custom'); } else { this.nameMsg = res.reason; this.nameMsgOk = false; }
       }, { primary: true, size: 30 });
-      btn('‹ Cancel', 56, CH - 96, 220, 68, () => { const back = owner ? 'settings' : 'custom'; this.kbMode = ''; this.go(back); }, { size: 28 });
+      btn('‹ Cancel', 56, CH - 96, 220, 68, () => { const back = owner ? 'settings' : code ? 'online' : 'custom'; this.kbMode = ''; this.go(back); }, { size: 28 });
     }
 
     // ---------- loading screen (shown when you enter VR) ----------
@@ -599,7 +869,7 @@ export class Menu {
     if (this.screen === 'settings') {
       title('Settings');
       text(`Player ID: ${st.playerId || 'pending'}${st.owner ? ' · Owner' : ''}`, CW - 60, 70, 26, st.owner ? '#facc15' : '#e0e7ff', 'right', '800');
-      text(st.playerId ? '' : 'IDs are handed out when multiplayer arrives (0.2)', CW - 60, 104, 17, '#93c5fd', 'right', '400');
+      text(st.playerId || st.owner ? '' : 'You get your ID the first time you go online', CW - 60, 104, 17, '#93c5fd', 'right', '400');
       // secret owner entrance: tap the Player ID 5 times quickly (no button, so nobody else knows)
       if (!st.owner) this.items.push({ x: CW - 460, y: 44, w: 410, h: 76, do: () => {
         const now = performance.now();
