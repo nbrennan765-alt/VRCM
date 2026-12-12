@@ -92,11 +92,17 @@ export class Flares {
   // light a row of flares in the front rows behind one goal
   burst(side, spot, n = 7, life = 9) {
     if (!spot) return;
+    this.burstAt(new THREE.Vector3(side * spot.x, spot.y, 0), new THREE.Vector3(0, 0, 1), Math.min(W * 0.62, 44), n, life);
+  }
+  // a row of flares centred on 'center', spread 'width' metres along 'along' (e.g. the away end)
+  burstAt(center, along, width, n = 6, life = 9, cols = COLS) {
+    const out = new THREE.Vector3(center.x, 0, center.z).normalize();   // away from the pitch
     for (let i = 0; i < n; i++) {
       if (this.flares.length >= MAX_GLOW / 2) this.flares.shift();
-      const z = (i / (n - 1) - 0.5) * Math.min(W * 0.62, 44) + (Math.random() - 0.5) * 3;
-      const pos = new THREE.Vector3(side * (spot.x + Math.random() * 1.6), spot.y + 0.9 + Math.random() * 0.9, z);
-      this.flares.push({ pos, base: pos.clone(), col: COLS[(Math.random() * COLS.length) | 0], life: life * (0.8 + Math.random() * 0.4), age: -Math.random() * 0.6, emit: 0, side });
+      const k = (n > 1 ? i / (n - 1) - 0.5 : 0) * width + (Math.random() - 0.5) * 3;
+      const pos = center.clone().addScaledVector(along, k).addScaledVector(out, Math.random() * 1.6);
+      pos.y = center.y + 0.9 + Math.random() * 0.9;
+      this.flares.push({ pos, base: pos.clone(), col: cols[(Math.random() * cols.length) | 0], life: life * (0.8 + Math.random() * 0.4), age: -Math.random() * 0.6, emit: 0, side: Math.sign(center.x) || 1, out });
     }
   }
   clear() { this.flares.length = 0; this.puffs.length = 0; this.write(); }
@@ -116,7 +122,8 @@ export class Flares {
       while (f.emit >= 1 && this.puffs.length < MAX_SMOKE) {
         f.emit -= 1;
         const c = this.c.set(f.col).lerp(new THREE.Color(0xc9c3c6), 0.35 + Math.random() * 0.2);
-        this.puffs.push({ pos: f.pos.clone().add(new THREE.Vector3(0, 0.3, 0)), vel: new THREE.Vector3(-f.side * (0.2 + Math.random() * 0.5), 1.3 + Math.random() * 0.9, (Math.random() - 0.5) * 0.9),
+        const dr = 0.2 + Math.random() * 0.5;   // smoke drifts out over the pitch a little
+        this.puffs.push({ pos: f.pos.clone().add(new THREE.Vector3(0, 0.3, 0)), vel: new THREE.Vector3(-f.out.x * dr + (Math.random() - 0.5) * 0.4, 1.3 + Math.random() * 0.9, -f.out.z * dr + (Math.random() - 0.5) * 0.4),
           size: 1.0 + Math.random() * 0.5, grow: 1.5 + Math.random() * 0.9, life: 5 + Math.random() * 2.5, age: 0, col: c.clone(), rot: Math.random() * 6.3, spin: (Math.random() - 0.5) * 0.4 });
       }
       if (f.emit >= 1) f.emit = 0;

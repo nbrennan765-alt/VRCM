@@ -29,7 +29,7 @@ vrcm/
     ├── flares.js       fans' flares + smoke behind the goals (goals, pre-match)
     └── desktop.js      Test mode for phone/laptop (no headset)
 images/                 loading screen logo + start-page banner
-audio/                  crowd, chants, goal horn (made by tools/make_crowd_audio.py + tools/make_goal_horn.py)
+audio/                  crowd, chants, goal horn, away fans' groan (tools/make_crowd_audio.py, make_goal_horn.py, make_boo.py)
 ```
 Keep the folders exactly like this. Nothing to install: Three.js loads from a CDN.
 

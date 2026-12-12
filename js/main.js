@@ -618,7 +618,10 @@ function startMatch() {
   // matches are played at the home team's own stadium
   // (the FC Cup final is at the biggest ground in the game: Blue City Arena)
   const homeTeam = cupTie && cupTie.final ? teamById('mblue') : fx.isHome ? club : opp;
-  loadMap('stadium', false, { team: homeTeam, tier: venueTier(homeTeam) });
+  // the visiting club brings its own fans (they have their own end and react to goals)
+  const awayTeam = fx.isHome ? opp : club;
+  G.weAreHome = !!fx.isHome;
+  loadMap('stadium', false, { team: homeTeam, tier: venueTier(homeTeam), away: awayTeam });
   // your career stats drive how you play
   savedRatings = { ...CONFIG.ratings, touchGain: CONFIG.feet.touchGain, radius: CONFIG.feet.radius, dash: CONFIG.move.dashBoost };
   Object.assign(CONFIG.ratings, D.player.attrs);
@@ -633,7 +636,7 @@ function startMatch() {
     scene, kits, userSlot: pos.slot, minutes: 6, ai: DIFFICULTY[D.difficulty || 'expert'],
     styles: [{ style: club.style, trait: club.trait, id: club.id }, { style: opp.style, trait: opp.trait, id: opp.id }],   // each club plays its own way
     strengths: [levelStrength(D.strengths[club.id], DIFFICULTY[D.difficulty || 'expert'].mine), levelStrength(D.strengths[opp.id], DIFFICULTY[D.difficulty || 'expert'].theirs)],
-    onGoal: (team, sc, late) => goalFx(team === 0 ? 1 : -1, late),
+    onGoal: (team, sc, late) => goalFx(team === 0 ? 1 : -1, late, (team === 0) === G.weAreHome ? 'home' : 'away'),
     onWhistle: (k) => sound.whistle(k !== 'foul' && k !== 'offside'),   // fouls/offside: a short whistle
     // your penalty: you're put behind the ball, facing the goal
     onPenalty: (team, spot, youTake) => { if (youTake) { setPlayer(spot.x - 2.2, spot.z, -Math.PI / 2); loco.stop(); flash('Your penalty! Walk up and shoot', '#fde047', 3); } },
@@ -664,9 +667,19 @@ function userToKickoff(team) {
   loco.stop();
 }
 // a goal: crowd roar, goal horn, net swish, flares behind that goal (side = +1 / -1)
-function goalFx(side, late = false) {
-  sound.cheer(); sound.roar(); sound.goal(world.crowd > 0);
-  world.celebrate();
+function goalFx(side, late = false, who = null) {
+  sound.goal(world.crowd > 0);
+  world.celebrate(world.hasAway ? who : null);
+  if (who === 'away' && world.hasAway) {
+    // the AWAY end goes wild (and lights its flares); the home crowd goes quiet
+    sound.awayRoar();
+    const A = world.awayFlare;
+    if (A && A.at) flares.burstAt(A.at, new THREE.Vector3(1, 0, 0), 16, late ? 8 : 5, late ? 12 : 9);
+    else if (A) flares.burstAt(new THREE.Vector3(-A.x, A.y, 0), new THREE.Vector3(0, 0, 1), 16, late ? 8 : 5, late ? 12 : 9);
+    return;
+  }
+  sound.cheer(); sound.roar();
+  if (who === 'home' && world.hasAway) sound.boo();   // …and the away end groans
   if (side) flares.burst(side, world.flare, late ? 11 : 7, late ? 12 : 9);   // late goal: the whole end lights up
 }
 function stopMatch() {
@@ -1151,7 +1164,7 @@ function makeSound() {
     crowdEnabled: true,          // Settings › Crowd noise
     chantTeams: () => [],        // [main club id, other club id] — set by the game
     // warm up the sounds (used by the loading screen); resolves when done
-    preload(extra = []) { return Promise.all(['crowd_loop', 'cheer', 'chant_1', 'chant_2', 'chant_3', 'goal_horn', ...extra].map(load)); },
+    preload(extra = []) { return Promise.all(['crowd_loop', 'cheer', 'chant_1', 'chant_2', 'chant_3', 'goal_horn', 'boo', ...extra].map(load)); },
     crowd(level) { // 0 = silent, 1 = full stadium
       crowdLevel = level || 0;
       if (!ac) return;
@@ -1176,6 +1189,18 @@ function makeSound() {
       // and a big "YEAH! GOAL!"
       load('cheer').then((b) => { if (b) playOnce(b, crowdLevel * 0.8 * CV); else playOnce(makeCheerBuffer(ac), crowdLevel * 0.45 * CV); });
       chantT = Math.max(chantT, 6) ; // fans chant again soon after
+    },
+    // away fans score: their end cheers (smaller, further away) and the home crowd goes quiet
+    awayRoar() {
+      if (!ac || !crowdGain || !crowdOn()) return;
+      const g = crowdGain.gain, now = ac.currentTime;
+      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * 0.2 * CV, now, 0.4); g.setTargetAtTime(crowdLevel * 0.5 * CV, now + 6, 2);
+      load('cheer').then((b) => { if (b) playOnce(b, crowdLevel * 0.42 * CV); });
+    },
+    // home team scores: the away end groans "boooo" (audio/boo.mp3, tools/make_boo.py)
+    boo() {
+      if (!ac || !crowdOn()) return;
+      setTimeout(() => load('boo').then((b) => { if (b) playOnce(b, crowdLevel * 0.38 * CV); }), 500);
     },
     tick() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1400; g.gain.setValueAtTime(0.08, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.06); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.07); },
     unlock() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) { ac = null; } },

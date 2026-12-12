@@ -70,12 +70,24 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     for (const side of [-1, 1]) ctx.colliders.push(...buildGoal(group, side));
     ctx.targets = buildTargets(group, 1);
   }
-  // the crowd gently bounces, and jumps up and down when a goal goes in
-  let t = 0, cheerT = 0;
-  if (ctx.crowdTex.length) ctx.updaters.push((dt) => {
-    t += dt; cheerT = Math.max(0, cheerT - dt);
+  // the crowd gently bounces, and jumps up and down when a goal goes in.
+  // AWAY FANS (career): jump about with arms up when THEIR team scores; hands on heads / arms
+  // crossed when the home team scores.
+  let t = 0, cheerT = 0, awayT = 0, awayMood = 'sit';
+  const setAway = (mood) => {
+    if (!ctx.away || mood === awayMood) return;
+    awayMood = mood;
+    for (const a of ctx.away.mats) { a.m.map = a.set[mood]; a.m.needsUpdate = true; }
+  };
+  if (ctx.crowdTex.length || ctx.away) ctx.updaters.push((dt) => {
+    t += dt; cheerT = Math.max(0, cheerT - dt); awayT = Math.max(0, awayT - dt);
     const amp = cheerT > 0 ? 0.07 : 0.006, f = cheerT > 0 ? 14 : 5;
     for (const tex of ctx.crowdTex) tex.offset.y = -Math.abs(Math.sin(t * f)) * amp;
+    if (ctx.away) {
+      if (awayT <= 0) setAway('sit');
+      const aAmp = awayMood === 'cheer' ? 0.08 : 0.006, af = awayMood === 'cheer' ? 13 : 4;
+      for (const a of ctx.away.mats) for (const tex of Object.values(a.set)) tex.offset.y = -Math.abs(Math.sin(t * af + 1)) * aAmp;
+    }
   });
   return {
     id: mapId, group: ctx.group, colliders: ctx.colliders, targets: ctx.targets,
@@ -83,7 +95,15 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     ballStyle: ctx.ballStyle || 'classic', ballFeel: ctx.ballFeel || null,
     ballLights: ctx.ballLights, crowd: ctx.crowd, exposure: ctx.exposure || 1, store: ctx.store || null, mirror: ctx.mirror || null,
     arena: ctx.arena || null, flare: ctx.flare || null,
-    celebrate: () => { cheerT = 4; },
+    hasAway: !!ctx.away,
+    // where the away fans light their flares (west end, or the small side stand)
+    awayFlare: ctx.awayFlareAt ? { at: ctx.awayFlareAt } : ctx.away ? (ctx.awayFlare || ctx.flare) : null,
+    // who: 'home' (home team scored: home fans jump, away fans upset), 'away' (away fans go wild,
+    // home fans go quiet) or nothing (free play: everyone cheers)
+    celebrate: (who) => {
+      if (who === 'away') { awayT = 6; setAway('cheer'); }
+      else { cheerT = 4; if (who === 'home' && ctx.away) { awayT = 7; setAway('mad'); } }
+    },
     update: (dt) => ctx.updaters.forEach((u) => u(dt)),
   };
 }
@@ -161,6 +181,9 @@ function fascia(group, bowl, off, h0, h1, team, glow = false) {
 function homeGround(scene, ctx, venue) {
   const { team, tier } = venue;
   const g = ctx.group, hsh = hashStr(team.id);
+  // career match: the visiting club's fans get their own end (they react to goals — world.celebrate)
+  ctx.awayKit = venue.away ? { c1: venue.away.c1 === team.c1 ? venue.away.c2 : venue.away.c1, c2: venue.away.c2 } : null;
+  ctx.awayTeam = venue.away || null;
   const seat = mix(team.c1, '#000000', team.c1 === '#ffffff' ? 0.15 : 0.35);
   const fill = tier === 'elite' ? 0.97 : tier === 'big' ? 0.93 : tier === 'mid' ? 0.88 : 0.7;
   const crowdOpts = { fill, seat };
@@ -184,7 +207,7 @@ function homeGround(scene, ctx, venue) {
     const bowl = { A: L / 2 + 12, B: W / 2 + 12, N: 7 };
     ctx.crowd = 1; ctx.flare = { x: L / 2 + 12.8, y: 2.1 };
     g.add(loft(bowl, [[0, 0], [0, 1.6]], teamDark));
-    crowdTiers(g, ctx, bowl, 0.3, 1.6, 15, 9.5, 17, { ...crowdOpts, floor: 0x24262d });
+    crowdTiers(g, ctx, bowl, 0.3, 1.6, 15, 9.5, 17, { ...crowdOpts, floor: 0x24262d, awayHere: true });
     g.add(loft(bowl, [[15, 9.5], [15, 12.6], [16.5, 12.6]], concrete));
     fascia(g, bowl, 14.95, 10.0, 12.2, team, true);
     crowdTiers(g, ctx, bowl, 16.5, 12.6, 28, 22, 14, { ...crowdOpts, floor: 0x24262d });
@@ -217,7 +240,7 @@ function homeGround(scene, ctx, venue) {
     ctx.flare = { x: L / 2 + 11.8, y: 2.1 };
     ctx.crowd = 0.95;
     g.add(loft(bowl, [[0, 0], [0, 1.6]], dark));
-    crowdTiers(g, ctx, bowl, 0.3, 1.6, 15, 9.5, 17, crowdOpts);
+    crowdTiers(g, ctx, bowl, 0.3, 1.6, 15, 9.5, 17, { ...crowdOpts, awayHere: true });
     g.add(loft(bowl, [[15, 9.5], [15, 12.4], [16.5, 12.4]], concrete));
     fascia(g, bowl, 14.95, 9.9, 12.0, team, (hsh & 1) === 0);
     crowdTiers(g, ctx, bowl, 16.5, 12.4, 28, 22, 13, crowdOpts);
@@ -238,7 +261,7 @@ function homeGround(scene, ctx, venue) {
     ctx.flare = { x: L / 2 + 10.8, y: 1.9 };
     ctx.crowd = 0.85;
     g.add(loft(bowl, [[0, 0], [0, 1.4]], dark));
-    crowdTiers(g, ctx, bowl, 0.3, 1.4, 19, 12.5, 20, crowdOpts);
+    crowdTiers(g, ctx, bowl, 0.3, 1.4, 19, 12.5, 20, { ...crowdOpts, awayHere: true });
     g.add(loft(bowl, [[19, 12.5], [19, 15.5]], teamDark));
     fascia(g, bowl, 18.95, 12.9, 15.1, team);
     g.add(loft(bowl, [[19.5, 15.5], [7, 17.5]], new THREE.MeshLambertMaterial({ color: 0x31353e, side: THREE.DoubleSide })));
@@ -269,7 +292,9 @@ function homeGround(scene, ctx, venue) {
       // grass banks behind the goals — a proper small-town ground
       ctx.crowd = 0.3;
       straightStand(g, 36, 0, -(W / 2 + 6), 0, { ...crowdOpts, fill: 0.55 }, { rows: 4, roof: true, color: main, ctx });
-      straightStand(g, 24, 0, W / 2 + 6, Math.PI, { ...terrace, fill: 0.35 }, { rows: 3, roof: (hsh & 2) === 0, color: 0x374151, ctx });
+      straightStand(g, 24, 0, W / 2 + 6, Math.PI, { ...terrace, fill: 0.35, awayHere: true }, { rows: 3, roof: (hsh & 2) === 0, color: 0x374151, ctx });
+      ctx.awayFlareAt = new THREE.Vector3(0, 2.2, W / 2 + 8);
+      if (venue.away) awayBanner(g, venue.away, 16, new THREE.Vector3(0, 0.5, W / 2 + 5.75), 0);
       for (const sx of [-1, 1]) {
         const bank = new THREE.Mesh(new THREE.BoxGeometry(6, 1.2, W * 0.7), new THREE.MeshLambertMaterial({ color: 0x3f7f2c }));
         bank.position.set(sx * (L / 2 + 9), 0.4, 0); bank.rotation.z = sx * 0.12; g.add(bank);
@@ -280,13 +305,15 @@ function homeGround(scene, ctx, venue) {
       ctx.crowd = 0.35;
       straightStand(g, 46, 0, -(W / 2 + 6), 0, crowdOpts, { rows: 6, roof: true, color: main, ctx });
       straightStand(g, 32, 0, W / 2 + 6, Math.PI, crowdOpts, { rows: 4, roof: true, color: 0x1f2937, ctx });
-      straightStand(g, 24, -(L / 2 + 7), 0, Math.PI / 2, terrace, { rows: 4, roof: true, color: 0x4b5563, ctx });
+      straightStand(g, 24, -(L / 2 + 7), 0, Math.PI / 2, { ...terrace, awayHere: true }, { rows: 4, roof: true, color: 0x4b5563, ctx });
+      if (venue.away) awayBanner(g, venue.away, 16, new THREE.Vector3(-(L / 2 + 6.75), 0.5, 0), Math.PI / 2);
       const bank = new THREE.Mesh(new THREE.BoxGeometry(6, 1.2, W * 0.7), new THREE.MeshLambertMaterial({ color: 0x3f7f2c }));
       bank.position.set(L / 2 + 9, 0.4, 0); bank.rotation.z = 0.12; g.add(bank);
     } else {
       straightStand(g, 54, 0, -(W / 2 + 6), 0, crowdOpts, { rows: 7, roof: true, color: main, ctx });
       straightStand(g, 36, 0, W / 2 + 6, Math.PI, crowdOpts, { rows: 5, roof: (hsh & 2) === 0, color: 0x1f2937, ctx });
-      straightStand(g, 26, -(L / 2 + 7), 0, Math.PI / 2, terrace, { rows: 4, roof: false, color: 0x4b5563, ctx });
+      straightStand(g, 26, -(L / 2 + 7), 0, Math.PI / 2, { ...terrace, awayHere: true }, { rows: 4, roof: false, color: 0x4b5563, ctx });
+      if (venue.away) awayBanner(g, venue.away, 16, new THREE.Vector3(-(L / 2 + 6.75), 0.5, 0), Math.PI / 2);
       straightStand(g, 26, L / 2 + 7, 0, -Math.PI / 2, terrace, { rows: 4, roof: false, color: 0x4b5563, ctx });
     }
     clubhouse(g, -(L / 2 + 16), -(W / 2 + 18), Math.PI / 4);
@@ -1051,16 +1078,16 @@ function ringPoint(bowl, t, off) {
   const c = Math.cos(t), s = Math.sin(t), e = 2 / bowl.N;
   return [(bowl.A + off) * Math.sign(c) * Math.pow(Math.abs(c), e), (bowl.B + off) * Math.sign(s) * Math.pow(Math.abs(s), e)];
 }
-function loft(bowl, profile, material, uMetres = 24, repeats = 0) {
-  const SEG = 200, pos = [], uv = [], idx = [], rows = profile.length;
-  let perim = 0, prev = ringPoint(bowl, 0, profile[0][0]);
+function loft(bowl, profile, material, uMetres = 24, repeats = 0, t0 = 0, t1 = Math.PI * 2) {
+  const SEG = Math.max(8, Math.round(200 * (t1 - t0) / (Math.PI * 2))), pos = [], uv = [], idx = [], rows = profile.length;
+  let perim = 0, prev = ringPoint(bowl, t0, profile[0][0]);
   const us = [0];
   for (let i = 1; i <= SEG; i++) {
-    const p = ringPoint(bowl, (i / SEG) * Math.PI * 2, profile[0][0]);
+    const p = ringPoint(bowl, t0 + (i / SEG) * (t1 - t0), profile[0][0]);
     perim += Math.hypot(p[0] - prev[0], p[1] - prev[1]); us.push(perim); prev = p;
   }
   for (let i = 0; i <= SEG; i++) {
-    const t = (i / SEG) * Math.PI * 2;
+    const t = t0 + (i / SEG) * (t1 - t0);
     for (let r = 0; r < rows; r++) {
       const [off, h] = profile[r];
       const [x, z] = ringPoint(bowl, t, off);
@@ -1196,7 +1223,11 @@ function crowdTexture({ fill = 0.94, seat = '#1c1f27', hats = false, aisles = tr
 // One row of SEATED supporters, painted with shading so they look real from the pitch:
 // seat backs, people sitting with jackets/shirts, scarves, caps, beanies, hair styles,
 // trousers and shoes under the seat in front. Transparent above the people.
-function crowdStrip({ fill = 0.94, seat = '#1c1f27', hats = false, aisles = true }) {
+function crowdStrip({ fill = 0.94, seat = '#1c1f27', hats = false, aisles = true, kit = null, seed = 0, pose = 'sit' }) {
+  // seed: the same seed draws the same people, so AWAY fans can swap between
+  // pose = 'sit' (normal), 'cheer' (both arms up) and 'mad' (hands on heads / arms crossed)
+  let sd = seed || (1 + ((Math.random() * 2147483000) | 0));
+  const R = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
   const { c, g } = hi(1024, 48);
   const shade = (hex, k) => { // darken (k<1) or lighten (k>1) a colour
     const n = parseInt(hex.slice(1), 16), f = (v) => Math.max(0, Math.min(255, Math.round(v * k)));
@@ -1207,7 +1238,12 @@ function crowdStrip({ fill = 0.94, seat = '#1c1f27', hats = false, aisles = true
   const legs = ['#26303e', '#36404f', '#1d2127', '#4d3f33', '#5f6672', '#2b3550', '#5a7aa6'];
   const skins = ['#f3cfb1', '#e7b48f', '#cc916a', '#9a6444', '#6b4229', '#4a2d1c'];
   const hairs = ['#17120e', '#2e2118', '#5a3c22', '#8b6a3e', '#c9a56b', '#8a8a8a', '#d9d4c8', '#7a2e12'];
-  const scarves = ['#b91c1c', '#1d4ed8', '#f8fafc', '#facc15', '#16a34a'];
+  let scarves = ['#b91c1c', '#1d4ed8', '#f8fafc', '#facc15', '#16a34a'];
+  let tops2 = tops;
+  if (kit) {   // away supporters: (almost) all in their club's shirt and scarf
+    tops2 = [kit.c1, kit.c1, kit.c1, kit.c1, kit.c2, kit.c1, '#1f2937', kit.c1];
+    scarves = [kit.c1, kit.c2, kit.c1];
+  }
   const aisleAt = (x) => aisles && ((x > 296 && x < 334) || (x > 720 && x < 758));
   const SP = 12.5; // seat spacing
   for (let x = 2; x < 1020; x += SP) {
@@ -1218,11 +1254,11 @@ function crowdStrip({ fill = 0.94, seat = '#1c1f27', hats = false, aisles = true
     g.fillStyle = seat; g.beginPath(); g.moveTo(cx - 5, 37); g.lineTo(cx - 5, 24); g.quadraticCurveTo(cx, 19, cx + 5, 24); g.lineTo(cx + 5, 37); g.fill();
     g.fillStyle = shade(seat, 1.25); g.fillRect(cx - 4, 23.5, 1.2, 11);   // highlight
     g.fillStyle = shade(seat, 0.6); g.fillRect(cx - 5.5, 36, 11, 2.5);    // seat front edge
-    if (Math.random() > fill) continue;                                  // empty seat
-    const kid = Math.random() < 0.08, k = kid ? 0.78 : 0.95 + Math.random() * 0.1;
-    const lean = (Math.random() - 0.5) * 1.6, px = cx + lean;
-    const top = tops[(Math.random() * tops.length) | 0], leg = legs[(Math.random() * legs.length) | 0];
-    const skin = skins[(Math.random() * skins.length) | 0], hair = hairs[(Math.random() * hairs.length) | 0];
+    if (R() > fill) continue;                                  // empty seat
+    const kid = R() < 0.08, k = kid ? 0.78 : 0.95 + R() * 0.1;
+    const lean = (R() - 0.5) * 1.6, px = cx + lean;
+    const top = tops2[(R() * tops2.length) | 0], leg = legs[(R() * legs.length) | 0];
+    const skin = skins[(R() * skins.length) | 0], hair = hairs[(R() * hairs.length) | 0];
     // shins + shoes hanging down in front of the seat
     g.fillStyle = leg; g.fillRect(px - 3.6, 38, 2.8, 7.5); g.fillRect(px + 0.8, 38, 2.8, 7.5);
     g.fillStyle = '#111'; g.fillRect(px - 4, 45, 3.4, 2.2); g.fillRect(px + 0.6, 45, 3.4, 2.2);
@@ -1233,14 +1269,30 @@ function crowdStrip({ fill = 0.94, seat = '#1c1f27', hats = false, aisles = true
     const tg = g.createLinearGradient(px - tw / 2, 0, px + tw / 2, 0);
     tg.addColorStop(0, shade(top, 0.62)); tg.addColorStop(0.45, shade(top, 1.08)); tg.addColorStop(1, shade(top, 0.7));
     g.fillStyle = tg; g.beginPath(); g.moveTo(px - tw / 2, 36); g.lineTo(px - tw / 2 + 0.6, ty + 2); g.quadraticCurveTo(px, ty - 0.8, px + tw / 2 - 0.6, ty + 2); g.lineTo(px + tw / 2, 36); g.fill();
-    if (Math.random() < 0.35) { g.fillStyle = shade(top, 0.55); g.fillRect(px - 0.3, ty + 2, 0.6, 34 - ty); }    // jacket zip
-    // arms resting on the lap
-    g.fillStyle = shade(top, 0.8); g.fillRect(px - tw / 2 - 1.4, ty + 3, 1.8, 11); g.fillRect(px + tw / 2 - 0.4, ty + 3, 1.8, 11);
-    g.fillStyle = skin; g.fillRect(px - tw / 2 - 0.6, ty + 13.5, 2.4, 2); g.fillRect(px + tw / 2 - 1.6, ty + 13.5, 2.4, 2);  // hands
-    const cheering = Math.random() < 0.06;
-    if (cheering) { g.fillStyle = shade(top, 0.85); g.fillRect(px + tw / 2 - 0.2, ty - 9, 1.8, 11); g.fillStyle = skin; g.fillRect(px + tw / 2 - 0.4, ty - 11, 2.3, 2.3); }
+    if (R() < 0.35) { g.fillStyle = shade(top, 0.55); g.fillRect(px - 0.3, ty + 2, 0.6, 34 - ty); }    // jacket zip
+    const madHow = R(), cheering = R() < 0.06;
+    if (pose === 'cheer') {
+      // both arms straight up
+      g.fillStyle = shade(top, 0.85); g.fillRect(px - tw / 2 - 1.6, ty - 10, 1.8, 13); g.fillRect(px + tw / 2 - 0.2, ty - 10, 1.8, 13);
+      g.fillStyle = skin; g.fillRect(px - tw / 2 - 1.9, ty - 12, 2.3, 2.3); g.fillRect(px + tw / 2 - 0.4, ty - 12, 2.3, 2.3);
+    } else if (pose === 'mad' && madHow < 0.4) {
+      // hands on heads (arms bent up beside the head) — drawn after the head, below
+    } else if (pose === 'mad' && madHow < 0.7) {
+      // arms thrown out wide: "what was that?!"
+      g.fillStyle = shade(top, 0.85); g.fillRect(px - tw / 2 - 7, ty + 2, 7.5, 1.8); g.fillRect(px + tw / 2 - 0.5, ty + 2, 7.5, 1.8);
+      g.fillStyle = skin; g.fillRect(px - tw / 2 - 8.6, ty + 1.4, 2.2, 2.6); g.fillRect(px + tw / 2 + 6.4, ty + 1.4, 2.2, 2.6);
+    } else if (pose === 'mad') {
+      // arms crossed over the chest
+      g.fillStyle = shade(top, 0.72); g.fillRect(px - tw / 2 - 0.8, ty + 6, tw + 1.6, 2.6); g.fillRect(px - tw / 2 - 0.8, ty + 8.4, tw + 1.6, 1.4);
+      g.fillStyle = skin; g.fillRect(px - tw / 2 - 1.2, ty + 6.3, 1.6, 1.8); g.fillRect(px + tw / 2 - 0.4, ty + 6.3, 1.6, 1.8);
+    } else {
+      // arms resting on the lap
+      g.fillStyle = shade(top, 0.8); g.fillRect(px - tw / 2 - 1.4, ty + 3, 1.8, 11); g.fillRect(px + tw / 2 - 0.4, ty + 3, 1.8, 11);
+      g.fillStyle = skin; g.fillRect(px - tw / 2 - 0.6, ty + 13.5, 2.4, 2); g.fillRect(px + tw / 2 - 1.6, ty + 13.5, 2.4, 2);  // hands
+      if (cheering) { g.fillStyle = shade(top, 0.85); g.fillRect(px + tw / 2 - 0.2, ty - 9, 1.8, 11); g.fillStyle = skin; g.fillRect(px + tw / 2 - 0.4, ty - 11, 2.3, 2.3); }
+    }
     // scarf
-    if (Math.random() < 0.22) { g.fillStyle = scarves[(Math.random() * scarves.length) | 0]; g.fillRect(px - 3.2, ty + 0.5, 6.4, 2.2); g.fillRect(px + 1, ty + 2, 1.8, 6); }
+    if (R() < 0.22) { g.fillStyle = scarves[(R() * scarves.length) | 0]; g.fillRect(px - 3.2, ty + 0.5, 6.4, 2.2); g.fillRect(px + 1, ty + 2, 1.8, 6); }
     // neck + head with a shaded side
     const hr = 3.6 * k, hy = ty - hr + 0.4;
     g.fillStyle = shade(skin, 0.85); g.fillRect(px - 1.1, hy + hr - 0.6, 2.2, 2);
@@ -1248,15 +1300,15 @@ function crowdStrip({ fill = 0.94, seat = '#1c1f27', hats = false, aisles = true
     hg.addColorStop(0, shade(skin, 1.1)); hg.addColorStop(1, shade(skin, 0.72));
     g.fillStyle = hg; g.beginPath(); g.ellipse(px, hy, hr * 0.88, hr, 0, 0, Math.PI * 2); g.fill();
     // headwear / hair
-    const r = Math.random();
+    const r = R();
     if (hats && r < 0.62) {                                             // Santa hat
       g.fillStyle = '#c81e1e'; g.beginPath(); g.moveTo(px - hr, hy - hr * 0.35); g.lineTo(px + hr, hy - hr * 0.35); g.lineTo(px + hr * 1.4, hy - hr * 2.3); g.closePath(); g.fill();
       g.fillStyle = '#f8fafc'; g.fillRect(px - hr - 0.3, hy - hr * 0.55, hr * 2 + 0.6, 1.6); g.beginPath(); g.arc(px + hr * 1.45, hy - hr * 2.4, 1.2, 0, Math.PI * 2); g.fill();
     } else if (r < 0.12) {                                              // beanie
-      g.fillStyle = scarves[(Math.random() * scarves.length) | 0]; g.beginPath(); g.arc(px, hy - hr * 0.2, hr * 0.98, Math.PI, 0); g.fill();
+      g.fillStyle = scarves[(R() * scarves.length) | 0]; g.beginPath(); g.arc(px, hy - hr * 0.2, hr * 0.98, Math.PI, 0); g.fill();
       g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(px - hr, hy - hr * 0.25, hr * 2, 1.1);
     } else if (r < 0.2) {                                               // cap
-      g.fillStyle = tops[(Math.random() * tops.length) | 0]; g.beginPath(); g.arc(px, hy - hr * 0.25, hr * 0.95, Math.PI, 0); g.fill();
+      g.fillStyle = tops[(R() * tops.length) | 0]; g.beginPath(); g.arc(px, hy - hr * 0.25, hr * 0.95, Math.PI, 0); g.fill();
       g.fillRect(px - hr * 0.2, hy - hr * 0.35, hr * 1.4, 1.2);
     } else if (r < 0.26) {                                              // bald / shaved: just a highlight
       g.fillStyle = 'rgba(255,255,255,0.18)'; g.beginPath(); g.arc(px - 0.8, hy - hr * 0.5, 1.2, 0, Math.PI * 2); g.fill();
@@ -1265,6 +1317,10 @@ function crowdStrip({ fill = 0.94, seat = '#1c1f27', hats = false, aisles = true
       g.fillRect(px - hr * 1.02, hy - hr * 0.2, 1.7, hr * 1.9); g.fillRect(px + hr * 1.02 - 1.7, hy - hr * 0.2, 1.7, hr * 1.9);
     } else {                                                            // short hair
       g.fillStyle = hair; g.beginPath(); g.arc(px, hy - hr * 0.15, hr * 0.98, Math.PI * 1.08, -0.08); g.fill();
+    }
+    if (pose === 'mad' && madHow < 0.4) {                               // hands on heads: "NOOO!"
+      g.fillStyle = shade(top, 0.8); g.fillRect(px - hr - 2.4, hy - 1, 1.8, 9); g.fillRect(px + hr + 0.6, hy - 1, 1.8, 9);
+      g.fillStyle = skin; g.fillRect(px - hr - 1.2, hy - hr * 0.6, 2.6, 2.4); g.fillRect(px + hr - 1.4, hy - hr * 0.6, 2.6, 2.4);
     }
   }
   if (aisles) { // concrete stairway with step edges
@@ -1275,11 +1331,45 @@ function crowdStrip({ fill = 0.94, seat = '#1c1f27', hats = false, aisles = true
   return t;
 }
 
+// a long banner in the away club's colours hung on the front of the away end
+function awayBanner(group, away, len, pos, rotY) {
+  const { c, g } = hi(1024, 64);
+  g.fillStyle = away.c1; g.fillRect(0, 0, 1024, 64);
+  g.fillStyle = away.c2; g.fillRect(0, 0, 1024, 7); g.fillRect(0, 57, 1024, 7);
+  g.fillStyle = away.c2; g.font = '900 40px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(`${away.name.toUpperCase()} · AWAY FANS`, 512, 33);
+  const t = canvasTex(c);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(len, len / 16), new THREE.MeshLambertMaterial({ map: t, side: THREE.DoubleSide }));
+  m.position.copy(pos); m.rotation.y = rotY; group.add(m);
+}
+
+// away supporters: n materials, each with the SAME people drawn three ways (sitting / cheering / upset)
+function awayMats(ctx, opts, n) {
+  ctx.away = ctx.away || { mats: [] };
+  const mats = [];
+  for (let i = 0; i < n; i++) {
+    const seed = 1000 + ctx.away.mats.length * 7919 + i;
+    const o = { ...opts, kit: ctx.awayKit, seed, fill: Math.max(0.8, opts.fill || 0.9) };
+    const set = { sit: crowdStrip({ ...o, pose: 'sit' }), cheer: crowdStrip({ ...o, pose: 'cheer' }), mad: crowdStrip({ ...o, pose: 'mad' }) };
+    const m = new THREE.MeshLambertMaterial({ map: set.sit, alphaTest: 0.5, side: THREE.DoubleSide });
+    ctx.away.mats.push({ m, set });
+    mats.push(m);
+  }
+  return mats;
+}
+
 // Tiered seating around the bowl: a dark stepped floor plus one upright row of fans per step.
 function crowdTiers(group, ctx, bowl, o0, h0, o1, h1, rows, opts = {}) {
   const strips = [0, 1, 2, 3].map(() => crowdStrip(opts));
   ctx.crowdTex.push(...strips);
   const mats = strips.map((t) => new THREE.MeshLambertMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide }));
+  // AWAY END (career matches): a block of the lower tier behind the west goal in the away club's colours
+  const A = ctx.awayKit && opts.awayHere ? { t0: Math.PI - 0.34, t1: Math.PI + 0.34, mats: awayMats(ctx, opts, 4) } : null;
+  if (A) {
+    const p = ringPoint(bowl, Math.PI, o0 + 2); ctx.awayFlare = { x: Math.abs(p[0]), y: h0 + 1.2 };
+    const f = ringPoint(bowl, Math.PI, -0.15);
+    if (ctx.awayTeam) awayBanner(group, ctx.awayTeam, 18, new THREE.Vector3(f[0], 0.8, 0), Math.PI / 2);
+  }
   const prof = [];
   let perim = 0, prev = ringPoint(bowl, 0, o0);
   for (let i = 1; i <= 200; i++) { const p = ringPoint(bowl, (i / 200) * Math.PI * 2, o0); perim += Math.hypot(p[0] - prev[0], p[1] - prev[1]); prev = p; }
@@ -1289,8 +1379,11 @@ function crowdTiers(group, ctx, bowl, o0, h0, o1, h1, rows, opts = {}) {
     if (r > 0) prof.push([off, h0 + (h1 - h0) * (r - 1) / rows]);
     prof.push([off, h]);
     if (r < rows) {
-      const fan = loft(bowl, [[off + 0.15, h], [off + 0.15, h + 1.15]], mats[r % 4], 40, repeats);
-      group.add(fan);
+      const prof2 = [[off + 0.15, h], [off + 0.15, h + 1.15]];
+      if (A) {   // home fans everywhere except the away block
+        group.add(loft(bowl, prof2, mats[r % 4], 40, repeats * (2 * Math.PI - (A.t1 - A.t0)) / (2 * Math.PI), A.t1, A.t0 + Math.PI * 2));
+        group.add(loft(bowl, prof2, A.mats[r % 4], 40, Math.max(1, Math.round(repeats * (A.t1 - A.t0) / (2 * Math.PI))), A.t0, A.t1));
+      } else group.add(loft(bowl, prof2, mats[r % 4], 40, repeats));
     }
   }
   group.add(loft(bowl, prof, new THREE.MeshLambertMaterial({ color: opts.floor || 0x2a2d35, side: THREE.DoubleSide })));
@@ -1302,15 +1395,23 @@ function straightStand(group, len, x, z, rotY, crowdOpts, { rows = 8, roof = tru
   const step = 0.85, rise = 0.5, depth = rows * step, height = rows * rise;
   // stepped concrete + one upright row of fans per step
   const floor = new THREE.MeshLambertMaterial({ color: 0x4b5058 });
-  const strips = [0, 1, 2].map(() => crowdStrip(crowdOpts));
-  if (ctx) ctx.crowdTex.push(...strips);
+  const away = ctx && ctx.awayKit && crowdOpts.awayHere;   // this stand is the AWAY end
+  const strips = away ? null : [0, 1, 2].map(() => crowdStrip(crowdOpts));
+  if (ctx && strips) ctx.crowdTex.push(...strips);
+  const aMats = away ? awayMats(ctx, crowdOpts, 3) : null;
+  if (away) for (const m of aMats) for (const t of Object.values(ctx.away.mats.find((a) => a.m === m).set)) t.repeat.set(len / 40, 1);
   for (let r = 0; r < rows; r++) {
     const zf = -r * step, yb = 1.0 + r * rise;
     const tread = new THREE.Mesh(new THREE.BoxGeometry(len, rise, step), floor);
     tread.position.set(0, yb - rise / 2, zf - step / 2); grp.add(tread);
-    const tex = strips[r % 3].clone(); tex.needsUpdate = true; tex.repeat.set(len / 40, 1);
-    if (ctx) ctx.crowdTex.push(tex);
-    const fans = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.15), new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide }));
+    let mat;
+    if (away) mat = aMats[r % 3];
+    else {
+      const tex = strips[r % 3].clone(); tex.needsUpdate = true; tex.repeat.set(len / 40, 1);
+      if (ctx) ctx.crowdTex.push(tex);
+      mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
+    }
+    const fans = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.15), mat);
     fans.position.set(0, yb + 0.575, zf - 0.2); grp.add(fans);
   }
   const wallMat = new THREE.MeshLambertMaterial({ color });
