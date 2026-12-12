@@ -9,7 +9,9 @@ export const NEWS = [
     title: 'Version 0.3',
     items: [
       'VOICE CHAT online: talk to everyone in your match or practice · mute anyone, or everyone',
-      'Every club has its own PLAY STYLE: lots of passing, long balls to the striker, shoots on sight, counter-attack or down the wings',
+      'Every club plays its OWN way: a play style (lots of passing, long balls to the striker, shoots on sight, counter-attack, down the wings) PLUS a trait (high press, quick, patient, physical, deep defence, flair, strong in the air, clinical) — no two clubs are the same',
+      'AI players CELEBRATE goals: the scorer runs to the corner flag, team-mates chase him · LATE goals (75\'+): knee slides, the whole team (even the keeper) goes wild · if YOU score, they run to you',
+      'AI players JUMP for high balls and win headers (shots, flick-ons, clearances) · keepers jump for high balls too',
       'Goals: fans light FLARES behind the goal, a stadium goal horn, and the net swishes',
       'After every goal (and at half-time) you go back to your position for the kick-off',
       'Fixed: a shot into the SIDE NETTING is no longer a goal (the nets are solid from outside too)',

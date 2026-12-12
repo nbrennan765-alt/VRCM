@@ -63,7 +63,43 @@ export const TEAM_STYLES = {
   counter: { name: 'Counter-attack', passMax: 58, forward: 1.9, open: 0.9, need: 3, shootRange: 30, shootMul: 1.1, push: 5, drop: -9, carry: 1.0 },
   wings: { name: 'Down the wings', passMul: 1.2, forward: 0.9, wide: 5, cross: true, shootRange: 27, shootMul: 0.9, push: 2 },
 };
-export const teamStyle = (id) => ({ ...TEAM_STYLES.balanced, ...(TEAM_STYLES[id] || {}) });
+// …and each club's EXTRA TRAIT (teams.js) on top of its style
+//   tempo: think time after each touch (s, − = quicker)   press: a second player hunts the ball in their attacking half
+//   tackleMul: tackle strength   jump: extra header height (m)   errMul: kick accuracy (lower = more accurate)
+export const TEAM_TRAITS = {
+  highPress: { name: 'High press', press: true, push: 3 },
+  quick: { name: 'Quick tempo', tempo: -0.1, carry: 0.3, passMul: 1.1 },
+  patient: { name: 'Patient', tempo: 0.08, need: 2, shootMul: 0.9 },
+  physical: { name: 'Physical', tackleMul: 1.25, jump: 0.1 },
+  deep: { name: 'Deep defence', drop: -5, push: -3 },
+  flair: { name: 'Flair', carry: 0.7, passMul: 0.85 },
+  aerial: { name: 'Strong in the air', jump: 0.18 },
+  clinical: { name: 'Clinical', errMul: 0.7, shootMul: 1.1 },
+};
+const NUM_DEFAULTS = { tempo: 0, press: false, tackleMul: 1, jump: 0, errMul: 1 };
+// teamStyle('possession')  or  teamStyle({ style, trait, id }) — a club's full way of playing
+export function teamStyle(x) {
+  const o = typeof x === 'object' && x ? x : { style: x };
+  const base = { ...TEAM_STYLES.balanced, ...NUM_DEFAULTS, ...(TEAM_STYLES[o.style] || {}) };
+  const tr = TEAM_TRAITS[o.trait];
+  if (tr) {
+    for (const [k, v] of Object.entries(tr)) {
+      if (k === 'name') continue;
+      if (k === 'passMul' || k === 'shootMul' || k === 'tackleMul' || k === 'errMul') base[k] *= v;
+      else if (typeof v === 'number') base[k] += v;
+      else base[k] = v;
+    }
+  }
+  // a little of the club's own flavour on top (same every match for that club)
+  if (o.id) {
+    let h = 7; for (const c of o.id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const j = (k) => 1 + (((h >>> (k * 4)) & 15) / 15 - 0.5) * 0.16;   // ±8 %
+    base.passMul *= j(0); base.shootMul *= j(1); base.shootRange *= j(2); base.carry += (j(3) - 1) * 3;
+  }
+  base.styleName = (TEAM_STYLES[o.style] || TEAM_STYLES.balanced).name;
+  base.traitName = tr ? tr.name : '';
+  return base;
+}
 
 const LINE = ['GK', 'DEF', 'DEF', 'DEF', 'DEF', 'MID', 'MID', 'MID', 'FWD', 'FWD', 'FWD'];
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -286,6 +322,7 @@ export class Match {
     this.restart = { kind: 'kickoff', team, spot: new THREE.Vector3(0, CONFIG.ball.radius, 0), t: first ? 2.5 : 1.8, taker };
     this.frozen = true; this.held = null; this.shot = null;
     this.koTaker = null;
+    if (this.celeb) { this.celeb = null; this.resetPoses(); }
     this.say(first ? 'Kick-off!' : 'Kick-off');
     this.o.onKickoff?.(team, first);   // main puts YOU back in your position
   }
@@ -322,7 +359,7 @@ export class Match {
   // ---------- AI actions (they move the ball by kicking it) ----------
   kickTo(p, ball, target, speed, lift, time) {
     const dx = target.x - ball.pos.x, dz = target.z - ball.pos.z, d = Math.hypot(dx, dz) || 1;
-    const err = (1 - clamp(p.skill, 40, 99) / 100) * 0.1 * p.ai.error;
+    const err = (1 - clamp(p.skill, 40, 99) / 100) * 0.1 * p.ai.error * this.style[p.team].errMul;
     const a = Math.atan2(dz, dx) + rnd(-err, err);
     ball.vel.set(Math.cos(a) * speed, lift, Math.sin(a) * speed);
     ball.spin.set(0, rnd(-8, 8), 0);
@@ -450,6 +487,7 @@ export class Match {
 
   // ---------- main update (call before ball physics) ----------
   update(dt, ball, user, time) {
+    this.lastUser = user;
     if (this.finished) return;
     this.msgT = Math.max(0, this.msgT - dt);
     this.callT = Math.max(0, (this.callT || 0) - dt);
@@ -501,14 +539,31 @@ export class Match {
       if (team === 0 && user && user.pos.distanceTo(pred) < bd - 1) best = null;
       chaser[team] = best;
     }
+    // high-press teams: a SECOND player closes down when the other team has it in their own half
+    const presser = [null, null];
+    for (let team = 0; team < 2; team++) {
+      if (!this.style[team].press || this.lastTouch.team === team || (ball.pos.x * this.dir(team)) < 0) continue;
+      let best = null, bd = 25;
+      for (const p of this.players) {
+        if (p.team !== team || p.gk || p === chaser[team] || p.line === 'DEF') continue;
+        const d = p.pos.distanceTo(pred); if (d < bd) { bd = d; best = p; }
+      }
+      presser[team] = best;
+    }
     const possTeam = this.lastTouch.team;
     const tmp = new THREE.Vector3();
+    if (this.celeb) this.celeb.t += dt;
     for (const p of this.players) {
       p.cool = Math.max(0, p.cool - dt); p.receiveT = Math.max(0, (p.receiveT || 0) - dt);
+      // jumping (headers): count down the jump
+      if (p.jumpT > 0) { p.jumpT -= dt; if (p.jumpT <= 0) { p.jumpT = 0; p.jumpY = 0; p.headed = false; } }
+      // after a goal: celebrate (or trudge back)
+      if (this.celeb) { this.celebrate(p, dt, user, ball); continue; }
       let target, run = false;
       if (p.gk) target = this.keeper(p, ball, dt, time);
       else if (R && R.taker === p) target = null;
       else if (chaser[p.team] === p && !R && !this.held) { target = pred.clone(); run = true; }
+      else if (presser[p.team] === p && !R && !this.held) { target = pred.clone().lerp(p.pos, 0.15); run = true; }
       else { target = this.homePos(p.team, p.slot, tmp, ball.pos, possTeam === p.team).clone(); run = p.pos.distanceTo(target) > 8; }
       if (target) this.steer(p, target, run ? p.speed : Math.min(p.speed, 5), dt);
       // separation from teammates
@@ -516,6 +571,8 @@ export class Match {
         const dx = p.pos.x - q.pos.x, dz = p.pos.z - q.pos.z, d = Math.hypot(dx, dz);
         if (d < 1.3 && d > 0.01) { p.pos.x += (dx / d) * (1.3 - d) * 0.5; p.pos.z += (dz / d) * (1.3 - d) * 0.5; }
       }
+      // ball in the air near me: jump for it and head it
+      if (!R && !this.held && !p.gk && p !== this.koTaker) this.aerial(p, ball, time, user);
       // on the ball: decide what to do
       if (this.callT > 0 && p.team === 0) p.cool = Math.min(p.cool, 0.05);
       if (!R && !this.held && !p.gk && p.cool <= 0 && p !== this.koTaker) {
@@ -525,11 +582,11 @@ export class Match {
           const lt = this.lastTouch;
           const carrier = lt.team !== p.team && time - lt.t < 0.8 ? (lt.user ? user : lt.p) : null;
           if (carrier && Math.hypot(carrier.pos.x - ball.pos.x, carrier.pos.z - ball.pos.z) < 1.6) {
-            const chance = clamp(lt.user ? 0.3 : 0.4 + (p.skill - carrier.skill) * 0.02, 0.15, 0.7) * p.ai.tackle;
+            const chance = clamp(lt.user ? 0.3 : 0.4 + (p.skill - carrier.skill) * 0.02, 0.15, 0.7) * p.ai.tackle * this.style[p.team].tackleMul;
             if (Math.random() > chance) { p.cool = 0.7; this.animate(p, ball, dt); continue; }
           }
           this.decide(p, ball, time, user);
-          p.cool = Math.max(-0.1, p.cool + p.ai.think); // weaker AI hesitates; expert AI reacts faster
+          p.cool = Math.max(-0.1, p.cool + p.ai.think + this.style[p.team].tempo); // weaker AI hesitates; expert AI reacts faster
         }
       }
       this.animate(p, ball, dt);
@@ -539,7 +596,7 @@ export class Match {
     // keep everyone on the pitch
     for (const p of this.players) { p.pos.x = clamp(p.pos.x, -L / 2 - 1, L / 2 + 1); p.pos.z = clamp(p.pos.z, -W / 2 - 1, W / 2 + 1); }
     // body colliders follow the players
-    for (const c of this.colliders) { c.a.set(c.p.pos.x, 0.3, c.p.pos.z); c.b.set(c.p.pos.x, 1.5, c.p.pos.z); }
+    for (const c of this.colliders) { const jy = c.p.jumpY || 0; c.a.set(c.p.pos.x, 0.3 + jy, c.p.pos.z); c.b.set(c.p.pos.x, 1.5 + jy, c.p.pos.z); }
     if (!R && !this.held) this.checkBall(ball, time);
   }
 
@@ -575,7 +632,9 @@ export class Match {
     this.steer(p, new THREE.Vector3(tx, 0, tz), p.dive ? 7.5 : 6, dt);
     // reach the ball?
     const reach = 0.85 + (p.skill - 60) * 0.008;
-    const hy = clamp(ball.pos.y, 0.3, 2.3);
+    if (!(p.jumpT > 0) && ball.pos.y > 1.9 && ball.pos.y < 3.2 && Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z) < 2.2) { p.jumpT = 0.55; p.jumpMax = 0.4; }
+    if (p.jumpT > 0) { const k = 1 - p.jumpT / 0.55; p.jumpY = 4 * p.jumpMax * k * (1 - k); }
+    const hy = clamp(ball.pos.y, 0.3, 2.3 + (p.jumpY || 0));
     const dd = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z, ball.pos.y - hy);
     if (dd < reach && p.cool <= 0 && !this.held) {
       const sp = ball.vel.length();
@@ -612,7 +671,151 @@ export class Match {
     p.mesh.rotation.y += dr * Math.min(1, dt * 8);
     // keepers stretch out when diving
     p.mesh.rotation.z = p.gk && p.dive ? THREE.MathUtils.lerp(p.mesh.rotation.z, Math.sign(p.vel.z * this.dir(p.team) || 1) * 0.9, dt * 6) : THREE.MathUtils.lerp(p.mesh.rotation.z, 0, dt * 6);
-    p.mesh.position.set(p.pos.x, 0, p.pos.z);
+    p.mesh.position.set(p.pos.x, p.jumpY || 0, p.pos.z);
+    if (p.jumpY > 0.02) {   // in the air: knees tucked, arms up for balance
+      const k = Math.min(1, p.jumpY / 0.3);
+      legs[0].knee.rotation.x = legs[1].knee.rotation.x = 0.7 * k; legs[0].hip.rotation.x = legs[1].hip.rotation.x = -0.25 * k;
+      arms[0].rotation.x = arms[1].rotation.x = -1.3 * k;
+    }
+  }
+
+  // ---------- headers: jump for high balls ----------
+  aerial(p, ball, time, user) {
+    const hd = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z), by = ball.pos.y;
+    if (!(p.jumpT > 0) && p.cool <= 0 && hd < 1.6 && by > 1.3 && by < 3.0 && ball.vel.y < 2) {
+      p.jumpT = 0.62; p.jumpMax = 0.4 + this.style[p.team].jump + (p.skill - 70) * 0.004; p.headed = false;
+    }
+    if (p.jumpT > 0) {
+      const k = 1 - p.jumpT / 0.62;
+      p.jumpY = Math.max(0, 4 * p.jumpMax * k * (1 - k));
+      const dd = Math.hypot(ball.pos.x - p.pos.x, ball.pos.y - (1.74 + p.jumpY), ball.pos.z - p.pos.z);
+      if (dd < 0.45 && p.cool <= 0 && !p.headed) { p.headed = true; this.header(p, ball, time, user); }
+    }
+  }
+  header(p, ball, time, user) {
+    const d = this.dir(p.team), toGoal = Math.hypot(d * L / 2 - p.pos.x, p.pos.z);
+    let sp;
+    if (toGoal < 20 && (p.line !== 'DEF' || toGoal < 12)) {          // header at goal: down into a corner
+      const gx = d * (L / 2 + 0.5), tz = rnd(-GW / 2 + 0.5, GW / 2 - 0.5);
+      const dx = gx - ball.pos.x, dz = tz - ball.pos.z, dl = Math.hypot(dx, dz) || 1;
+      sp = clamp(11 + (p.skill - 60) * 0.12, 10, 16);
+      const err = (1 - clamp(p.skill, 40, 99) / 100) * 0.15 * p.ai.error * this.style[p.team].errMul, a = Math.atan2(dz, dx) + rnd(-err, err);
+      ball.vel.set(Math.cos(a) * sp, rnd(-2, 1), Math.sin(a) * sp);
+      this.shot = { team: p.team, decided: false };
+    } else if (p.line === 'DEF' && ball.pos.x * d < 0) {               // defender in his own half: clear it, high and far
+      sp = rnd(11, 14); ball.vel.set(d * sp, rnd(5, 8), rnd(-4, 4));
+    } else {                                                           // flick it on / knock it down to a team-mate
+      const mates = this.mates(p.team, user).filter((m) => m !== p && !m.gk);
+      let best = null, bs = -1e9;
+      for (const m of mates) {
+        const dist = Math.hypot(m.pos.x - p.pos.x, m.pos.z - p.pos.z);
+        if (dist < 3 || dist > 16) continue;
+        const sc = (m.pos.x - p.pos.x) * d * 0.5 - dist * 0.2 + rnd(0, 2);
+        if (sc > bs) { bs = sc; best = m; }
+      }
+      const tx = best ? best.pos.x : p.pos.x + d * 8, tz = best ? best.pos.z : p.pos.z;
+      const dx = tx - ball.pos.x, dz = tz - ball.pos.z, dl = Math.hypot(dx, dz) || 1;
+      sp = clamp(dl * 0.9, 6, 11); ball.vel.set((dx / dl) * sp, rnd(1.5, 3), (dz / dl) * sp);
+      if (best && best !== user) best.receiveT = 1.5;
+    }
+    ball.spin.set(0, 0, 0);
+    p.cool = 0.6;
+    this.registerTouch(p.team, false, p, time);
+    this.o.onKick?.(sp * 0.6);
+  }
+
+  // ---------- goal celebrations ----------
+  // the scorer runs off to the corner flag (arms out); team-mates chase him and jump on him.
+  // LATE goals (75'+): the whole team goes wild — knee slide, everyone jumping, even the keeper.
+  // If YOU scored, your team-mates run to you. The other team trudges back, heads down.
+  startCelebration(team, scorer, userScored, late, side, user) {
+    const zs = scorer ? (Math.sign(scorer.pos.z) || 1) : (Math.random() < 0.5 ? -1 : 1);
+    const corner = new THREE.Vector3(side * (L / 2 - 3), 0, zs * (W / 2 - 4));
+    this.celeb = { team, scorer, user: userScored, late, t: 0, corner, side };
+    const hub = scorer ? scorer.pos : userScored && user ? user.pos : new THREE.Vector3(side * (L / 2 - 12), 0, 0);
+    let ring = 0;
+    // who runs over: everyone within 45 m, and always the 4 nearest (late goal: the whole team)
+    const nearest = this.players.filter((p) => p.team === team && !p.gk && p !== scorer)
+      .sort((a, b) => a.pos.distanceTo(hub) - b.pos.distanceTo(hub)).slice(0, 4);
+    for (const p of this.players) {
+      p.slideT = 0; p.jumpT = 0; p.jumpY = 0; p.slid = false;
+      if (p.team === team) {
+        p.joins = p === scorer || (!p.gk && (late || p.pos.distanceTo(hub) < 45 || nearest.includes(p))) || (p.gk && late);
+        p.ringA = (ring++ / 10) * Math.PI * 2 + Math.random() * 0.4;
+      } else p.joins = false;
+    }
+  }
+  celebrate(p, dt, user, ball) {
+    const C = this.celeb, mine = p.team === C.team, t = C.t;
+    const { legs, arms, head } = p.mesh.userData;
+    let target = null, speed = 2.2, poseArms = 'down', bounce = 0;
+    if (mine && p === C.scorer) {
+      // the scorer: sprint to the corner flag with arms out, then celebrate there
+      const dc = p.pos.distanceTo(C.corner);
+      if (C.late && !p.slid && dc < 7 && dc > 2) { p.slid = true; p.slideT = 1.1; p.slideV = p.vel.clone(); }
+      if (p.slideT > 0) {                       // knee slide!
+        p.slideT -= dt; p.slideV.multiplyScalar(Math.max(0, 1 - dt * 2.2));
+        p.pos.addScaledVector(p.slideV, dt); p.vel.copy(p.slideV);
+      } else {
+        target = dc > 1.5 ? C.corner : null; speed = p.speed * 1.05;
+        poseArms = dc > 4 ? 'plane' : 'up'; bounce = dc < 4 ? 0.3 : 0;
+      }
+    } else if (mine && p.joins) {
+      // team-mates: run to the scorer (or to YOU) and jump about around him
+      const hub = C.scorer ? C.scorer.pos : C.user && user ? user.pos : C.corner;
+      const r = p.gk && C.late ? 0 : 1.3 + (p.slot % 3) * 0.35;
+      const tgt = p.gk && !C.late ? null
+        : p.gk ? new THREE.Vector3(this.dir(p.team) * -(L / 2 - 16), 0, 0)
+        : new THREE.Vector3(hub.x + Math.cos(p.ringA) * r, 0, hub.z + Math.sin(p.ringA) * r);
+      if (tgt) { target = tgt; speed = p.speed * (C.late ? 1.05 : 0.95); }
+      const close = !tgt || p.pos.distanceTo(tgt) < 2.5;
+      poseArms = close ? 'up' : C.late ? 'up' : 'fist';
+      bounce = close ? (C.late ? 0.42 : 0.25) : 0;
+    } else if (mine) {
+      // too far away to join in: jog back, one fist up
+      target = this.homePos(p.team, p.slot, new THREE.Vector3(), new THREE.Vector3(), false).clone(); speed = 3; poseArms = 'fist';
+    } else {
+      // the other team: walk back slowly, heads down
+      if (!p.gk) { target = this.homePos(p.team, p.slot, new THREE.Vector3(), new THREE.Vector3(), false).clone(); speed = 1.8; }
+      poseArms = 'sad';
+    }
+    if (target) this.steer(p, target, speed, dt); else { p.vel.multiplyScalar(Math.max(0, 1 - dt * 4)); }
+    // separation so they don't merge into one blob
+    for (const q of this.players) if (q !== p && q.team === p.team) {
+      const dx = p.pos.x - q.pos.x, dz = p.pos.z - q.pos.z, d = Math.hypot(dx, dz);
+      if (d < 0.9 && d > 0.01) { p.pos.x += (dx / d) * (0.9 - d) * 0.5; p.pos.z += (dz / d) * (0.9 - d) * 0.5; }
+    }
+    // running legs + facing, then the celebration pose on top
+    this.animate(p, ball, dt);
+    const ph = t * 7 + p.slot * 1.7;
+    p.jumpY = bounce ? Math.abs(Math.sin(ph)) * bounce : 0;
+    p.mesh.position.y = p.jumpY;
+    head.rotation.x = poseArms === 'sad' ? 0.45 : 0;
+    p.mesh.rotation.x = 0;
+    if (poseArms === 'up') { arms[0].rotation.set(-2.75, 0, -0.35); arms[1].rotation.set(-2.75, 0, 0.35); }
+    else if (poseArms === 'plane') { arms[0].rotation.set(0, 0, -1.45 + Math.sin(t * 3) * 0.15); arms[1].rotation.set(0, 0, 1.45 + Math.sin(t * 3) * 0.15); }
+    else if (poseArms === 'fist') { arms[1].rotation.set(-2.6 + Math.sin(ph) * 0.3, 0, 0.2); }
+    else if (poseArms === 'sad') { arms[0].rotation.set(0.05, 0, -0.2); arms[1].rotation.set(0.05, 0, 0.2); }
+    if (p.slideT > 0) {                          // kneeling, leaning back, arms up
+      legs[0].hip.rotation.x = legs[1].hip.rotation.x = 0.05;
+      legs[0].knee.rotation.x = legs[1].knee.rotation.x = 1.55;
+      p.mesh.position.y = -0.45; p.mesh.rotation.x = -0.35;
+      arms[0].rotation.set(-2.9, 0, -0.5); arms[1].rotation.set(-2.9, 0, 0.5);
+    } else if (p.slid && mine && p === C.scorer) {   // after the slide: stay on his knees, arms up, team-mates arrive
+      legs[0].hip.rotation.x = legs[1].hip.rotation.x = 0.05;
+      legs[0].knee.rotation.x = legs[1].knee.rotation.x = 1.55;
+      p.mesh.position.y = -0.45; p.mesh.rotation.x = -0.25;
+      arms[0].rotation.set(-2.9, 0, -0.5); arms[1].rotation.set(-2.9, 0, 0.5);
+      p.vel.set(0, 0, 0);
+    }
+  }
+  // back to normal poses (called at every kick-off)
+  resetPoses() {
+    for (const p of this.players) {
+      const { arms, head } = p.mesh.userData;
+      arms[0].rotation.set(0, 0, -0.1); arms[1].rotation.set(0, 0, 0.1); head.rotation.x = 0;
+      p.mesh.rotation.x = 0; p.jumpY = 0; p.jumpT = 0; p.slideT = 0; p.slid = false; p.joins = false;
+    }
   }
 
   // KICK-OFF RULES: nobody crosses the halfway line until the ball is kicked,
@@ -672,12 +875,15 @@ export class Match {
         const prev = this.touches[this.touches.length - 2];
         if (prev && prev.user && prev.team === team && time - prev.t < 12) { this.userStats.assists++; assist = true; }
       }
-      this.say(team === 0 ? (scorer === 'you' ? 'GOAL! You scored!' : assist ? 'GOAL! Your assist!' : 'GOAL!') : 'Goal conceded');
-      this.o.onGoal?.(team, this.score);
+      const late = (this.minute || 0) >= 75;
+      this.say((late && team === 0 ? 'LATE ' : '') + (team === 0 ? (scorer === 'you' ? 'GOAL! You scored!' : assist ? 'GOAL! Your assist!' : 'GOAL!') : 'Goal conceded'));
+      this.o.onGoal?.(team, this.score, late);
+      const aiScorer = last && last.team === team && !last.user && last.p && !last.p.gk ? last.p : null;
+      this.startCelebration(team, aiScorer, scorer === 'you', late, side, this.lastUser);
       this.frozen = true;
-      this.pendingKick = { team: 1 - team, t: 3 };
       this.restart = { kind: 'wait', team: 1 - team, spot: new THREE.Vector3(0, r, 0), t: 99, taker: null };
-      setTimeout(() => { if (!this.finished) this.kickoff(1 - team); }, 3000);
+      const wait = late ? 6500 : 4000;   // late goals: a much longer party
+      this.celebEnd = setTimeout(() => { if (!this.finished) this.kickoff(1 - team); }, wait);
       return;
     }
     if (Math.abs(p.z) > W / 2 + r) {

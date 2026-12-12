@@ -630,9 +630,9 @@ function startMatch() {
   CONFIG.role = pos.id === 'GK' ? 'keeper' : 'outfield';
   G.match = new Match({
     scene, kits, userSlot: pos.slot, minutes: 6, ai: DIFFICULTY[D.difficulty || 'expert'],
-    styles: [club.style, opp.style],   // each club plays its own way (0.3)
+    styles: [{ style: club.style, trait: club.trait, id: club.id }, { style: opp.style, trait: opp.trait, id: opp.id }],   // each club plays its own way
     strengths: [levelStrength(D.strengths[club.id], DIFFICULTY[D.difficulty || 'expert'].mine), levelStrength(D.strengths[opp.id], DIFFICULTY[D.difficulty || 'expert'].theirs)],
-    onGoal: (team) => goalFx(team === 0 ? 1 : -1),
+    onGoal: (team, sc, late) => goalFx(team === 0 ? 1 : -1, late),
     onWhistle: () => sound.whistle(true),
     // every kick-off (start, after a goal, second half): you go back to your position
     onKickoff: (team) => { if (G.match) userToKickoff(team); },
@@ -647,7 +647,8 @@ function startMatch() {
   G.fulltime = null;
   menu.close();
   sound.crowd(1);
-  flash(`${fx.isHome ? 'Home' : 'Away'} v ${opp.name} · they play: ${teamStyle(opp.style).name}`, '#fde047', 5);
+  { const os = teamStyle({ style: opp.style, trait: opp.trait, id: opp.id });
+    flash(`${fx.isHome ? 'Home' : 'Away'} v ${opp.name} · they play: ${os.styleName}${os.traitName ? ' · ' + os.traitName : ''}`, '#fde047', 5); }
 }
 // back to your formation position for a kick-off (your own half). If you're the striker and
 // it's our kick-off, you stand at the ball to take it.
@@ -660,10 +661,10 @@ function userToKickoff(team) {
   loco.stop();
 }
 // a goal: crowd roar, goal horn, net swish, flares behind that goal (side = +1 / -1)
-function goalFx(side) {
+function goalFx(side, late = false) {
   sound.cheer(); sound.roar(); sound.goal(world.crowd > 0);
   world.celebrate();
-  if (side) flares.burst(side, world.flare);
+  if (side) flares.burst(side, world.flare, late ? 11 : 7, late ? 12 : 9);   // late goal: the whole end lights up
 }
 function stopMatch() {
   if (!G.match) return;

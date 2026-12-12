@@ -15,7 +15,7 @@ import { VERSION, NEWS } from './news.js';
 const teamObj = (id) => teamById(id);
 const teamName = (id) => (teamById(id) || { name: id }).name;
 import { POSITIONS, ATTRS } from './career.js';
-import { TEAM_STYLES } from './match.js';
+import { TEAM_STYLES, TEAM_TRAITS } from './match.js';
 
 const CW = 1024, CH = 704;              // canvas pixels
 const PW = 1.5, PH = PW * CH / CW;      // panel size in metres
@@ -549,9 +549,9 @@ export class Menu {
         text(C.cupTie ? `FC CUP · ${C.cupTie.round}${C.cupTie.final ? ' at Blue City Arena' : ` · ${N.isHome ? 'Home' : 'Away'}`}` : `Gameweek ${C.next.week} · ${C.next.isHome ? 'Home' : 'Away'}`, nx + 24, ny + 28, 22, C.cupTie ? '#facc15' : '#93c5fd', 'left', C.cupTie ? '900' : '600');
         const home = N.isHome ? C.club : N.opponent, away = N.isHome ? N.opponent : C.club;
         badge(home, nx + 30, ny + 40, 104); text(home.name, nx + 146, ny + 92, 26, '#fff', 'left', '800');
-        const plays = (t) => `Plays: ${(TEAM_STYLES[t.style] || TEAM_STYLES.balanced).name}`;
-        text(plays(home), nx + 146, ny + 122, 19, '#93c5fd', 'left', '600');
-        text(plays(N.isHome ? N.opponent : C.club), CW - nx - 146, ny + 122, 19, '#93c5fd', 'right', '600');
+        const plays = (t) => `${(TEAM_STYLES[t.style] || TEAM_STYLES.balanced).name}${TEAM_TRAITS[t.trait] ? ' · ' + TEAM_TRAITS[t.trait].name : ''}`;
+        textFit(plays(home), nx + 146, ny + 122, 270, 18, '#93c5fd', 'left', '600');
+        textFit(plays(N.isHome ? N.opponent : C.club), CW - nx - 146, ny + 122, 270, 18, '#93c5fd', 'right', '600');
         text('v', CW / 2, ny + 92, 34, '#facc15', 'center', '900');
         badge(away, CW - nx - 134, ny + 40, 104); text(away.name, CW - nx - 146, ny + 92, 26, '#fff', 'right', '800');
         btn('Play match', 56, 356, 440, 100, () => A.playMatch(), { primary: true, sub: `3 min halves · 11 v 11 · A = call for the ball` });

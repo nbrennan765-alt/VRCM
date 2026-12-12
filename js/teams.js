@@ -68,13 +68,30 @@ const STYLE_OF = {
   nott: 'counter', leic: 'counter', wolv: 'shooter', bour: 'wings', fulh: 'possession', bren: 'direct',
   sund: 'shooter', burn: 'direct',
   leed: 'possession', shef: 'direct', midd: 'counter', norw: 'possession', cove: 'wings', wbro: 'direct',
-  blac: 'counter', watf: 'shooter', mill: 'direct', derb: 'wings', swan: 'possession', stok: 'direct',
-  port: 'shooter', hull: 'counter', qpar: 'wings', pres: 'direct', bris: 'shooter', oxfo: 'possession',
+  blac: 'counter', watf: 'shooter', mill: 'direct', derb: 'wings', swan: 'possession', stok: 'wings',
+  port: 'shooter', hull: 'counter', qpar: 'wings', pres: 'shooter', bris: 'shooter', oxfo: 'possession',
   wrex: 'shooter', char: 'counter',
+};
+// …plus ONE EXTRA TRAIT each (match.js TEAM_TRAITS). Every club has a different style + trait pair,
+// so no two teams play the same way:
+//   highPress = hunts the ball in pairs · quick = fast, one-touch · patient = waits for the right moment
+//   physical = big tackles, good in the air · deep = defends deep · flair = loves to dribble
+//   aerial = wins headers · clinical = very accurate
+const TRAIT_OF = {
+  // lots of passing
+  mblue: 'highPress', nlon: 'quick', brig: 'flair', fulh: 'patient', leed: 'physical', norw: 'deep', swan: 'clinical', oxfo: 'aerial',
+  // long balls to the striker
+  newc: 'physical', meru: 'highPress', elon: 'aerial', bren: 'clinical', burn: 'deep', shef: 'quick', wbro: 'patient', mill: 'flair',
+  // shoots on sight
+  lhot: 'flair', wolv: 'quick', sund: 'clinical', watf: 'highPress', port: 'physical', bris: 'aerial', wrex: 'patient', pres: 'deep',
+  // counter-attack
+  mred: 'quick', slon: 'flair', nott: 'deep', leic: 'clinical', midd: 'physical', blac: 'aerial', hull: 'patient', char: 'highPress',
+  // down the wings
+  mersa: 'highPress', wlon: 'flair', bvil: 'quick', bour: 'patient', cove: 'aerial', derb: 'clinical', qpar: 'deep', stok: 'physical',
 };
 // every club, with the division it STARTS in (careers can move clubs up and down)
 export const TEAMS = [...PREM.map((t) => ({ ...t, div: 1 })), ...CHAMP.map((t) => ({ ...t, div: 2 }))]
-  .map((t) => ({ ...t, style: STYLE_OF[t.id] || 'balanced' }));
+  .map((t) => ({ ...t, style: STYLE_OF[t.id] || 'balanced', trait: TRAIT_OF[t.id] || '' }));
 export const PREM_TEAMS = TEAMS.filter((t) => t.div === 1);
 export const CHAMP_TEAMS = TEAMS.filter((t) => t.div === 2);
 
