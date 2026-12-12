@@ -104,12 +104,20 @@ export class Foot {
     }
   }
 
+  // Tracking glitch (controller lost or jumped): move the boot there with no swing speed,
+  // and ignore the ball for a moment so a glitch never kicks it or slips under it.
+  teleport(target, q, dt, power) {
+    this.setTarget(target, q, dt, power);
+    this.prev.copy(this.pos); this.prevCenter.copy(this.center); this.vel.set(0, 0, 0);
+  }
+
   // One physics substep against the ball. Returns contact speed (m/s) or 0.
   // Checks the boot first, then the sock/shin (the shin can block and knock the ball too).
   collide(ball, t, rigVel) {
     // Hitbox = the boot's real shape (like VRFS): a chain of capsules that is low and thin
     // at the toe, taller over the laces and at the heel, tilted and turned with the boot.
     const c = cTmp.lerpVectors(this.prevCenter, this.center, t);
+    if (c.y < -0.01) c.y = -0.01;   // the boot can LOOK under the grass, but it still meets a ball on the grass
     bootQ.copy(this.bootQ);
     const parts = bootParts();
     let best = -1, r = 0, shin = false;
@@ -157,7 +165,8 @@ export class Foot {
     const soft = !this.power && !shin && -vn < F.softTouchSpeed;
     // soft touches: better dribblers kill the ball's bounce and keep it close
     let e = shin ? 0.35 : this.power ? 0.66 : soft ? THREE.MathUtils.lerp(0.45, 0.06, drib) : THREE.MathUtils.lerp(F.touchBounce, 0.62, hard);
-    const mu = soft ? THREE.MathUtils.lerp(0.25, 0.65, drib) : 0.22;
+    // grip between boot and ball: hard swipes across the ball grab it more (that's what makes it curl)
+    const mu = soft ? THREE.MathUtils.lerp(0.25, 0.65, drib) : THREE.MathUtils.lerp(0.3, 0.55, hard);
 
     // KEEP IT DOWN (VRFS-like): a boot clipping the bottom of the ball shouldn't send it to
     // the moon. The push direction can only point so far upward — normal touches stay on the
@@ -174,10 +183,12 @@ export class Foot {
     J.copy(vt).multiplyScalar(-mu);                  // friction impulse
     ball.vel.add(J);
     // friction at the contact point spins the ball (curl off the inside/outside of the boot)
-    v1.copy(n).multiplyScalar(-ball.r).cross(J).multiplyScalar(0.9 / (ball.r * ball.r));
+    // (hollow ball: spin = 1.5 × sideways impulse / radius — a swipe across it really spins it)
+    v1.copy(n).multiplyScalar(-ball.r).cross(J).multiplyScalar(1.5 / (ball.r * ball.r));
     // backspin from clipping under the ball makes it float up (Magnus) — keep that small
     if (!this.power) ball.spin.multiplyScalar(0.85);
     ball.spin.add(v1);
+    const sw = ball.spin.length(); if (sw > 90) ball.spin.multiplyScalar(90 / sw);   // ~14 turns a second at most
 
     // DRIBBLING (VRFS-style close control): a soft touch while you run keeps the ball
     // just ahead of you instead of firing it away — its speed relative to you is capped,
@@ -251,7 +262,7 @@ export function footTarget(out, ctrlWorld, bodyYaw, calib, side, power, headWorl
   const lift = raw <= DZ ? 0 : raw < DZ * 2 ? (raw - DZ) * (raw - DZ) / DZ : raw - DZ;
   // like VRFS, push your hand lower than its resting height and the boot goes UNDER the
   // floor (handy for getting a toe under the ball / scooping it up)
-  const sink = raw < -0.03 ? Math.max(-0.3, (raw + 0.03) * 1.2) : 0;
+  const sink = raw < -0.06 ? Math.max(-0.3, (raw + 0.06) * 1.2) : 0;   // small dips (or tracking wobble) don't sink it
   out.y = F.radius + lift * F.heightScale + sink;
   return out;
 }

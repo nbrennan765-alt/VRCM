@@ -92,6 +92,8 @@ export class LegRig {
     this.group = new THREE.Group();
     this.firstPerson = !!opts.firstPerson;
     this.sockMat = new THREE.MeshStandardMaterial({ map: sockTexture(opts.sock ?? 0x17181c), roughness: 0.9, side: THREE.DoubleSide });
+    // first person: the sock ends in a rounded, sock-coloured top (no skin knee, no see-through)
+    this.capMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(opts.sock ?? 0x17181c).multiplyScalar(0.8), roughness: 0.9 });
     this.skinMat = new THREE.MeshStandardMaterial({ color: opts.skin ?? 0xc68642, roughness: 0.62, envMapIntensity: 0.5 });
     this.shortsMat = new THREE.MeshStandardMaterial({ color: opts.shorts ?? 0x111827, roughness: 0.6, envMapIntensity: 0.4 });
     this.sockHex = opts.sock ?? 0x17181c;
@@ -103,7 +105,7 @@ export class LegRig {
       const shin = new THREE.Group(), sock = new THREE.Mesh(SOCK_GEO, this.sockMat), skin = new THREE.Mesh(SHIN_SKIN_GEO, this.skinMat);
       shin.add(skin, sock);
       const knee = new THREE.Mesh(KNEE_GEO, this.skinMat);
-      if (this.firstPerson) knee.scale.set(0.9, 0.75, 0.9);        // knee cap sits inside the sock's turned-over top
+      if (this.firstPerson) { knee.material = this.capMat; skin.visible = false; }   // first person: boot + sock with a rounded top
       const thigh = new THREE.Group();
       thigh.add(new THREE.Mesh(THIGH_GEO, this.skinMat));
       const shorts = new THREE.Mesh(SHORTS_GEO, this.shortsMat); thigh.add(shorts);
@@ -116,7 +118,7 @@ export class LegRig {
   }
 
   setColors({ sock, shorts, skin } = {}) {
-    if (sock !== undefined && sock !== this.sockHex) { this.sockHex = sock; this.sockMat.map.dispose(); this.sockMat.map = sockTexture(sock); this.sockMat.needsUpdate = true; }
+    if (sock !== undefined && sock !== this.sockHex) { this.sockHex = sock; this.sockMat.map.dispose(); this.sockMat.map = sockTexture(sock); this.sockMat.needsUpdate = true; this.capMat.color.setHex(sock).multiplyScalar(0.8); }
     if (shorts !== undefined) this.shortsMat.color.setHex(shorts);
     if (skin !== undefined) this.skinMat.color.setHex(skin);
   }
@@ -145,10 +147,18 @@ export class LegRig {
       this.shinLen[side] = L2;
       P.shin.position.copy(ankle); P.shin.quaternion.setFromUnitVectors(Y, dir);
       P.shin.scale.set(1, L2, 1);
-      P.sock.scale.set(1, this.firstPerson ? 0.95 : 0.86, 1);       // sock stops just under the knee
+      if (this.firstPerson) {
+        // your view: a VRFS-style sock about 34 cm long with a rounded top
+        const SL = 0.34;
+        P.sock.scale.set(1, SL / L2, 1);
+        P.knee.position.copy(ankle).addScaledVector(dir, SL - 0.004);
+        P.knee.quaternion.copy(P.shin.quaternion);
+        P.knee.scale.set(1.06, 0.45, 1.06);
+        continue;
+      }
+      P.sock.scale.set(1, 0.86, 1);                                 // sock stops just under the knee
       P.knee.position.copy(knee).addScaledVector(dir, -0.01);
       P.knee.quaternion.copy(P.shin.quaternion);
-      if (this.firstPerson) continue;
       // other players: thigh from the hip toward the knee — never longer than a real thigh, so a
       // boot thrown over the head doesn't drag a rubber leg behind it
       t1.subVectors(knee, hip); const d = t1.length(); t1.divideScalar(d || 1);

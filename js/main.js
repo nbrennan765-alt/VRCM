@@ -363,6 +363,7 @@ var G = {
   pendingReset: null,
   bodyYaw: -Math.PI / 2,
   powerLatch: { left: false, right: false },
+  lastGrip: { left: new THREE.Vector3(), right: new THREE.Vector3() },   // last controller spot (tracking glitch guard)
   snapReady: true,
   dashMsgT: 0,
   recalT: 0,          // recalibration countdown
@@ -764,7 +765,12 @@ function stepVR(dt) {
     }
     const power = G.powerLatch[side];
     footTarget(tgt, v, G.bodyYaw, calib.data, side, power, headWorld); // VRFS-style boosted reach from your body
-    f.setTarget(tgt, legQuat(h, side, qTmp), dt, power);
+    // tracking glitch guard: controller pose lost, or it jumped further than a hand can move in one frame
+    const last = G.lastGrip[side], jump = last.lengthSq() ? h.grip.position.distanceTo(last) : 0;
+    last.copy(h.grip.position);
+    if (h.grip.visible === false || jump > 0.35) f.ghostT = 0.25;
+    if (f.ghostT > 0) { f.ghostT -= dt; f.teleport(tgt, legQuat(h, side, qTmp), dt, power); }
+    else f.setTarget(tgt, legQuat(h, side, qTmp), dt, power);
   }
 
   physics(dt, true);
@@ -889,7 +895,7 @@ function physics(dt, withFeet) {
     if (withFeet) {
       for (const side of ['left', 'right']) {
         const f = feet[side];
-        if (!f.visible) continue;
+        if (!f.visible || f.ghostT > 0) continue;            // tracking glitch: this boot ignores the ball for a moment
         const sp = f.collide(ball, i / n, rigVel);
         if (sp > 0) onTouch(sp, f.power);
       }

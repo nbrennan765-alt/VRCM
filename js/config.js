@@ -24,8 +24,8 @@ export const CONFIG = {
     airK: 0.053,             // ½·air density·area / mass (size-5 ball, 430 g)
     cdSlow: 0.45,            // drag coefficient for slow balls (lobs, floated passes)
     cdFast: 0.18,            // drag coefficient for hard shots (above ~14 m/s)
-    liftSlope: 0.75,         // Magnus lift per unit spin ratio (rω/v): how much spin curls the ball
-    liftMax: 0.28,           // most lift spin can give
+    liftSlope: 1.0,          // Magnus lift per unit spin ratio (rω/v): how much spin curls the ball
+    liftMax: 0.32,           // most lift spin can give
     spinDecay: 0.12,         // spin lost per second in the air
     bounce: 0.68,            // bounciness on grass (gentle landings)
     bounceMin: 0.5,          // bounciness for very hard landings
