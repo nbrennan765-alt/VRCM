@@ -19,6 +19,25 @@ const BLUE = '#0a1f5c', BLUE2 = '#06143d', ACCENT = '#fde047';
 export const BOOT_COLOURS = [['Turquoise', 0x19c6d0], ['Red', 0xe11d48], ['Black', 0x16181d], ['White', 0xf1f5f9], ['Gold', 0xf2b705], ['Green', 0x22c55e], ['Pink', 0xf472b6]];
 export const SOCK_COLOURS = [['Black', 0x17181c], ['Purple', 0x5b2bb5], ['Grey', 0x2d2f34], ['White', 0xf1f5f9], ['Red', 0xb91c1c], ['Blue', 0x1d4ed8], ['Yellow', 0xfacc15]];
 
+// little picture of a ball for the Locker: shaded sphere with its panel colours
+function drawBallIcon(g, b, cx, cy, r) {
+  g.save();
+  g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.clip();
+  g.fillStyle = b.base; g.fillRect(cx - r, cy - r, r * 2, r * 2);
+  const spot = (x, y, rr, col) => {
+    g.fillStyle = col; g.beginPath();
+    for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+    g.closePath(); g.fill();
+  };
+  spot(cx, cy, r * 0.3, b.panel);
+  for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; spot(cx + Math.cos(a) * r * 0.85, cy + Math.sin(a) * r * 0.85, r * 0.26, b.panel); }
+  if (b.accent) for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + (k + 0.5) * Math.PI * 2 / 5; spot(cx + Math.cos(a) * r * 0.55, cy + Math.sin(a) * r * 0.55, r * 0.13, b.accent); }
+  const sh = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
+  sh.addColorStop(0, 'rgba(255,255,255,0.35)'); sh.addColorStop(0.6, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.45)');
+  g.fillStyle = sh; g.fillRect(cx - r, cy - r, r * 2, r * 2);
+  g.restore();
+}
+
 export class Menu {
   constructor(scene, actions) {
     this.actions = actions;
@@ -174,15 +193,16 @@ export class Menu {
       text('A = call for the ball · Grip = sprint · Hold Y = this menu', CW / 2, CH - 60, 24, '#93c5fd', 'center', '400');
     } else if (this.screen === 'main') {
       title('VRCM', 'Virtual Reality Career Mode');
-      const bw = 440, bh = 112, x1 = 56, x2 = CW - 56 - bw;
-      btn('Career mode', x1, 196, bw, bh, () => A.openCareer(), { primary: true, sub: C ? `${C.clubName} · Season ${C.season}` : 'Division 1 · 11 v 11' });
-      btn('Free play', x2, 196, bw, bh, () => A.freePlay(), { sub: `${st.mapName} · ${st.roleName}` });
-      btn('Maps', x1, 330, bw, bh, () => this.go('maps'), { sub: st.mapName });
-      btn('Customise player', x2, 330, bw, bh, () => this.go('custom'), { sub: 'Boots, socks, position' });
-      btn('Settings', x1, 464, bw, bh, () => this.go('settings'), { sub: 'Calibrate, turning, speed' });
-      btn(st.inVR ? 'Exit VR' : 'Exit test mode', x2, 464, bw, bh, () => A.exit(), { sub: 'Back to start screen' });
+      const bw = 440, bh = 96, x1 = 56, x2 = CW - 56 - bw;
+      btn('Career mode', x1, 172, bw, bh, () => A.openCareer(), { primary: true, sub: C ? `${C.clubName} · Season ${C.season}` : 'Division 1 · 11 v 11' });
+      btn('Free play', x2, 172, bw, bh, () => A.freePlay(), { sub: `${st.mapName} · ${st.roleName}` });
+      btn('Maps', x1, 280, bw, bh, () => this.go('maps'), { sub: st.mapName });
+      btn('Locker', x2, 280, bw, bh, () => this.go('locker'), { sub: 'Your balls · ' + (st.balls.find((b) => b.id === st.ball) || st.balls[0]).name });
+      btn('Customise player', x1, 388, bw, bh, () => this.go('custom'), { sub: 'Boots, socks, position' });
+      btn('Settings', x2, 388, bw, bh, () => this.go('settings'), { sub: 'Calibrate, turning, speed' });
+      btn(st.inVR ? 'Exit VR' : 'Exit test mode', CW / 2 - 220, 496, 440, 84, () => A.exit(), { sub: 'Back to start screen', size: 30 });
       g.fillStyle = '#93c5fd'; g.font = '24px sans-serif'; g.textAlign = 'center';
-      g.fillText(st.inVR ? 'Point with a controller and pull the trigger · Hold Y to open this menu' : 'Tap a button · Menu button opens this again', CW / 2, CH - 50);
+      g.fillText(st.inVR ? 'Point with a controller and pull the trigger · Hold Y to open this menu' : 'Tap a button · Menu button opens this again', CW / 2, CH - 40);
     }
 
     if (this.screen === 'quitconfirm') {
@@ -332,7 +352,43 @@ export class Menu {
         const x = 56 + (i % 2) * (bw + 32), y = 176 + Math.floor(i / 2) * (bh + 14);
         btn(m.name, x, y, bw, bh, () => { A.setMap(m.id); this.draw(); }, { selected: m.id === st.mapId, sub: m.desc, size: 30 });
       });
+      {
+        const i = st.maps.length, x = 56 + (i % 2) * (bw + 32), y = 176 + Math.floor(i / 2) * (bh + 14);
+        btn('Club stadiums', x, y, bw, bh, () => this.go('stadiums'), { primary: true, selected: st.mapId.startsWith('home:'), sub: 'All 20 Division 1 grounds', size: 30 });
+      }
       btn('Play here', CW - 56 - 300, CH - 104, 300, 72, () => A.freePlay(), { primary: true, size: 30 });
+      back();
+    }
+
+    if (this.screen === 'stadiums') {
+      title('Club stadiums', 'Every Division 1 club\'s home ground');
+      st.teams.forEach((t, i) => {
+        const x = 40 + (i % 5) * 190, y = 164 + Math.floor(i / 5) * 104;
+        const hovered = this.items.length === this.hover;
+        btn('', x, y, 176, 96, () => { A.setVenue(t.id); this.draw(); }, { size: 1, selected: st.mapId === 'home:' + t.id });
+        badge(t, x + 8, y + 8, 56);
+        const words = t.name.split(' ');
+        const l1 = words.slice(0, Math.ceil(words.length / 2)).join(' '), l2 = words.slice(Math.ceil(words.length / 2)).join(' ');
+        text(l1, x + 68, y + 30, 15, hovered ? '#fff' : '#e0e7ff', 'left', '700');
+        text(l2, x + 68, y + 52, 15, hovered ? '#fff' : '#e0e7ff', 'left', '700');
+        text(t.venue === 'elite' ? '★★★' : t.strength >= 80 ? '★★' : t.strength >= 74 ? '★' : 'small ground', x + 70, y + 76, 15, '#facc15', 'left', '700');
+      });
+      btn('Play here', CW - 56 - 300, CH - 104, 300, 72, () => A.freePlay(), { primary: true, size: 30 });
+      backTo('maps');
+    }
+
+    if (this.screen === 'locker') {
+      title('Locker', 'Your balls · pick one to play with');
+      st.balls.forEach((b, i) => {
+        const x = 56 + i * 184, y = 200, w = 168, h = 300;
+        const hovered = this.items.length === this.hover;
+        btn('', x, y, w, h, () => { A.setBall(b.id); this.draw(); }, { size: 1, selected: st.ball === b.id });
+        drawBallIcon(g, b, x + w / 2, y + 110, 62);
+        text(b.name, x + w / 2, y + 210, 26, hovered ? '#fff' : '#e0e7ff', 'center', '800');
+        text(b.desc, x + w / 2, y + 244, 19, '#93c5fd', 'center', '500');
+        if (st.ball === b.id) text('In use', x + w / 2, y + 276, 18, ACCENT, 'center', '800');
+      });
+      text('More balls and boots are coming to the shop.', 58, 560, 22, '#93c5fd', 'left', '400');
       back();
     }
 

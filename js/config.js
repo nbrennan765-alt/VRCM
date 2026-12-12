@@ -36,7 +36,7 @@ export const CONFIG = {
     touchGain: 1.0,         // controller speed × this = foot speed on normal touches
     powerGain: 1.7,         // controller speed × this in power-kick mode (scaled by shooting)
     touchBounce: 0.55,      // how bouncy normal contact is
-    softTouchSpeed: 2.0,    // foot speeds under this count as a "soft touch" (dribbling control)
+    softTouchSpeed: 2.6,    // boot speeds under this count as a "soft touch" (dribbling control)
     heightScale: 1.6,       // raise a controller → boot rises 1.6× as much, so boots can go over your head
     reachGain: 1.8,         // reach your hand forward/back → the boot goes this many times further (VRFS-style)
     sideGain: 1.4,          // same for sideways

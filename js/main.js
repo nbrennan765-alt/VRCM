@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CONFIG, inOwnBox } from './config.js';
 import { buildWorld, disposeWorld, mapAvailable, MAPS } from './world.js';
-import { Ball } from './ball.js';
+import { Ball, BALLS } from './ball.js';
 import { Foot, footTarget } from './feet.js';
 import { XRInput, BTN } from './input.js';
 import { Locomotion } from './locomotion.js';
@@ -18,10 +18,11 @@ import { HUD } from './hud.js';
 import { DesktopControls } from './desktop.js';
 import { Legs } from './legs.js';
 import { Gloves } from './gloves.js';
+import { makeCrowdBuffer, makeCheerBuffer } from './crowd.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match } from './match.js';
 import { Career, positionById, overall, POSITIONS } from './career.js';
-import { teamById, homeKit, awayKit, venueTier } from './teams.js';
+import { TEAMS, teamById, homeKit, awayKit, venueTier } from './teams.js';
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
 
@@ -49,22 +50,37 @@ let world = null;
 const BALL_DEFAULTS = { ...CONFIG.ball };
 const G_mode = () => (typeof G === 'object' ? G.mode : 'menu');
 let ballReady = false; // the ball is created just below
+// map ids: 'starter', 'stadium', … or 'home:<club id>' for a club's own stadium
 function loadMap(id, remember = true, venue = null) {
   if (world) disposeWorld(scene, world);
+  if (!venue && id.startsWith('home:')) {
+    const t = teamById(id.slice(5));
+    if (t) venue = { team: t, tier: venueTier(t) }; else id = 'starter';
+  }
   world = buildWorld(scene, id, venue);
+  if (venue) world.id = 'home:' + venue.team.id;
   // some maps change the ball (snow: orange ball, slower rolling, less bounce)
   Object.assign(CONFIG.ball, BALL_DEFAULTS, world.ballFeel || {});
   renderer.toneMappingExposure = world.exposure;
-  if (ballReady) { ball.setStyle(world.ballStyle); ball.setLights(world.ballLights); }
+  if (ballReady) { ball.setStyle(ballStyleNow()); ball.setLights(world.ballLights); }
   if (typeof sound === 'object') sound.crowd(G_mode() !== 'menu' ? world.crowd : 0);
   if (remember) { try { localStorage.setItem('vrcm.map', world.id); } catch (e) { /* storage unavailable */ } }
 }
 let savedMap = 'starter';
 try { savedMap = localStorage.getItem('vrcm.map') || 'starter'; } catch (e) { /* ignore */ }
-if (!mapAvailable(savedMap) || !MAPS.some((m) => m.id === savedMap)) savedMap = 'starter';
+if (savedMap.startsWith('home:') ? !teamById(savedMap.slice(5)) : (!mapAvailable(savedMap) || !MAPS.some((m) => m.id === savedMap))) savedMap = 'starter';
+// the ball you picked in the Locker (the snow map always uses the orange ball so you can see it)
+function ballStyleNow() {
+  if (world.ballStyle === 'orange') return 'orange';
+  try { return (JSON.parse(localStorage.getItem('vrcm.prefs')) || {}).ball || 'classic'; } catch (e) { return 'classic'; }
+}
+function mapLabel(id) {
+  if (id.startsWith('home:')) { const t = teamById(id.slice(5)); return t ? (t.ground || t.name.replace(/ FC$/, '') + ' Stadium') : 'Home ground'; }
+  return (MAPS.find((m) => m.id === id) || { name: 'Home ground' }).name;
+}
 loadMap(savedMap);
 const ball = new Ball(scene);
-ball.setStyle(world.ballStyle); ball.setLights(world.ballLights); ballReady = true;
+ball.setStyle(ballStyleNow()); ball.setLights(world.ballLights); ballReady = true;
 const feet = { left: new Foot(scene, 'left'), right: new Foot(scene, 'right') };
 const input = new XRInput(renderer, rig);
 const loco = new Locomotion();
@@ -76,7 +92,7 @@ const legs = new Legs(scene);
 const gloves = new Gloves(scene); // goalkeeper hands (Y to switch)
 
 // ---------- saved player choices + settings ----------
-const prefs = { boot: 0, sock: 0, role: 'outfield', snap: 45, speed: 1, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
+const prefs = { boot: 0, sock: 0, ball: 'classic', role: 'outfield', snap: 45, speed: 1, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('vrcm.prefs')) || {}); } catch (e) { /* ignore */ }
 if (prefs.quality !== 'normal') prefs.quality = '2k'; // older saves said 'sharp'
 const savePrefs = () => { try { localStorage.setItem('vrcm.prefs', JSON.stringify(prefs)); } catch (e) { /* ignore */ } };
@@ -89,6 +105,7 @@ function applyPrefs() {
   sound.crowd(prefs.sound && G_mode() !== 'menu' ? world.crowd : 0);
   for (const f of Object.values(feet)) f.setColor(BOOT_COLOURS[prefs.boot][1]);
   legs.setSockColor(SOCK_COLOURS[prefs.sock][1]);
+  ball.setStyle(ballStyleNow());
 }
 applyPrefs();
 
@@ -101,7 +118,8 @@ const menu = new Menu(scene, {
     career: career.exists ? careerSummary() : null,
     fulltime: G.fulltime,
     inVR: G.mode === 'vr',
-    mapId: world.id, mapName: (MAPS.find((m) => m.id === world.id) || { name: 'Home ground' }).name,
+    mapId: world.id, mapName: mapLabel(world.id),
+    ball: prefs.ball, balls: BALLS, teams: TEAMS,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
     role: prefs.role, roleName: prefs.role === 'keeper' ? 'Goalkeeper' : 'Outfield',
     boot: prefs.boot, sock: prefs.sock, snap: prefs.snap, speed: prefs.speed,
@@ -113,6 +131,8 @@ const menu = new Menu(scene, {
   setRole: (r) => { prefs.role = r; savePrefs(); applyPrefs(); },
   setBoot: (i) => { prefs.boot = i; savePrefs(); applyPrefs(); },
   setSock: (i) => { prefs.sock = i; savePrefs(); applyPrefs(); },
+  setBall: (id) => { prefs.ball = id; savePrefs(); applyPrefs(); },
+  setVenue: (teamId) => { loadMap('home:' + teamId); placeForRole(); menuReopen(); },
   adjust: (key, dir) => {
     if (key === 'snap') prefs.snap = SNAPS[(SNAPS.indexOf(prefs.snap) + dir + SNAPS.length) % SNAPS.length];
     if (key === 'speed') prefs.speed = Math.round(THREE.MathUtils.clamp(prefs.speed + dir * 0.05, 0.8, 1.3) * 100) / 100;
@@ -787,16 +807,15 @@ function makeSound() {
     src.connect(f).connect(g).connect(ac.destination); src.start();
   };
   let crowdGain = null, crowdLevel = 0;
+  let cheerBuf = null;
   const startCrowd = () => {
     if (!ac || crowdGain) return;
-    // 4 s of brown noise, looped and muffled = distant crowd murmur
-    const len = ac.sampleRate * 4, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
-    const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
-    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 450; // soft, distant murmur (not wind)
+    // a real-sounding crowd: dozens of chattering voices in a big echoey stadium (crowd.js)
+    const src = ac.createBufferSource(); src.buffer = makeCrowdBuffer(ac); src.loop = true;
+    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 3200;
     crowdGain = ac.createGain(); crowdGain.gain.value = 0;
     src.connect(f).connect(crowdGain).connect(ac.destination); src.start();
+    setTimeout(() => { try { cheerBuf = makeCheerBuffer(ac); } catch (e) { /* ignore */ } }, 500);
   };
   const api = {
     enabled: true,
@@ -804,19 +823,25 @@ function makeSound() {
       crowdLevel = level || 0;
       if (!ac) return;
       startCrowd();
-      crowdGain.gain.setTargetAtTime(api.enabled ? crowdLevel * 0.06 : 0, ac.currentTime, 0.5);
+      crowdGain.gain.setTargetAtTime(api.enabled ? crowdLevel * 0.16 : 0, ac.currentTime, 0.5);
     },
     roar() {
       if (!ac || !crowdGain || !api.enabled || !crowdLevel) return;
       const g = crowdGain.gain, now = ac.currentTime;
-      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * 0.45, now, 0.15); g.setTargetAtTime(crowdLevel * 0.06, now + 2.5, 1.2);
+      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * 0.3, now, 0.15); g.setTargetAtTime(crowdLevel * 0.16, now + 3, 1.2);
+      // and a big "YEAAAH"
+      if (cheerBuf) {
+        const s2 = ac.createBufferSource(); s2.buffer = cheerBuf;
+        const cg = ac.createGain(); cg.gain.value = crowdLevel * 0.45;
+        s2.connect(cg).connect(ac.destination); s2.start();
+      }
     },
     tick() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1400; g.gain.setValueAtTime(0.08, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.06); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.07); },
     unlock() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) { ac = null; } },
     kick(p) { noise(0.09, 180 + p * 200, 1.2, 0.5 + p); },
     post() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.3, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.5); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.5); },
     whoosh() { noise(0.25, 900, 0.7, 0.15); },
-    cheer() { noise(2.5, 1200, 0.4, 0.6); },
+    cheer() { /* the goal roar is played by roar() (real crowd "YEAAAH") */ },
   };
   return api;
 }

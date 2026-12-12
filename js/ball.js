@@ -51,9 +51,13 @@ export class Ball {
   }
 
   // 'classic' white ball, or 'orange' for snow
+  // style: a ball id from BALLS (the Locker), or 'orange' for the snow map
   setStyle(style) {
+    if (style === this.styleId) return;
+    this.styleId = style;
     const old = this.mesh.material.map;
-    this.mesh.material.map = style === 'orange' ? makeBallTexture('#f97316', '#1c1c1c', '#7c2d12') : makeBallTexture();
+    const b = style === 'orange' ? { base: '#f97316', panel: '#1c1c1c', seam: '#7c2d12' } : ballById(style);
+    this.mesh.material.map = makeBallTexture(b.base, b.panel, b.seam, b.accent);
     this.mesh.material.needsUpdate = true;
     if (old) old.dispose();
   }
@@ -64,6 +68,7 @@ export class Ball {
 
   step(dt) {
     const v = this.vel, w = this.spin, r = this.r;
+    if (this.dribbleT > 0) this.dribbleT -= dt;
     const speed = v.length();
 
     // --- forces in the air ---
@@ -92,7 +97,9 @@ export class Ball {
         // rolling resistance + grass drag
         const hs = Math.hypot(v.x, v.z);
         if (hs > 0) {
-          const ns = Math.max(0, hs - B.rollingResistance * dt) * Math.exp(-B.grassDrag * dt);
+          // just after a dribble touch the ball "sits down" a bit more, so it stays near your feet
+          const grip = this.dribbleT > 0 ? 1.1 : 0;
+          const ns = Math.max(0, hs - B.rollingResistance * dt) * Math.exp(-(B.grassDrag + grip) * dt);
           v.x *= ns / hs; v.z *= ns / hs;
         }
         if (hs < 0.03) { v.x = v.z = 0; w.multiplyScalar(Math.exp(-6 * dt)); }
@@ -181,20 +188,31 @@ export function closestOnSegment(a, b, p, out) {
 
 // Real football pattern (truncated icosahedron): 12 dark pentagons, 20 hexagons,
 // thin seams — painted pixel by pixel onto an equirectangular texture.
-function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9ca3af') {
-  const W = 1024, H = 512, c = document.createElement('canvas'); // 2K-class ball texture c.width = W; c.height = H;
+// The Locker: 5 starter balls (original VRCM designs)
+export const BALLS = [
+  { id: 'classic', name: 'Classic', desc: 'White & black', base: '#f7f7f7', panel: '#1c1c1c', seam: '#9ca3af' },
+  { id: 'nightstar', name: 'Night Star', desc: 'Navy & cyan', base: '#f8fafc', panel: '#1e3a8a', seam: '#94a3b8', accent: '#22d3ee' },
+  { id: 'volt', name: 'Volt', desc: 'Neon yellow', base: '#e6ff2e', panel: '#111111', seam: '#4d5a10' },
+  { id: 'street', name: 'Street', desc: 'Red & white', base: '#ffffff', panel: '#dc2626', seam: '#9ca3af', accent: '#fca5a5' },
+  { id: 'retro', name: 'Retro', desc: 'Old leather', base: '#c8955a', panel: '#5b3a1e', seam: '#3b2410' },
+];
+export const ballById = (id) => BALLS.find((b) => b.id === id) || BALLS[0];
+
+function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9ca3af', accent = null) {
+  const W = 1024, H = 512, c = document.createElement('canvas'); // 2K-class ball texture
+  c.width = W; c.height = H;
   const g = c.getContext('2d'), img = g.createImageData(W, H), d = img.data;
   const phi = (1 + Math.sqrt(5)) / 2, ip = 1 / phi;
   const pent = [], hex = [];
   for (const a of [-1, 1]) for (const b of [-1, 1]) { pent.push([0, a, b * phi], [a, b * phi, 0], [a * phi, 0, b]); }
   for (const a of [-1, 1]) for (const b of [-1, 1]) {
     for (const cc of [-1, 1]) hex.push([a, b, cc]);
-    hex.push([0, a * ip, b * phi], [a * ip, b * phi, 0], [a * phi, 0, b * ip]);
+    hex.push([a * ip, 0, b * phi], [0, a * phi, b * ip], [a * phi, b * ip, 0]); // face centres of the icosahedron above
   }
   const norm = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
-  const P = pent.map(norm), Hx = hex.map(norm), all = [...P.map((v) => [v, 1]), ...Hx.map((v) => [v, 0])];
+  const P = pent.map(norm), Hx = hex.map(norm), all = [...P.map((v) => [v, 1]), ...Hx.map((v, i) => [v, accent && i % 3 === 0 ? 2 : 0])];
   const hexRGB = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  const cB = hexRGB(base), cP = hexRGB(panel), cS = hexRGB(seam);
+  const cB = hexRGB(base), cP = hexRGB(panel), cS = hexRGB(seam), cA = accent ? hexRGB(accent) : cB;
   for (let y = 0; y < H; y++) {
     const th = ((y + 0.5) / H) * Math.PI, st = Math.sin(th), ct = Math.cos(th);
     for (let x = 0; x < W; x++) {
@@ -202,10 +220,10 @@ function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9ca3af') 
       const vx = -Math.cos(ph) * st, vy = ct, vz = Math.sin(ph) * st;
       let b1 = -2, b2 = -2, isP = 0;
       for (const [v, p] of all) {
-        const dt = v[0] * vx + v[1] * vy + v[2] * vz;
+        const dt = v[0] * vx + v[1] * vy + v[2] * vz - (p === 1 ? 0.0 : 0);
         if (dt > b1) { b2 = b1; b1 = dt; isP = p; } else if (dt > b2) b2 = dt;
       }
-      let col = isP ? cP : cB;
+      let col = isP === 1 ? cP : isP === 2 ? cA : cB;
       if (b1 - b2 < 0.012) col = cS;                 // seam between panels
       const shade = 0.94 + 0.06 * Math.min(1, (b1 - b2) * 20); // slight puffiness in each panel
       const i = (y * W + x) * 4;

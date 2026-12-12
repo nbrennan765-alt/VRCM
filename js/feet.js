@@ -151,6 +151,18 @@ export class Foot {
     v1.copy(n).multiplyScalar(-ball.r).cross(J).multiplyScalar(1.5 / (ball.r * ball.r));
     ball.spin.add(v1);
 
+    // DRIBBLING (VRFS-style close control): a soft touch while you run keeps the ball
+    // just ahead of you instead of firing it away — its speed relative to you is capped,
+    // it stays on the grass, and better dribblers keep it tighter.
+    if (soft) {
+      const maxRel = THREE.MathUtils.lerp(2.4, 1.3, drib);          // m/s faster than you, at most
+      const rx = ball.vel.x - rigVel.x, rz = ball.vel.z - rigVel.z, rs = Math.hypot(rx, rz);
+      if (rs > maxRel) { ball.vel.x = rigVel.x + rx / rs * maxRel; ball.vel.z = rigVel.z + rz / rs * maxRel; }
+      if (ball.vel.y > 0.6) ball.vel.y = 0.6;                         // no popping up on a dribble
+      ball.spin.multiplyScalar(0.5);
+      ball.dribbleT = 0.45;                                          // brief "ball at your feet" grip (ball.js)
+    }
+
     // sole-of-the-boot trap: stepping on top of the ball stops it
     if (n.y < -0.55 && !this.power && !shin) {
       ball.vel.x = THREE.MathUtils.lerp(ball.vel.x, effV.x, 0.5 + 0.4 * drib);
