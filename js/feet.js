@@ -15,7 +15,7 @@ const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), n = new THREE.Vector3(
   effV = new THREE.Vector3(), vrel = new THREE.Vector3(), vt = new THREE.Vector3(), J = new THREE.Vector3();
 
 // boot size (model + hitbox): a bit bigger than a real boot so it's easy to see and hit, like VRFS
-export const BOOT_SCALE = 1.3;
+export const BOOT_SCALE = 1.45;
 const bootEuler = new THREE.Euler(), bootQ = new THREE.Quaternion(), cpTmp = new THREE.Vector3(), segD = new THREE.Vector3();
 // closest point on segment a-b to p (into out); returns how far along (0..1)
 function closestParam(a, b, p, out) {
@@ -71,9 +71,7 @@ export class Foot {
     this.yaw = yaw;
     this.pitch = pitch;
     this.power = power;
-    // a tilted boot can't sink into the grass: lift it so its lowest end touches the floor
-    const half = F.length / 2 - F.radius;
-    this.pos.y = Math.max(this.pos.y, F.radius + half * Math.abs(Math.sin(this.totalPitch())));
+    // (boots are allowed to go under the floor, like VRFS — no floor clamp here)
     v1.subVectors(this.pos, this.prev).divideScalar(Math.max(dt, 1e-4));
     this.vel.lerp(v1, 0.7); // light smoothing — keeps fast swings fast
     this.cool = Math.max(0, this.cool - dt);
@@ -195,6 +193,7 @@ export class Foot {
     gl.visible = this.power && this.visible;
     gl.position.set(this.pos.x, Math.max(0.012, this.pos.y - F.radius + 0.01), this.pos.z);
     this.shadow.position.set(this.pos.x, 0.011, this.pos.z);
+    this.shadow.visible = this.visible && this.pos.y > -0.02; // no shadow when the boot is under the floor
     this.shadow.rotation.z = this.yaw;
   }
 }
@@ -220,7 +219,10 @@ export function footTarget(out, ctrlWorld, bodyYaw, calib, side, power, headWorl
   // past the dead zone it rises — up high for volleys and overhead kicks too
   const raw = ctrlWorld.y - calib.restY[side] + calib.heightTrim, DZ = 0.07;
   const lift = raw <= DZ ? 0 : raw < DZ * 2 ? (raw - DZ) * (raw - DZ) / DZ : raw - DZ;
-  out.y = F.radius + lift * F.heightScale;
+  // like VRFS, push your hand lower than its resting height and the boot goes UNDER the
+  // floor (handy for getting a toe under the ball / scooping it up)
+  const sink = raw < -0.03 ? Math.max(-0.3, (raw + 0.03) * 1.2) : 0;
+  out.y = F.radius + lift * F.heightScale + sink;
   return out;
 }
 
