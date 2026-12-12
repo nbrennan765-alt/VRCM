@@ -309,19 +309,6 @@ function bootTexture(baseHex) {
   return t;
 }
 
-// Round side badge (original VRCM mark): dark green disc, white ring, gold star.
-function badgeTexture() {
-  const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
-  const g = c.getContext('2d');
-  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(64, 64, 62, 0, 7); g.fill();
-  g.fillStyle = '#14532d'; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.fill();
-  g.strokeStyle = '#86efac'; g.lineWidth = 4; g.beginPath(); g.arc(64, 64, 40, 0, 7); g.stroke();
-  g.fillStyle = '#facc15'; g.beginPath();
-  for (let i = 0; i < 10; i++) { const r = i % 2 ? 12 : 28, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); }
-  g.closePath(); g.fill();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-let BADGE_TEX = null;
 
 // Shading painted into the boot: darker toward the sole, brighter along the top.
 function shadeBoot(geo) {
@@ -420,7 +407,7 @@ export function bootModel(design) {
 
 function makeBoot(side) {
   // VRFS-style speed boot (original VRCM design): chunky rounded upper, knitted ankle collar
-  // the sock goes into, round badge on the outside, dark soleplate with gold studs.
+  // the sock goes into, dark soleplate with gold studs.
   const grp = new THREE.Group();
   const body = new THREE.Group();
   const upperMat = new THREE.MeshStandardMaterial({ map: bootTexture(0x19c6d0), vertexColors: true, roughness: 0.55, metalness: 0.0, envMapIntensity: 0.3 });
@@ -491,13 +478,6 @@ function makeBoot(side) {
   const collar = new THREE.Mesh(colG, upperMat);
   collar.position.set(0, y0 + 0.011 + 0.07, 0.085); collar.rotation.x = 0.22; body.add(collar);
 
-  // round badge on the outside of the boot
-  BADGE_TEX = BADGE_TEX || badgeTexture();
-  const badge = new THREE.Mesh(new THREE.CircleGeometry(0.017, 20),
-    new THREE.MeshStandardMaterial({ map: BADGE_TEX, roughness: 0.4, envMapIntensity: 0.4 }));
-  badge.position.set(0.042 * mirror, y0 + 0.05, 0.07);
-  badge.rotation.y = mirror * Math.PI / 2;
-  body.add(badge);
 
   // gold studs
   for (const [sx, sz, round] of [[-0.024, -0.1, 0], [0.024, -0.1, 0], [-0.03, -0.04, 0], [0.03, -0.04, 0], [0, -0.07, 0], [-0.022, 0.085, 1], [0.022, 0.085, 1]]) {
