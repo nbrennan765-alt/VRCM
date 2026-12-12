@@ -57,7 +57,7 @@ Edit a file on GitHub (open it, then tap the pencil icon), then commit. Reload t
 | Shoot | Hold Trigger near the ball, then swing through it |
 | Keeper dash | Trigger away from the ball, inside your own box only, 5 s cooldown |
 | Keeper practice shot | Click the left stick |
-| Menu | Hold B (point with a controller, pull trigger) |
+| Menu | Hold Y (left controller) (point with a controller, pull trigger) |
 | Call for the ball (career matches) | A |
 | Ball to your feet | Tap B |
 | Snap turn | Right stick left/right |

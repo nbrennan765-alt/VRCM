@@ -133,10 +133,16 @@ export class Foot {
     return -vn;
   }
 
-  setColor(hex) {
-    const m = this.mesh.userData.upperMat;
+  // Boot design. Each part can be set, ready for a boot shop:
+  //   upper (main colour), accent (side flash + pull tab), panel (laces panel + heel), plate (sole)
+  setColor(hex, design = {}) {
+    const u = this.mesh.userData, m = u.upperMat;
     if (m.map) m.map.dispose();
     m.map = bootTexture(hex); m.needsUpdate = true;
+    const base = new THREE.Color(hex), light = base.r * 0.3 + base.g * 0.59 + base.b * 0.11 > 0.7;
+    u.accentMat.color.set(design.accent ?? (light ? 0x111827 : 0xffffff));
+    u.darkMat.color.set(design.panel ?? base.clone().multiplyScalar(light ? 0.75 : 0.55));
+    u.plateMat.color.set(design.plate ?? 0x0f172a);
   }
 
   sync() {
@@ -238,34 +244,57 @@ function shadeBoot(geo) {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
 }
 
-// Cross-section loft for the boot upper. t: 0 = toe tip, 1 = back of the heel.
+// ---- boot shape (shared by the upper and all the details on it) ----
+// t: 0 = toe tip, 1 = back of the heel. a: 0 = right side, PI/2 = top, PI = left side.
+const BOOT_LEN = 0.27;
+const sstep = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+function bootHalfW(t) {
+  let w = 0.03 + 0.014 * sstep(0.02, 0.3, t) - 0.008 * sstep(0.55, 0.95, t); // widest at the ball of the foot
+  if (t < 0.14) w *= Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.14, 2)));     // rounded toe
+  if (t > 0.93) w *= Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2))); // rounded heel
+  return Math.max(w, 0.0005);
+}
+function bootHeight(t) {
+  let h = 0.026 + 0.03 * sstep(0.08, 0.5, t) + 0.024 * sstep(0.5, 0.85, t);    // toe → instep → ankle
+  if (t < 0.14) h *= 0.35 + 0.65 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.14, 2)));
+  if (t > 0.93) h *= 0.6 + 0.4 * Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2)));
+  return Math.max(h, 0.001);
+}
+function bootSurf(t, a, off, mirror) {
+  const w = bootHalfW(t) + off, h = bootHeight(t) + off, c = Math.cos(a), sn = Math.max(0, Math.sin(a));
+  const tz = 0.004 * Math.sin(t * Math.PI) * mirror; // slight curve toward the big toe
+  return [w * Math.sign(c) * Math.pow(Math.abs(c), 0.55) + tz, h * Math.pow(sn, 0.75), -BOOT_LEN / 2 + t * BOOT_LEN];
+}
+// a patch of the boot surface (stripe, lace panel, heel counter…), lifted 'off' metres
+// aOf(t, k) gives the angle across the patch for k in 0..1 (so patches can curve)
+function bootPatch(t0, t1, aOf, off, mirror, nt = 24, na = 8) {
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i <= nt; i++) for (let j = 0; j <= na; j++) {
+    const t = t0 + (t1 - t0) * i / nt;
+    pos.push(...bootSurf(t, aOf(t, j / na), off, mirror)); uv.push(j / na, i / nt);
+  }
+  const row = na + 1;
+  for (let i = 0; i < nt; i++) for (let j = 0; j < na; j++) {
+    const p = i * row + j, q = p + row;
+    idx.push(p, p + 1, q, q, p + 1, q + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  return geo;
+}
+
+// Cross-section loft for the boot upper.
 function bootUpperGeometry(mirror) {
-  const ST = 44, RS = 26, LEN = 0.27;
-  const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
-  const halfW = (t) => {
-    let w = 0.03 + 0.014 * smooth(0.02, 0.3, t) - 0.008 * smooth(0.55, 0.95, t); // widest at the ball of the foot
-    if (t < 0.14) w *= Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.14, 2)));     // rounded toe
-    if (t > 0.93) w *= Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2))); // rounded heel
-    return w;
-  };
-  const height = (t) => {
-    let h = 0.026 + 0.03 * smooth(0.08, 0.5, t) + 0.024 * smooth(0.5, 0.85, t);    // toe → instep → ankle
-    if (t < 0.14) h *= 0.35 + 0.65 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.14, 2)));
-    if (t > 0.93) h *= 0.6 + 0.4 * Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2)));
-    return h;
-  };
+  const ST = 44, RS = 26, LEN = BOOT_LEN;
+  const halfW = bootHalfW, height = bootHeight;
   const pos = [], uv = [], idx = [];
   for (let i = 0; i <= ST; i++) {
-    const t = i / ST, z = -LEN / 2 + t * LEN;
-    const w = Math.max(halfW(t), 0.0005), h = Math.max(height(t), 0.001);
-    const tz = 0.004 * Math.sin(t * Math.PI) * mirror; // slight curve toward the big toe
+    const t = i / ST;
     for (let j = 0; j <= RS; j++) {
-      // j 0..RS goes round: outer side bottom → over the top → inner side bottom, then flat sole
-      const a = (j / RS) * Math.PI;
-      const c = Math.cos(a), sn = Math.sin(a);
-      const x = w * Math.sign(c) * Math.pow(Math.abs(c), 0.55) + tz;
-      const y = h * Math.pow(sn, 0.75);
-      pos.push(x, y, z); uv.push(j / RS * 2, t * 3);
+      const p = bootSurf(t, (j / RS) * Math.PI, 0, mirror);
+      pos.push(...p); uv.push(j / RS * 2, t * 3);
     }
   }
   const row = RS + 1;
@@ -276,7 +305,7 @@ function bootUpperGeometry(mirror) {
   // flat sole underneath
   const base = pos.length / 3;
   for (let i = 0; i <= ST; i++) {
-    const t = i / ST, z = -LEN / 2 + t * LEN, w = Math.max(halfW(t), 0.0005);
+    const t = i / ST, z = -LEN / 2 + t * LEN, w = halfW(t);
     pos.push(w, 0, z, -w, 0, z); uv.push(0, 0, 0, 0);
   }
   for (let i = 0; i < ST; i++) { const a = base + i * 2, b = a + 2; idx.push(a, b, a + 1, b, b + 1, a + 1); }
@@ -284,6 +313,7 @@ function bootUpperGeometry(mirror) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx); geo.computeVertexNormals();
+  void height;
   return geo;
 }
 
@@ -314,7 +344,7 @@ function makeBoot(side) {
   };
   const toFootSpace = (geo) => { geo.rotateX(-Math.PI / 2); return geo; };
 
-  const plate = new THREE.Mesh(toFootSpace(new THREE.ExtrudeGeometry(foot(0.95), { depth: 0.011, bevelEnabled: false, curveSegments: 12 })), plateMat);
+  const plate = new THREE.Mesh(toFootSpace(new THREE.ExtrudeGeometry(foot(0.95), { depth: 0.013, bevelEnabled: false, curveSegments: 12 })), plateMat);
   plate.position.y = y0; body.add(plate);
 
   // upper: a real football-boot shape, built from cross-sections heel → toe
@@ -323,6 +353,36 @@ function makeBoot(side) {
   shadeBoot(ug);
   const upper = new THREE.Mesh(ug, upperMat);
   upper.position.y = y0 + 0.011; body.add(upper);
+
+  // ---- real-boot details (all original VRCM design, no real brand marks) ----
+  const uy = y0 + 0.011;
+  const det = new THREE.Group(); det.position.y = uy; body.add(det);
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, envMapIntensity: 0.4, side: THREE.DoubleSide });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x0e7f86, roughness: 0.6, envMapIntensity: 0.3, side: THREE.DoubleSide });
+  const laceMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7, side: THREE.DoubleSide });
+  const T = Math.PI / 2;
+  // lace panel / tongue down the middle of the instep
+  det.add(new THREE.Mesh(bootPatch(0.3, 0.66, (t, k) => T - 0.42 + 0.84 * k, 0.0015, mirror, 20, 6), darkMat));
+  // laces: six flat laces across the panel
+  for (let i = 0; i < 6; i++) {
+    const tc = 0.33 + i * 0.058;
+    det.add(new THREE.Mesh(bootPatch(tc - 0.009, tc + 0.009, (t, k) => T - 0.36 + 0.72 * k, 0.0038, mirror, 2, 8), laceMat));
+  }
+  // side detail (original VRCM look): twin pinstripes running along both sides,
+  // parallel to the sole, fading out toward the toe
+  for (const side of [0, 1]) for (const [ac, wdt] of [[0.3, 0.07], [0.44, 0.035]]) {
+    det.add(new THREE.Mesh(bootPatch(0.22, 0.9, (t, k) => {
+      const a = ac - wdt / 2 + wdt * k * Math.min(1, (t - 0.22) / 0.12);
+      return side === 0 ? a : Math.PI - a;
+    }, 0.0012, mirror, 30, 2), accentMat));
+  }
+  // firm heel counter round the back
+  det.add(new THREE.Mesh(bootPatch(0.84, 1.0, (t, k) => 0.05 + (Math.PI - 0.1) * k, 0.0018, mirror, 10, 18), darkMat));
+  // heel pull tab
+  const tab = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.035, 0.006), accentMat);
+  tab.position.set(0, 0.088, 0.121); tab.rotation.x = 0.2; det.add(tab);
+  // toe stitching line
+  det.add(new THREE.Mesh(bootPatch(0.155, 0.165, (t, k) => 0.25 + (Math.PI - 0.5) * k, 0.0014, mirror, 1, 12), darkMat));
 
   // knitted ankle collar (same material) — the sock goes into this
   const colG = new THREE.CylinderGeometry(0.04, 0.045, 0.06, 20, 1);
@@ -356,5 +416,6 @@ function makeBoot(side) {
   glow.rotation.x = -Math.PI / 2; glow.position.y = y0 + 0.01; glow.visible = false;
   grp.add(body);
   grp.userData.body = body; grp.userData.glow = glow; grp.userData.upperMat = upperMat;
+  grp.userData.accentMat = accentMat; grp.userData.darkMat = darkMat; grp.userData.plateMat = plateMat;
   return grp;
 }

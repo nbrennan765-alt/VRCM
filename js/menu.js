@@ -171,7 +171,7 @@ export class Menu {
       btn('Resume match', 56, 200, 440, 112, () => A.resume(), { primary: true });
       btn('Settings', CW - 56 - 440, 200, 440, 112, () => this.go('settings'));
       btn('Quit match', 56, 340, 440, 112, () => this.go('quitconfirm'), { sub: 'The result won\'t count' });
-      text('A = call for the ball · Grip = sprint · Hold B = this menu', CW / 2, CH - 60, 24, '#93c5fd', 'center', '400');
+      text('A = call for the ball · Grip = sprint · Hold Y = this menu', CW / 2, CH - 60, 24, '#93c5fd', 'center', '400');
     } else if (this.screen === 'main') {
       title('VRCM', 'Virtual Reality Career Mode');
       const bw = 440, bh = 112, x1 = 56, x2 = CW - 56 - bw;
@@ -182,7 +182,7 @@ export class Menu {
       btn('Settings', x1, 464, bw, bh, () => this.go('settings'), { sub: 'Calibrate, turning, speed' });
       btn(st.inVR ? 'Exit VR' : 'Exit test mode', x2, 464, bw, bh, () => A.exit(), { sub: 'Back to start screen' });
       g.fillStyle = '#93c5fd'; g.font = '24px sans-serif'; g.textAlign = 'center';
-      g.fillText(st.inVR ? 'Point with a controller and pull the trigger · Hold B to open this menu' : 'Tap a button · Menu button opens this again', CW / 2, CH - 50);
+      g.fillText(st.inVR ? 'Point with a controller and pull the trigger · Hold Y to open this menu' : 'Tap a button · Menu button opens this again', CW / 2, CH - 50);
     }
 
     if (this.screen === 'quitconfirm') {

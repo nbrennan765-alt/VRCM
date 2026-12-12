@@ -108,7 +108,7 @@ const menu = new Menu(scene, {
     bootHeight: calib.data.heightTrim, reach: prefs.reach, sound: prefs.sound, quality: prefs.quality,
   }),
   click: () => sound.tick(),
-  freePlay: () => { menu.close(); placeForRole(); flash(G.mode === 'vr' ? 'Free play · hold B for the menu' : 'Free play', '#93c5fd', 3); },
+  freePlay: () => { menu.close(); placeForRole(); flash(G.mode === 'vr' ? 'Free play · hold Y for the menu' : 'Free play', '#93c5fd', 3); },
   setMap: (id) => { loadMap(id); placeForRole(); menuReopen(); },
   setRole: (r) => { prefs.role = r; savePrefs(); applyPrefs(); },
   setBoot: (i) => { prefs.boot = i; savePrefs(); applyPrefs(); },
@@ -421,14 +421,18 @@ function stepVR(dt) {
     if (G.recalT <= 0) calib.capture(input, headWorld, G.bodyYaw, rig.rotation.y);
   }
 
-  // --- B: tap = ball to your feet, hold = open/close the menu ---
-  if (Rh.down(BTN.B)) {
+  // --- LEFT Y: hold = open/close the menu (the Quest's own ≡ button is reserved by the
+  //     browser, so Y next to it does the job). Tap Y = gloves/feet for keepers (below).
+  G.yTap = false;
+  if (Lh.down(BTN.B)) {
     G.bHold += dt;
-    if (G.bHold >= 0.6 && !G.bToggled) { G.bToggled = true; if (menu.isOpen) menu.close(); else openMenu('main'); }
+    if (G.bHold >= 0.5 && !G.bToggled) { G.bToggled = true; if (menu.isOpen) menu.close(); else openMenu('main'); }
   } else {
-    if (Rh.released(BTN.B) && G.bHold < 0.6 && !menu.isOpen && !G.match) ballToFeet();
+    if (Lh.released(BTN.B) && G.bHold < 0.5) G.yTap = true;
     G.bHold = 0; G.bToggled = false;
   }
+  // --- RIGHT B: tap = ball to your feet (free play) ---
+  if (Rh.pressed(BTN.B) && !menu.isOpen && !G.match) ballToFeet();
 
   const isKeeper = CONFIG.role === 'keeper';
   const inBox = inOwnBox(headWorld.x, headWorld.z);
@@ -438,10 +442,10 @@ function stepVR(dt) {
 
   // --- goalkeepers: Y switches between gloves and feet ---
   if (!isKeeper) { if (gloves.held) gloves.release(ball); gloves.on = false; }
-  else if (Lh.pressed(BTN.B) && !menu.isOpen) {
+  else if (G.yTap && !menu.isOpen) {
     if (gloves.held) gloves.release(ball);
     gloves.on = !gloves.on;
-    flash(gloves.on ? 'Gloves on · TRIGGER to catch · Y for feet' : 'Feet · Y for gloves', '#b9f6ca', 1.6);
+    flash(gloves.on ? 'Gloves on · TRIGGER to catch · tap Y for feet' : 'Feet · tap Y for gloves', '#b9f6ca', 1.6);
   }
   gloves.setVisible(gloves.on && !menu.isOpen);
 
@@ -763,7 +767,7 @@ function hudUpdate(dt, { carry, isKeeper, inBox }) {
       : G.mode === 'desktop'
       ? (isKeeper ? 'Q / DASH in your box · KICK near the ball' : 'Hold KICK near the ball · look up to lift it')
       : !calib.data.done ? 'Arms down, hold A + X to calibrate'
-      : isKeeper ? 'Trigger: dash in box · L-stick click: shot · hold B: menu' : 'Left stick run · Grip sprint · hold B: menu',
+      : isKeeper ? 'Trigger: dash in box · L-stick click: shot · hold Y: menu' : 'Left stick run · Grip sprint · hold Y: menu',
   });
 }
 
