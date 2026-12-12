@@ -633,7 +633,9 @@ function startMatch() {
     styles: [{ style: club.style, trait: club.trait, id: club.id }, { style: opp.style, trait: opp.trait, id: opp.id }],   // each club plays its own way
     strengths: [levelStrength(D.strengths[club.id], DIFFICULTY[D.difficulty || 'expert'].mine), levelStrength(D.strengths[opp.id], DIFFICULTY[D.difficulty || 'expert'].theirs)],
     onGoal: (team, sc, late) => goalFx(team === 0 ? 1 : -1, late),
-    onWhistle: () => sound.whistle(true),
+    onWhistle: (k) => sound.whistle(k !== 'foul' && k !== 'offside'),   // fouls/offside: a short whistle
+    // your penalty: you're put behind the ball, facing the goal
+    onPenalty: (team, spot, youTake) => { if (youTake) { setPlayer(spot.x - 2.2, spot.z, -Math.PI / 2); loco.stop(); flash('Your penalty! Walk up and shoot', '#fde047', 3); } },
     // every kick-off (start, after a goal, second half): you go back to your position
     onKickoff: (team) => { if (G.match) userToKickoff(team); },
     onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7),
@@ -1088,7 +1090,7 @@ function hudUpdate(dt, { carry, isKeeper, inBox }) {
     carrying: carry, ballSprint: loco.ballSprint, inBox, dashCool: loco.dashCool,
     lastKick: G.lastKick, calibProgress: calib.progress || 0, message, messageColor: color,
     hint: online.active ? online.hudLine()
-      : G.match ? `${matchLine()} · A: call for ball`
+      : G.match ? `${matchLine()} · ${G.match.lastTouch.team === 0 && G.match.isOffside(0, { pos: headWorld }) ? 'YOU ARE OFFSIDE · step back' : 'A: call for ball'}`
       : G.mode === 'desktop'
       ? (isKeeper ? 'Q / DASH in your box · KICK near the ball' : 'Hold KICK near the ball · look up to lift it')
       : !calib.data.done ? 'Arms down, hold A + X to calibrate'

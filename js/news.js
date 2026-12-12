@@ -2,9 +2,19 @@
 // news.js — the version number and "What's new" for players.
 // Add the newest update at the TOP. Plain words, no code.
 // ============================================================
-export const VERSION = '0.3';
+export const VERSION = '0.4';
 
 export const NEWS = [
+  {
+    title: 'Version 0.4',
+    items: [
+      'OFFSIDE: if a team-mate passes to someone who is past the second-last defender (in the other half, ahead of the ball), the ref blows · free kick to the other team · not from throw-ins, goal kicks or corners · the HUD tells you when YOU are offside',
+      'FOULS: a mistimed tackle takes the player instead of the ball · he falls over, whistle, free kick',
+      'FREE KICKS: for 3 seconds everyone walks back from the ball, so nobody is closer than 9.15 m · near goal the other team lines up a WALL · AI takers curl it over the wall or pass',
+      'PENALTIES: a foul in the box = penalty! · everyone waits outside the box · if you are our striker, it is YOUR penalty',
+      'Defenders now hold a proper line (no more standing on the goal line) and strikers play on the last defender\'s shoulder',
+    ],
+  },
   {
     title: 'Version 0.3',
     items: [

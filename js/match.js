@@ -298,9 +298,24 @@ export class Match {
       z += (bz - z) * 0.22;
       const maxX = { GK: -L / 2 + 2, DEF: 8 * K, MID: 30 * K, FWD: L / 2 - 8 }[LINE[slot]];
       x = clamp(x, -L / 2 + 4, maxX);
-      if (LINE[slot] === 'DEF') x = Math.max(x, -L / 2 + 6);
+      // defenders hold a line (about the edge of the box) instead of standing on the goal line —
+      // they only drop deeper when the ball is closer to goal than that
+      if (LINE[slot] === 'DEF') x = Math.max(x, Math.min(-L / 2 + 18, bx - 3), -L / 2 + 6);
+      // forwards play on the shoulder of the last defender when we attack…
+      if (this.offLine && attacking && LINE[slot] === 'FWD') x = Math.min(maxX, Math.max(x, this.offLine[team] - 1.3));
+      // …and try to stay onside (mostly — now and then one drifts too far)
+      if (this.offLine && slot !== 0) x = Math.min(x, this.offLine[team] - 0.8 + (LINE[slot] === 'FWD' ? this.drift(team, slot) : 0));
     }
     return out.set(x * d, 0, z * d);
+  }
+
+  // how far a forward is drifting past the offside line right now (re-rolled every ~4 s)
+  drift(team, slot) {
+    const k = team * 11 + slot, now = this.clock;
+    this.drifts = this.drifts || {};
+    const D = this.drifts[k];
+    if (!D || now > D.until) this.drifts[k] = { v: Math.random() < 0.4 ? rnd(0.8, 3) : rnd(-1, 0), until: now + rnd(3, 6) };
+    return this.drifts[k].v;
   }
 
   // all players of a team (AI + you), for passing decisions
@@ -308,6 +323,115 @@ export class Match {
     const list = this.players.filter((p) => p.team === team);
     if (team === 0 && user) list.push(user);
     return list;
+  }
+
+  // ---------- OFFSIDE (0.4) ----------
+  // The line for `team`'s attackers, measured forwards (attacking direction = +): the 2nd-last
+  // opponent (the keeper counts), but never behind the ball or the halfway line.
+  offsideLine(team) {
+    const d = this.dir(team), xs = [];
+    for (const q of this.players) if (q.team !== team) xs.push(q.pos.x * d);
+    if (team === 1 && this.lastUser) xs.push(this.lastUser.pos.x * d);   // YOU defend for team 0
+    xs.sort((a, b) => b - a);
+    const bx = this.ballRef ? this.ballRef.pos.x * d : 0;
+    return Math.max(0, xs[1] ?? 0, bx);
+  }
+  // who is offside right now, if `passer` plays it (not the passer himself, not keepers)
+  offsideSnapshot(team, passer) {
+    const d = this.dir(team), line = this.offsideLine(team), set = new Set();
+    for (const m of this.mates(team, this.lastUser)) {
+      if (m === passer || m.gk) continue;
+      const x = m.pos.x * d;
+      if (x > 0 && x > line + 0.3) set.add(m);
+    }
+    // now and then the striker forgets he's offside and goes for it anyway (then the ref blows)
+    return { team, set, mistake: Math.random() < 0.3 };
+  }
+  isOffside(team, m) { const d = this.dir(team); return m.pos.x * d > 0 && m.pos.x * d > this.offsideLine(team) + 0.3; }
+  callOffside(who, team) {
+    const spot = who.pos.clone();
+    this.say(who === this.lastUser ? 'OFFSIDE! (you were offside)' : 'Offside!');
+    this.o.onWhistle?.('offside');
+    this.setFreeKick(1 - team, spot);
+  }
+
+  // ---------- FOULS (0.4) ----------
+  // a mistimed tackle: the player who had the ball falls over (AI), whistle, free kick
+  // to the fouled team — or a PENALTY if it happened in the penalty box.
+  foul(offender, victim, victimIsUser, ball) {
+    const team = victimIsUser ? 0 : victim.team;
+    const spot = ball.pos.clone();
+    if (!victimIsUser) { victim.fallT = 1.9; victim.fallDir = Math.random() < 0.5 ? -1 : 1; victim.vel.set(0, 0, 0); }
+    offender.cool = 1.4; offender.vel.multiplyScalar(0.3);
+    const d = this.dir(team);
+    const inBox = spot.x * d > L / 2 - 16.5 && Math.abs(spot.z) < 20.16;
+    this.o.onWhistle?.('foul');
+    this.o.onFoul?.(team, inBox, victimIsUser);
+    if (inBox) { this.setPenalty(team); this.say('PENALTY!'); }
+    else { this.setFreeKick(team, spot); this.say(victimIsUser ? 'You were fouled! Free kick' : 'Foul! Free kick'); }
+  }
+
+  // free kick: everyone walks away from the ball for 3 seconds (so the wall is 9.15 m away),
+  // and near goal the defending team lines up a wall between the ball and the goal
+  setFreeKick(team, spot) {
+    spot = new THREE.Vector3(clamp(spot.x, -L / 2 + 1, L / 2 - 1), CONFIG.ball.radius, clamp(spot.z, -W / 2 + 1, W / 2 - 1));
+    const taker = this.players.filter((p) => p.team === team && !p.gk && !(p.fallT > 0))
+      .sort((a, b) => a.pos.distanceTo(spot) - b.pos.distanceTo(spot))[0];
+    const d = this.dir(team), goal = new THREE.Vector3(d * L / 2, 0, 0);
+    const toGoal = Math.hypot(goal.x - spot.x, spot.z);
+    for (const p of this.players) p.wallPos = null;
+    if (toGoal < 34) {
+      const u = goal.clone().sub(spot).setY(0).normalize(), side = new THREE.Vector3(-u.z, 0, u.x);
+      const c = spot.clone().addScaledVector(u, 9.15); c.y = 0;
+      const n = toGoal < 24 ? 4 : 3;
+      const defs = this.players.filter((p) => p.team !== team && !p.gk)
+        .sort((a, b) => a.pos.distanceTo(c) - b.pos.distanceTo(c)).slice(0, n);
+      defs.forEach((p, i) => { p.wallPos = c.clone().addScaledVector(side, (i - (n - 1) / 2) * 0.62); });
+    }
+    this.restart = { kind: 'free', team, spot, t: 3.3, back: 3, taker, toGoal };
+    this.frozen = true; this.shot = null; this.held = null; this.offside = null;
+  }
+  setPenalty(team) {
+    const d = this.dir(team), spot = new THREE.Vector3(d * (L / 2 - 11), CONFIG.ball.radius, 0);
+    const youTake = team === 0 && this.o.userSlot === 9;   // you're our striker: it's YOUR penalty
+    const taker = youTake ? null : (this.players.find((p) => p.team === team && p.slot === 9 && !(p.fallT > 0))
+      || this.players.filter((p) => p.team === team && !p.gk).sort((a, b) => a.pos.distanceTo(spot) - b.pos.distanceTo(spot))[0]);
+    this.o.onPenalty?.(team, spot, youTake);
+    for (const p of this.players) p.wallPos = null;
+    this.restart = { kind: 'penalty', team, spot, t: 3.6, back: 3, taker, toGoal: 11 };
+    this.frozen = true; this.shot = null; this.held = null; this.offside = null;
+  }
+  // where a player goes while a free kick / penalty is set up
+  setPieceTarget(p, R) {
+    const mine = p.team === R.team, d = this.dir(R.team);
+    if (R.kind === 'penalty') {
+      if (p.gk && !mine) return new THREE.Vector3(d * (L / 2 - 0.4), 0, 0);   // keeper on his line
+      if (p.gk) return null;
+      // everyone else: outside the box, behind the penalty spot
+      const bx = d * (L / 2 - 18.5 - (p.slot % 3) * 1.5);
+      return new THREE.Vector3(Math.abs(p.pos.x) > L / 2 - 18 && Math.sign(p.pos.x) === d ? bx : p.pos.x, 0, clamp(p.pos.z, -16, 16));
+    }
+    if (p.wallPos) return p.wallPos;
+    const away = p.pos.clone().sub(R.spot).setY(0), dist = away.length();
+    if (!mine && dist < 9.6) return R.spot.clone().addScaledVector(away.normalize(), 9.8).setY(0);   // walk back 10 yards
+    if (mine && dist < 2.5) return R.spot.clone().addScaledVector(away.normalize(), 3).setY(0);
+    return null;   // far enough away: stay
+  }
+  // after the 3 seconds: nobody from the other team is allowed nearer than 9.15 m
+  holdSetPieceLines() {
+    const R = this.restart; if (!R || (R.kind !== 'free' && R.kind !== 'penalty') || R.back > 0) return;
+    const d = this.dir(R.team);
+    for (const p of this.players) {
+      if (p === R.taker) continue;
+      if (R.kind === 'penalty') {
+        if (p.gk && p.team !== R.team) continue;
+        if (Math.sign(p.pos.x) === d && Math.abs(p.pos.x) > L / 2 - 17.5 && Math.abs(p.pos.z) < 21) p.pos.x = d * (L / 2 - 17.5);
+        continue;
+      }
+      if (p.team === R.team) continue;
+      const dx = p.pos.x - R.spot.x, dz = p.pos.z - R.spot.z, dist = Math.hypot(dx, dz);
+      if (dist < 9.15 && dist > 0.01) { p.pos.x = R.spot.x + (dx / dist) * 9.15; p.pos.z = R.spot.z + (dz / dist) * 9.15; }
+    }
   }
 
   // ---------- kick-offs & restarts ----------
@@ -332,7 +456,8 @@ export class Match {
     const near = this.players.filter((p) => p.team === team && (kind === 'goalkick' ? p.gk : !p.gk))
       .sort((a, b) => a.pos.distanceTo(spot) - b.pos.distanceTo(spot))[0];
     this.restart = { kind, team, spot, t: 1.6, taker: near };
-    this.frozen = true; this.shot = null;
+    this.frozen = true; this.shot = null; this.offside = null;
+    for (const p of this.players) p.wallPos = null;
     this.say({ throw: 'Throw-in', corner: 'Corner', goalkick: 'Goal kick' }[kind]);
   }
 
@@ -350,6 +475,12 @@ export class Match {
     if (this.frozen && this.restart && this.restart.team === 0) { this.frozen = false; this.restart = null; }
   }
   registerTouch(team, user, p, t) {
+    // OFFSIDE: a team-mate played it, and this player was offside at that moment → free kick to the other team
+    const who = user ? this.lastUser : p, O = this.offside;
+    if (O && O.team === team && who && O.set.has(who) && !this.restart) { this.callOffside(who, O.team); return; }
+    const exempt = this.noOffsideTouch || (this.restart && ['throw', 'corner', 'goalkick', 'kickoff'].includes(this.restart.kind));
+    this.noOffsideTouch = false;
+    this.offside = exempt ? null : this.offsideSnapshot(team, who);
     if (this.koTaker && (user || p !== this.koTaker)) this.koTaker = null; // someone else touched it: taker can play again
     this.lastTouch = { team, user, p, t };
     const prev = this.touches[this.touches.length - 1];
@@ -451,7 +582,7 @@ export class Match {
     // long-ball teams: defenders and midfielders look for the striker first, every time
     if (st.target >= 0 && p.line !== 'FWD' && Math.random() < 0.75) {
       const t = this.mates(p.team, user).find((m) => m !== p && (m === user ? this.o.userSlot : m.slot) === st.target);
-      if (t && (t.pos.x - p.pos.x) * d > 6 && Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z) < st.passMax) return this.pass(p, ball, t, time, user);
+      if (t && !this.isOffside(p.team, t) && (t.pos.x - p.pos.x) * d > 6 && Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z) < st.passMax) return this.pass(p, ball, t, time, user);
     }
     // pass?
     const pressured = nearestOpp < 3;
@@ -462,6 +593,7 @@ export class Match {
         const dist = Math.hypot(m.pos.x - p.pos.x, m.pos.z - p.pos.z);
         if (dist < st.passMin || dist > st.passMax) continue;
         const slot = m === user ? this.o.userSlot : m.slot;
+        if (this.isOffside(p.team, m) && Math.random() < 0.72 / Math.max(1, p.ai.error * 0.8)) continue;   // he is offside (they sometimes miss it)
         const progress = (m.pos.x - p.pos.x) * d;
         const open = Math.min(...opps.map((o) => Math.hypot(o.pos.x - m.pos.x, o.pos.z - m.pos.z)));
         let s = progress * 0.8 * st.forward + Math.min(open, 8) * 1.2 * st.open - dist * 0.06 * st.short + (m === user ? 3 : 0) + rnd(0, 3);
@@ -488,7 +620,7 @@ export class Match {
 
   // ---------- main update (call before ball physics) ----------
   update(dt, ball, user, time) {
-    this.lastUser = user;
+    this.lastUser = user; this.ballRef = ball;
     if (this.finished) return;
     this.msgT = Math.max(0, this.msgT - dt);
     this.callT = Math.max(0, (this.callT || 0) - dt);
@@ -502,6 +634,10 @@ export class Match {
     if (minute >= 90) { this.finished = true; this.frozen = true; this.say('Full time'); this.o.onWhistle?.('full'); return; }
     this.minute = minute;
 
+    if (this.pendingKickoff) {
+      this.pendingKickoff.t -= dt;
+      if (this.pendingKickoff.t <= 0) { const t = this.pendingKickoff.team; this.pendingKickoff = null; this.kickoff(t); }
+    }
     if (this.koUserCheck > 0) {
       this.koUserCheck--;
       if (ball.vel.x * this.dir(0) > 0.3) { this.koUserCheck = 0; this.kickoff(0); this.say('Kick-off must be passed BACK — retake'); }
@@ -510,7 +646,7 @@ export class Match {
     const R = this.restart;
     if (R) {
       ball.pos.copy(R.spot); ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);
-      R.t -= dt;
+      R.t -= dt; if (R.back > 0) R.back -= dt;
       if (R.taker) R.taker.pos.lerp(new THREE.Vector3(R.spot.x - this.dir(R.team) * 0.7, 0, R.spot.z), Math.min(1, dt * 3));
       const userTakes = R.team === 0 && (!R.taker || (user && user.pos.distanceTo(R.spot) < R.taker.pos.distanceTo(R.spot)));
       if (R.t <= 0 && !userTakes && R.taker) this.takeRestart(R, ball, user, time);
@@ -540,6 +676,17 @@ export class Match {
       if (team === 0 && user && user.pos.distanceTo(pred) < bd - 1) best = null;
       chaser[team] = best;
     }
+    // (a player caught offside by the last pass doesn't chase it — a team-mate does, if one can)
+    const O = this.offside;
+    for (let team = 0; team < 2; team++) {
+      if (!O || O.mistake || O.team !== team || !chaser[team] || !O.set.has(chaser[team])) continue;
+      let best = null, bd = 1e9;
+      for (const p of this.players) {
+        if (p.team !== team || p.gk || O.set.has(p) || p.fallT > 0) continue;
+        const d = p.pos.distanceTo(pred); if (d < bd) { bd = d; best = p; }
+      }
+      chaser[team] = best;
+    }
     // high-press teams: a SECOND player closes down when the other team has it in their own half
     const presser = [null, null];
     for (let team = 0; team < 2; team++) {
@@ -553,6 +700,7 @@ export class Match {
     }
     const possTeam = this.lastTouch.team;
     const tmp = new THREE.Vector3();
+    this.offLine = [this.offsideLine(0), this.offsideLine(1)];   // attackers try to stay onside
     if (this.celeb) this.celeb.t += dt;
     for (const p of this.players) {
       p.cool = Math.max(0, p.cool - dt); p.receiveT = Math.max(0, (p.receiveT || 0) - dt);
@@ -560,12 +708,25 @@ export class Match {
       if (p.jumpT > 0) { p.jumpT -= dt; if (p.jumpT <= 0) { p.jumpT = 0; p.jumpY = 0; p.headed = false; } }
       // after a goal: celebrate (or trudge back)
       if (this.celeb) { this.celebrate(p, dt, user, ball); continue; }
+      // fouled: lying on the grass for a moment
+      if (p.fallT > 0) { p.fallT -= dt; p.vel.set(0, 0, 0); this.animate(p, ball, dt); continue; }
       let target, run = false;
-      if (p.gk) target = this.keeper(p, ball, dt, time);
+      const setPiece = R && (R.kind === 'free' || R.kind === 'penalty');
+      if (setPiece && R.taker !== p && (!p.gk || R.kind === 'penalty')) {
+        // free kick / penalty: walk away from the ball (10 yards), or into the wall
+        target = this.setPieceTarget(p, R);
+        if (p.gk && !target) target = this.keeper(p, ball, dt, time);
+        if (target) this.steer(p, target, p.wallPos ? Math.min(p.speed, 5) : 3.2, dt);
+        target = null;
+      }
+      else if (p.gk) target = this.keeper(p, ball, dt, time);
       else if (R && R.taker === p) target = null;
       else if (chaser[p.team] === p && !R && !this.held) { target = pred.clone(); run = true; }
       else if (presser[p.team] === p && !R && !this.held) { target = pred.clone().lerp(p.pos, 0.15); run = true; }
-      else { target = this.homePos(p.team, p.slot, tmp, ball.pos, possTeam === p.team).clone(); run = p.pos.distanceTo(target) > 8; }
+      else {
+        target = this.homePos(p.team, p.slot, tmp, ball.pos, possTeam === p.team).clone();
+        run = p.pos.distanceTo(target) > (p.line === 'FWD' && possTeam === p.team ? 3 : 8);   // forwards sprint up to the line when we attack
+      }
       if (target) this.steer(p, target, run ? p.speed : Math.min(p.speed, 5), dt);
       // separation from teammates
       for (const q of this.players) if (q !== p && q.team === p.team) {
@@ -583,6 +744,9 @@ export class Match {
           const lt = this.lastTouch;
           const carrier = lt.team !== p.team && time - lt.t < 0.8 ? (lt.user ? user : lt.p) : null;
           if (carrier && Math.hypot(carrier.pos.x - ball.pos.x, carrier.pos.z - ball.pos.z) < 1.6) {
+            // FOUL: sometimes the tackle is mistimed and takes the player instead of the ball
+            const foulP = 0.22 * this.style[p.team].tackleMul * (lt.user ? 0.8 : 1);
+            if (Math.random() < foulP) { this.foul(p, carrier, !!lt.user, ball); this.animate(p, ball, dt); continue; }
             const chance = clamp(lt.user ? 0.3 : 0.4 + (p.skill - carrier.skill) * 0.02, 0.15, 0.7) * p.ai.tackle * this.style[p.team].tackleMul;
             if (Math.random() > chance) { p.cool = 0.7; this.animate(p, ball, dt); continue; }
           }
@@ -594,6 +758,7 @@ export class Match {
     }
     // kick-off: everyone stays in their own half (after moving, so nobody sneaks over)
     if (R && R.kind === 'kickoff') { this.holdKickoffLines(); for (const p of this.players) p.mesh.position.set(p.pos.x, 0, p.pos.z); }
+    if (R && (R.kind === 'free' || R.kind === 'penalty')) { this.holdSetPieceLines(); for (const p of this.players) if (!(p.fallT > 0)) p.mesh.position.set(p.pos.x, p.jumpY || 0, p.pos.z); }
     // keep everyone on the pitch
     for (const p of this.players) { p.pos.x = clamp(p.pos.x, -L / 2 - 1, L / 2 + 1); p.pos.z = clamp(p.pos.z, -W / 2 - 1, W / 2 + 1); }
     // body colliders follow the players
@@ -673,6 +838,14 @@ export class Match {
     // keepers stretch out when diving
     p.mesh.rotation.z = p.gk && p.dive ? THREE.MathUtils.lerp(p.mesh.rotation.z, Math.sign(p.vel.z * this.dir(p.team) || 1) * 0.9, dt * 6) : THREE.MathUtils.lerp(p.mesh.rotation.z, 0, dt * 6);
     p.mesh.position.set(p.pos.x, p.jumpY || 0, p.pos.z);
+    if (p.fallT > 0) {   // fouled: on the floor (falls over, then gets back up)
+      const k = Math.min(1, (1.9 - p.fallT) / 0.25) * Math.min(1, p.fallT / 0.35);
+      p.mesh.rotation.x = THREE.MathUtils.lerp(0, 1.45 * (p.fallDir || 1), k);
+      p.mesh.position.y = 0.12 * k;
+      legs[0].hip.rotation.x = legs[1].hip.rotation.x = 0; legs[0].knee.rotation.x = 0.3 * k; legs[1].knee.rotation.x = 0.6 * k;
+      arms[0].rotation.x = arms[1].rotation.x = -1.2 * k;
+      return;
+    } else if (p.mesh.rotation.x !== 0 && !this.celeb) p.mesh.rotation.x = 0;
     if (p.jumpY > 0.02) {   // in the air: knees tucked, arms up for balance
       const k = Math.min(1, p.jumpY / 0.3);
       legs[0].knee.rotation.x = legs[1].knee.rotation.x = 0.7 * k; legs[0].hip.rotation.x = legs[1].hip.rotation.x = -0.25 * k;
@@ -849,11 +1022,33 @@ export class Match {
       if (back) back.receiveT = 1.5;
       this.kickTo(p, ball, target, 10, 0.2, time);
       this.koTaker = p; p.cool = 1.2;
+    } else if (R.kind === 'penalty') {
+      // a penalty: low or high, into a corner
+      const gx = d * (L / 2 + 0.5), side = Math.random() < 0.5 ? -1 : 1, tz = side * rnd(1.6, GW / 2 - 0.45), ty = rnd(0.3, 2.0);
+      const sp = clamp(20 + (p.skill - 60) * 0.15, 19, 27), dist = Math.hypot(gx - ball.pos.x, tz - ball.pos.z), t = dist / sp;
+      this.kickTo(p, ball, new THREE.Vector3(gx, 0, tz), sp, (ty - ball.pos.y) / t + 0.5 * G * t * 0.85, time);
+      this.shot = { team: p.team, decided: false };
+    } else if (R.kind === 'free') {
+      const st = this.style[R.team];
+      if (R.toGoal < 30 && Math.random() < Math.min(0.9, 0.6 * st.shootMul)) {
+        // free kick at goal: up over the wall, curling into the top corner
+        const gx = d * (L / 2 + 0.5), tz = (Math.random() < 0.5 ? -1 : 1) * rnd(1.4, GW / 2 - 0.5);
+        const sp = clamp(19 + (p.skill - 60) * 0.12, 18, 25), dist = Math.hypot(gx - ball.pos.x, tz - ball.pos.z), t = dist / sp;
+        this.kickTo(p, ball, new THREE.Vector3(gx, 0, tz), sp, (rnd(1.5, 2.2) - ball.pos.y) / t + 0.5 * G * t * 0.9, time);
+        ball.spin.set(0, -Math.sign(tz) * d * rnd(8, 14), 0);   // curl it round the wall
+        this.shot = { team: p.team, decided: false };
+      } else {
+        const m = nearest.find((q) => !this.isOffside(R.team, q) && q.pos.distanceTo(p.pos) > 6) || nearest[0];
+        if (m) this.pass(p, ball, m, time, user); else this.lob(p, ball, new THREE.Vector3(p.pos.x + d * 25, 0, p.pos.z), time, 18);
+      }
     } else if (R.kind === 'throw') {
+      this.noOffsideTouch = true;   // no offside from a throw-in, corner or goal kick
       this.lob(p, ball, (nearest[0] || p).pos, time, 11);
     } else if (R.kind === 'corner') {
+      this.noOffsideTouch = true;
       this.lob(p, ball, new THREE.Vector3(d * (L / 2 - rnd(6, 11)), 0, rnd(-7, 7)), time, 20);
     } else { // goal kick: depends on the style (long to the striker, short to a defender, or a long ball forward)
+      this.noOffsideTouch = true;
       const st = this.style[R.team];
       if (st.target >= 0 || st.short > 2) this.distribute(p, ball, time, user, 22);
       else { const fw = mates.filter((m) => m.line !== 'DEF'); this.lob(p, ball, (fw[(Math.random() * fw.length) | 0] || p).pos, time, 22); }
@@ -883,8 +1078,8 @@ export class Match {
       this.startCelebration(team, aiScorer, scorer === 'you', late, side, this.lastUser);
       this.frozen = true;
       this.restart = { kind: 'wait', team: 1 - team, spot: new THREE.Vector3(0, r, 0), t: 99, taker: null };
-      const wait = late ? 6500 : 4000;   // late goals: a much longer party
-      this.celebEnd = setTimeout(() => { if (!this.finished) this.kickoff(1 - team); }, wait);
+      // kick-off after the celebration (game time, so it also works when paused / in tests)
+      this.pendingKickoff = { team: 1 - team, t: late ? 6.5 : 4 };   // late goals: a much longer party
       return;
     }
     if (Math.abs(p.z) > W / 2 + r) {
