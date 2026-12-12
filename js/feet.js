@@ -14,6 +14,29 @@ const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), n = new THREE.Vector3(
   heel = new THREE.Vector3(), toe = new THREE.Vector3(), cp = new THREE.Vector3(),
   effV = new THREE.Vector3(), vrel = new THREE.Vector3(), vt = new THREE.Vector3(), J = new THREE.Vector3();
 
+const bootEuler = new THREE.Euler(), bootQ = new THREE.Quaternion(), cpTmp = new THREE.Vector3(), segD = new THREE.Vector3();
+// closest point on segment a-b to p (into out); returns how far along (0..1)
+function closestParam(a, b, p, out) {
+  segD.subVectors(b, a);
+  const L2 = segD.lengthSq();
+  const u = L2 > 1e-9 ? Math.min(1, Math.max(0, segD.dot(out.subVectors(p, a)) / L2)) : 0;
+  out.copy(a).addScaledVector(segD, u);
+  return u;
+}
+// The boot hitbox, built from the same shape as the boot model (scaled 1.15 like the model).
+// Points along the boot heel → toe, each with a radius that fits the boot's height there.
+let BOOT_PARTS = null;
+function bootParts() {
+  if (BOOT_PARTS) return BOOT_PARTS;
+  const S = 1.15, soleTop = -F.radius + 0.015, margin = 0.008; // small margin for tracking wobble
+  BOOT_PARTS = [0.04, 0.2, 0.42, 0.66, 0.9].map((t) => {
+    const h = bootHeight(t) * S, w = bootHalfW(t) * S;
+    const r = Math.min(h / 2, w) + margin;
+    return { p: new THREE.Vector3(0, soleTop + Math.max(r - margin, h / 2) - 0.004, S * (-BOOT_LEN / 2 + t * BOOT_LEN)), r };
+  });
+  return BOOT_PARTS;
+}
+
 export class Foot {
   constructor(scene, side /* 'left' | 'right' */) {
     this.side = side;
@@ -51,7 +74,7 @@ export class Foot {
     this.cool = Math.max(0, this.cool - dt);
   }
 
-  totalPitch() { return this.pitch + (this.power ? -0.45 : 0); } // power stance = toe down
+  totalPitch() { return this.pitch + (this.power ? -0.05 : 0); } // power stance = toe pointed a touch
 
   // Collider segment (heel → toe) at a point t∈[0,1] through this frame.
   // It follows the boot exactly: same yaw, same tilt as the model you see.
@@ -67,16 +90,28 @@ export class Foot {
   // One physics substep against the ball. Returns contact speed (m/s) or 0.
   // Checks the boot first, then the sock/shin (the shin can block and knock the ball too).
   collide(ball, t, rigVel) {
-    this.segmentAt(t);
-    let r = F.radius, shin = false;
-    closestOnSegment(heel, toe, ball.pos, cp);
-    n.subVectors(ball.pos, cp);
-    let d = n.length();
-    if (d >= ball.r + r && this.hasShin) {
-      closestOnSegment(this.shinA, this.shinB, ball.pos, cp);
-      n.subVectors(ball.pos, cp);
-      d = n.length(); r = F.shinRadius; shin = true;
+    // Hitbox = the boot's real shape (like VRFS): a chain of capsules that is low and thin
+    // at the toe, taller over the laces and at the heel, tilted and turned with the boot.
+    const c = v2.lerpVectors(this.prev, this.pos, t);
+    bootEuler.set(this.totalPitch(), this.yaw, 0, 'YXZ'); bootQ.setFromEuler(bootEuler);
+    const parts = bootParts();
+    let best = -1, r = 0, shin = false;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const A = parts[i], B = parts[i + 1];
+      heel.copy(A.p).applyQuaternion(bootQ).add(c);
+      toe.copy(B.p).applyQuaternion(bootQ).add(c);
+      const u = closestParam(heel, toe, ball.pos, cpTmp);
+      const rr = A.r + (B.r - A.r) * u;
+      const pen = ball.r + rr - cpTmp.distanceTo(ball.pos);
+      if (pen > best) { best = pen; r = rr; cp.copy(cpTmp); }
     }
+    if (best <= 0 && this.hasShin) {
+      closestOnSegment(this.shinA, this.shinB, ball.pos, cpTmp);
+      const pen = ball.r + F.shinRadius - cpTmp.distanceTo(ball.pos);
+      if (pen > 0) { best = pen; r = F.shinRadius; shin = true; cp.copy(cpTmp); }
+    }
+    n.subVectors(ball.pos, cp);
+    const d = n.length();
     const min = ball.r + r;
     if (d >= min || d < 1e-6) return 0;
     n.divideScalar(d);
@@ -93,7 +128,7 @@ export class Foot {
     const swing = v1.subVectors(this.vel, rigVel).length();
     const hard = THREE.MathUtils.smoothstep(swing, 2.0, 6.5);
     const full = F.powerGain * (0.8 + 0.45 * shoot);
-    const gain = shin ? 1.0 : this.power ? full : THREE.MathUtils.lerp(F.touchGain, full * 0.88, hard);
+    const gain = shin ? 1.0 : this.power ? full * 1.1 : THREE.MathUtils.lerp(F.touchGain, full * 0.88, hard);
     effV.subVectors(this.vel, rigVel).multiplyScalar(gain).add(rigVel);
 
     vrel.subVectors(ball.vel, effV);
@@ -150,7 +185,7 @@ export class Foot {
     this.shadow.visible = this.visible;
     this.mesh.position.copy(this.pos);
     this.mesh.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
-    this.mesh.userData.body.rotation.x = this.power ? -0.45 : 0; // toe down in power stance
+    this.mesh.userData.body.rotation.x = this.power ? -0.05 : 0; // toe pointed in power stance (matches the hitbox)
     const gl = this.mesh.userData.glow;
     gl.visible = this.power && this.visible;
     gl.position.set(this.pos.x, Math.max(0.012, this.pos.y - F.radius + 0.01), this.pos.z);

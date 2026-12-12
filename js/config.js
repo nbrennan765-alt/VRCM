@@ -21,11 +21,11 @@ export const CONFIG = {
   ball: {
     radius: 0.11,
     gravity: 9.81,
-    airDrag: 0.013,          // quadratic air drag coefficient
-    magnus: 0.0016,          // how much spin curves the ball
-    bounce: 0.62,            // bounciness on grass
-    rollingResistance: 0.45, // m/s² slowing a rolling ball
-    grassDrag: 0.22,         // extra slowing per second on grass
+    airDrag: 0.0095,         // quadratic air drag (VRFS-like: hard shots carry)
+    magnus: 0.0024,          // how much spin curves the ball (strong curl, like VRFS)
+    bounce: 0.68,            // bounciness on grass (lively)
+    rollingResistance: 0.3,  // m/s² slowing a rolling ball (passes roll further)
+    grassDrag: 0.16,         // extra slowing per second on grass
     maxSpeed: 36,            // hard cap (≈130 km/h)
   },
 
@@ -34,7 +34,7 @@ export const CONFIG = {
     radius: 0.06,          // thickness of the boot collider
     length: 0.31,           // heel-to-toe length
     touchGain: 1.45,        // controller speed × this = foot speed on normal touches
-    powerGain: 2.3,         // controller speed × this in power-kick mode (scaled by shooting)
+    powerGain: 2.55,        // controller speed × this in power-kick mode (scaled by shooting)
     touchBounce: 0.55,      // how bouncy normal contact is
     softTouchSpeed: 2.0,    // foot speeds under this count as a "soft touch" (dribbling control)
     heightScale: 1.6,       // raise a controller → boot rises 1.6× as much, so boots can go over your head
