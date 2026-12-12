@@ -138,13 +138,11 @@ export class LegRig {
       const dir = this.shinDir[side].subVectors(knee, ankle);
       if (dir.lengthSq() < 1e-8) dir.copy(Y); else dir.normalize();
       const up = bootUp[side] || Y;
-      // how free this leg is: boot up high (volleys, overheads) or out past normal reach
-      const reach = hip.distanceTo(ankle) / (L1 + L2);
-      // (a normal stance — boots a bit in front of you — keeps the real-leg lean back toward your
-      //  hips, like VRFS / Kickoff; only big reaches and high boots follow the boot instead)
-      const w = Math.max(smooth(ankle.y, hip.y - 0.4, hip.y - 0.1), smooth(reach, 1.18, 1.5));
-      if (w > 0) dir.lerp(up, w).normalize();
-      limitAngle(up, dir, 0.95);                                    // ankle never bends too far
+      // Like VRFS / Kickoff: the lower leg ALWAYS points from the boot back toward your body
+      // (toward the knee, or straight at your hips when the boot is far away or up over your
+      // head) — so boots held up high have their legs hanging down toward you, not sticking
+      // out in random directions. Only the lower leg is drawn, nothing joins it to your body.
+      limitAngle(up, dir, 1.35);                                    // the ankle can't bend impossibly far
       knee.copy(ankle).addScaledVector(dir, L2);                    // the shin never stretches
       this.shinLen[side] = L2;
       P.shin.position.copy(ankle); P.shin.quaternion.setFromUnitVectors(Y, dir);

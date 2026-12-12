@@ -264,6 +264,15 @@ export function footTarget(out, ctrlWorld, bodyYaw, calib, side, power, headWorl
   // floor (handy for getting a toe under the ball / scooping it up)
   const sink = raw < -0.06 ? Math.max(-0.3, (raw + 0.06) * 1.2) : 0;   // small dips (or tracking wobble) don't sink it
   out.y = F.radius + lift * F.heightScale + sink;
+  // never inside your head: a boot passing your face is kept at least 55 cm out in front
+  // (so raising your hands sends the boots up past your face and over your head, like VRFS)
+  if (headWorld && out.y > headWorld.y - 0.6 && out.y < headWorld.y + 0.35) {
+    const hx = out.x - headWorld.x, hz = out.z - headWorld.z, hd = Math.hypot(hx, hz), MIN = 0.55;
+    if (hd < MIN) {
+      if (hd < 1e-3) { out.x = headWorld.x + fx * MIN; out.z = headWorld.z + fz * MIN; }
+      else { out.x = headWorld.x + (hx / hd) * MIN; out.z = headWorld.z + (hz / hd) * MIN; }
+    }
+  }
   return out;
 }
 

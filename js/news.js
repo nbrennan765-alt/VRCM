@@ -15,6 +15,7 @@ export const NEWS = [
       'Defenders now hold a proper line (no more standing on the goal line) and strikers play on the last defender\'s shoulder',
       'LEGS like VRFS / Kickoff: the whole lower leg (ankle to knee) instead of a short sock, a flat top, feet a bit wider apart and resting where you can see them',
       'Removed the Boot height + Overhead reach settings and the X + stick boot trims: everyone gets the same legs (Recalibrate still there)',
+      'Hands over your head = boots well over your head (they no longer stop in front of your face), and the legs always hang back toward you like VRFS',
     ],
   },
   {

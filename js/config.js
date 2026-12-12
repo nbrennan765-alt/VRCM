@@ -46,7 +46,7 @@ export const CONFIG = {
     powerGain: 1.1,         // controller speed × this in power-kick mode (scaled by shooting)
     touchBounce: 0.55,      // how bouncy normal contact is
     softTouchSpeed: 2.9,    // boot speeds under this count as a "soft touch" (dribbling control)
-    heightScale: 1.6,       // raise a controller → boot rises 1.6× as much, so boots can go over your head
+    heightScale: 2.2,       // raise a controller → boot rises 2.2× as much (same as reach), so hands over your head = boots well over your head
     reachGain: 2.2,         // reach your hand forward/back → the boot goes this many times further (VRFS-style)
     sideGain: 1.8,          // same for sideways
     shinRadius: 0.048,      // the sock/shin can touch the ball too (like VRFS)
