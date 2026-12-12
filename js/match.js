@@ -275,6 +275,15 @@ export class Match {
         this.colliders.push({ p, a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.2, soft: true, bounce: 0.3 });
       }
     }
+    // MARKING (0.4): how well each team marks — from how good the team is (and the difficulty).
+    // 1 = tight man-marking that sticks to you, 0.1 = loose, lazy and late.
+    this.markQ = [0, 1].map((team) => {
+      const ps = this.players.filter((q) => q.team === team);
+      const sk = ps.reduce((a, q) => a + q.skill, 0) / Math.max(1, ps.length);
+      return clamp((sk - 52) / 38, 0.1, 1) * clamp(ps[0] ? ps[0].ai.tackle : 1, 0.45, 1.1);
+    });
+    this.marks = [new Map(), new Map()];   // defender → the attacker he marks
+    this.markT = [0, 0];
     this.kickoff(0, true);
   }
 
@@ -307,6 +316,48 @@ export class Match {
       if (this.offLine && slot !== 0) x = Math.min(x, this.offLine[team] - 0.8 + (LINE[slot] === 'FWD' ? this.drift(team, slot) : 0));
     }
     return out.set(x * d, 0, z * d);
+  }
+
+  // MARKING: when the other team has the ball, defenders and midfielders each pick up an attacker
+  // (the most dangerous ones first) and stay goal-side of him. Good teams re-check often and
+  // stick tight; poor teams are slow to react, leave big gaps and drift back to their zone.
+  updateMarks(team, dt, user, chaser) {
+    this.markT[team] -= dt;
+    if (this.markT[team] > 0) return;
+    const q = this.markQ[team];
+    this.markT[team] = 1.25 - q * 0.95;                                 // 0.3 s (great) … 1.2 s (poor)
+    const M = this.marks[team], old = new Map(M); M.clear();
+    const goalX = -this.dir(team) * L / 2;
+    const attackers = this.mates(1 - team, user).filter((a) => !a.gk)
+      // the most dangerous first (closest to our goal) — good teams make sure YOU are picked up
+      .map((a) => ({ a, danger: Math.hypot(a.pos.x - goalX, a.pos.z) - (a === user ? 10 * q : 0) }))
+      .filter((o) => o.danger < 62)
+      .sort((x, y) => x.danger - y.danger);
+    const free = this.players.filter((p) => p.team === team && !p.gk && p.line !== 'FWD' && p !== chaser && !(p.fallT > 0));
+    const want = new Set(attackers.map((o) => o.a));
+    // keep the same man if you still can (good markers stick, poor ones swap about)
+    if (Math.random() < 0.5 + q * 0.5) for (const [d, a] of old) {
+      const i = free.indexOf(d);
+      if (i >= 0 && want.has(a) && d.pos.distanceTo(a.pos) < 35) { M.set(d, a); free.splice(i, 1); want.delete(a); }
+    }
+    for (const { a } of attackers) {
+      if (!want.has(a) || !free.length) continue;
+      let best = -1, bd = 1e9;
+      free.forEach((d, i) => { const dd = d.pos.distanceTo(a.pos); if (dd < bd) { bd = dd; best = i; } });
+      if (bd > 32) continue;                                            // nobody near enough to pick him up
+      M.set(free[best], a); free.splice(best, 1);
+    }
+  }
+  markTarget(p, base) {
+    const a = this.marks[p.team].get(p);
+    if (!a) return false;
+    const q = this.markQ[p.team], goalX = -this.dir(p.team) * L / 2;
+    const gx = goalX - a.pos.x, gz = -a.pos.z, gl = Math.hypot(gx, gz) || 1;
+    const gap = 4.6 - q * 3.4;                                          // 1.2 m (tight) … 4.6 m (loose)
+    const mx = a.pos.x + (gx / gl) * gap, mz = a.pos.z + (gz / gl) * gap;
+    const w = 0.3 + q * 0.68;                                          // how much he follows the man vs. holds his zone
+    base.x += (mx - base.x) * w; base.z += (mz - base.z) * w;
+    return true;
   }
 
   // how far a forward is drifting past the offside line right now (re-rolled every ~4 s)
@@ -700,6 +751,8 @@ export class Match {
     }
     const possTeam = this.lastTouch.team;
     const tmp = new THREE.Vector3();
+    // the team without the ball marks up
+    for (let team = 0; team < 2; team++) { if (possTeam !== team && !R) this.updateMarks(team, dt, user, chaser[team]); else this.marks[team].clear(); }
     this.offLine = [this.offsideLine(0), this.offsideLine(1)];   // attackers try to stay onside
     if (this.celeb) this.celeb.t += dt;
     for (const p of this.players) {
@@ -726,6 +779,7 @@ export class Match {
       else {
         target = this.homePos(p.team, p.slot, tmp, ball.pos, possTeam === p.team).clone();
         run = p.pos.distanceTo(target) > (p.line === 'FWD' && possTeam === p.team ? 3 : 8);   // forwards sprint up to the line when we attack
+        if (possTeam !== p.team && this.markTarget(p, target)) run = p.pos.distanceTo(target) > 2 + (1 - this.markQ[p.team]) * 4;   // marking: keep up with your man
       }
       if (target) this.steer(p, target, run ? p.speed : Math.min(p.speed, 5), dt);
       // separation from teammates
