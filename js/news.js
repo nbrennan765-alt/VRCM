@@ -13,6 +13,8 @@ export const NEWS = [
       'FREE KICKS: for 3 seconds everyone walks back from the ball, so nobody is closer than 9.15 m · near goal the other team lines up a WALL · AI takers curl it over the wall or pass',
       'PENALTIES: a foul in the box = penalty! · everyone waits outside the box · if you are our striker, it is YOUR penalty',
       'Defenders now hold a proper line (no more standing on the goal line) and strikers play on the last defender\'s shoulder',
+      'LEGS like VRFS / Kickoff: the whole lower leg (ankle to knee) instead of a short sock, a flat top, feet a bit wider apart and resting where you can see them',
+      'Removed the Boot height + Overhead reach settings and the X + stick boot trims: everyone gets the same legs (Recalibrate still there)',
     ],
   },
   {

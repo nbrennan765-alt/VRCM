@@ -46,17 +46,7 @@ export class Calibration {
       if (this.hold >= HOLD && this.hold - dt < HOLD) this.capture(input, headWorld, bodyYaw, rigYaw);
     } else { this.hold = 0; this.progress = 0; }
 
-    // trims while X held (but not during A+X capture)
-    if (L.down(BTN.A) && !R.down(BTN.A)) {
-      const dh = -L.stick.y * 0.12 * dt;  // stick up = negative y = raise boots
-      const ds = R.stick.x * 0.5 * dt;
-      if (dh || ds) {
-        this.data.heightTrim = clamp(this.data.heightTrim + dh, -0.2, 0.2);
-        this.data.spacingTrim = clamp(this.data.spacingTrim + ds, 0.4, 2.0);
-        this.flash(`Boot height ${(this.data.heightTrim * 100).toFixed(0)} cm · spacing ${(this.data.spacingTrim * 100).toFixed(0)}%`);
-        this.save();
-      }
-    }
+    // (0.4: no more boot height / spacing trims — legs work exactly like VRFS / Kickoff)
 
     if (R.pressed(BTN.STICK)) { recentre = true; this.flash('Recentred'); }
     return recentre;
@@ -133,8 +123,7 @@ export class Calibration {
       const r = this.data.restQ[side];
       if (r && (r.length !== 4 || !r.every(Number.isFinite))) delete this.data.restQ[side];
     }
-    if (!Number.isFinite(this.data.heightTrim)) this.data.heightTrim = 0;
-    if (!Number.isFinite(this.data.spacingTrim)) this.data.spacingTrim = 1;
+    this.data.heightTrim = 0; this.data.spacingTrim = 1;   // 0.4: old trims from earlier versions are cleared
     return fixed;
   }
 

@@ -252,8 +252,8 @@ export function footTarget(out, ctrlWorld, bodyYaw, calib, side, power, headWorl
   const dx = ctrlWorld.x - headWorld.x, dz = ctrlWorld.z - headWorld.z;
   const lat = dx * rx + dz * rz, fwd = dx * fx + dz * fz;
   // boot = its natural spot (hip-width, a little in front) + boosted hand movement
-  const footLat = sgn * 0.11 * calib.spacingTrim + (lat - rest.lat) * F.sideGain;
-  const footFwd = 0.12 + (fwd - rest.fwd) * F.reachGain;
+  const footLat = sgn * 0.16 * calib.spacingTrim + (lat - rest.lat) * F.sideGain;   // natural stance: feet ~32 cm apart (like VRFS)
+  const footFwd = 0.24 + (fwd - rest.fwd) * F.reachGain;   // boots rest a little in front of you, where you see them (like VRFS)
   out.x = headWorld.x + rx * footLat + fx * footFwd;
   out.z = headWorld.z + rz * footLat + fz * footFwd;
   // small hand movements don't lift the boot (it stays planted on the grass, like VRFS);

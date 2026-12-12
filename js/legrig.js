@@ -140,7 +140,9 @@ export class LegRig {
       const up = bootUp[side] || Y;
       // how free this leg is: boot up high (volleys, overheads) or out past normal reach
       const reach = hip.distanceTo(ankle) / (L1 + L2);
-      const w = Math.max(smooth(ankle.y, hip.y - 0.4, hip.y - 0.1), smooth(reach, 1.0, 1.3));
+      // (a normal stance — boots a bit in front of you — keeps the real-leg lean back toward your
+      //  hips, like VRFS / Kickoff; only big reaches and high boots follow the boot instead)
+      const w = Math.max(smooth(ankle.y, hip.y - 0.4, hip.y - 0.1), smooth(reach, 1.18, 1.5));
       if (w > 0) dir.lerp(up, w).normalize();
       limitAngle(up, dir, 0.95);                                    // ankle never bends too far
       knee.copy(ankle).addScaledVector(dir, L2);                    // the shin never stretches
@@ -148,12 +150,13 @@ export class LegRig {
       P.shin.position.copy(ankle); P.shin.quaternion.setFromUnitVectors(Y, dir);
       P.shin.scale.set(1, L2, 1);
       if (this.firstPerson) {
-        // your view: a VRFS-style sock about 34 cm long with a rounded top
-        const SL = 0.34;
-        P.sock.scale.set(1, SL / L2, 1);
-        P.knee.position.copy(ankle).addScaledVector(dir, SL - 0.004);
+        // your view (like VRFS / Kickoff): the WHOLE lower leg, ankle to knee (~45 cm, from your
+        // height), a bit thicker, ending in a flat round top
+        const SL = Math.max(0.42, L2 * 1.08);
+        P.sock.scale.set(1.12, SL / L2, 1.12);
+        P.knee.position.copy(ankle).addScaledVector(dir, SL - 0.006);
         P.knee.quaternion.copy(P.shin.quaternion);
-        P.knee.scale.set(1.06, 0.45, 1.06);
+        P.knee.scale.set(1.22, 0.32, 1.22);
         continue;
       }
       P.sock.scale.set(1, 0.86, 1);                                 // sock stops just under the knee

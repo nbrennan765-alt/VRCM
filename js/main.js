@@ -164,7 +164,8 @@ function applyPrefs() {
   CONFIG.role = prefs.role;
   CONFIG.move.snapTurnDegrees = prefs.snap;
   CONFIG.move.speedScale = prefs.speed;
-  CONFIG.feet.heightScale = prefs.reach;
+  // 0.4: leg settings removed — everyone gets the same VRFS / Kickoff-style legs (old saved values are ignored)
+  prefs.reach = CONFIG.feet.heightScale;
   sound.enabled = prefs.sound;
   sound.crowdEnabled = prefs.crowd;
   sound.crowd(prefs.sound && G_mode() !== 'menu' ? world.crowd : 0);
@@ -264,12 +265,12 @@ const menu = new Menu(scene, {
   adjust: (key, dir) => {
     if (key === 'snap') prefs.snap = SNAPS[(SNAPS.indexOf(prefs.snap) + dir + SNAPS.length) % SNAPS.length];
     if (key === 'speed') prefs.speed = Math.round(THREE.MathUtils.clamp(prefs.speed + dir * 0.05, 0.8, 1.3) * 100) / 100;
-    if (key === 'reach') prefs.reach = Math.round(THREE.MathUtils.clamp(prefs.reach + dir * 0.1, 1.0, 2.2) * 10) / 10;
+
     if (key === 'sound') prefs.sound = !prefs.sound;
     if (key === 'crowd') prefs.crowd = !prefs.crowd;
     if (key === 'voice') { prefs.voice = prefs.voice === false; voice.setEnabled(prefs.voice); if (prefs.voice && online.active) online.startVoice(); }
     if (key === 'quality') prefs.quality = prefs.quality === '2k' ? 'normal' : '2k';
-    if (key === 'bootHeight') { calib.data.heightTrim = THREE.MathUtils.clamp(calib.data.heightTrim + dir * 0.02, -0.2, 0.2); calib.save(); }
+
     savePrefs(); applyPrefs();
   },
   recalibrate: () => {
@@ -756,8 +757,8 @@ function stepVR(dt) {
     G.powerLatch.left = G.powerLatch.right = false;
   } else {
 
-  // --- snap turn (right stick), not while trimming ---
-  if (!Lh.down(BTN.A)) {
+  // --- snap turn (right stick) ---
+  {
     const sx = Rh.stick.x;
     if (Math.abs(sx) > 0.7 && G.snapReady) { snapTurn(-Math.sign(sx) * THREE.MathUtils.degToRad(CONFIG.move.snapTurnDegrees)); G.snapReady = false; }
     if (Math.abs(sx) < 0.3) G.snapReady = true;
@@ -802,7 +803,7 @@ function stepVR(dt) {
     fwd: moveFwd, carrying: carry,
     grip: Lh.down(BTN.GRIP) || Rh.down(BTN.GRIP),
     dashPressed, isKeeper, inBox,
-    stick: Lh.down(BTN.A) ? null : Lh.stick, // X held = trimming boots, so don't move
+    stick: Lh.stick,
   });
   if (loco.dashBlocked) flash(loco.dashBlocked, '#fca5a5', 1.4);
   if (dashPressed && !loco.dashBlocked) sound.whoosh();
