@@ -24,6 +24,10 @@ export const NEWS = [
       'Fixes: the ball curls properly again, new sock look, your boot no longer slips under the ball when tracking glitches',
       'New VRCM logo on the loading screen',
       'Some club names changed so they are not the same as real clubs',
+      'VOICE CHAT online: talk to everyone in your match or practice · mute anyone, or everyone',
+      'Make your own public practice on ANY map, even club stadiums · others can join from the list',
+      'Crowd a bit quieter',
+      'You get your player ID the first time you start the game',
     ],
   },
   {

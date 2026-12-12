@@ -30,6 +30,7 @@ import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match, DIFFICULTY, levelStrength } from './match.js';
 import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup } from './career.js';
 import { TEAMS, teamById, homeKit, awayKit, venueTier } from './teams.js';
+import { Voice } from './voice.js';
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
 
@@ -82,6 +83,11 @@ if (savedMap.startsWith('home:') ? !teamById(savedMap.slice(5)) : (!mapAvailable
 function ballStyleNow() {
   if (world.ballStyle === 'orange') return 'orange';
   try { return (JSON.parse(localStorage.getItem('vrcm.prefs')) || {}).ball || 'classic'; } catch (e) { return 'classic'; }
+}
+function practiceMapOk(id) {
+  if (typeof id !== 'string') return false;
+  if (id.startsWith('home:')) return !!teamById(id.slice(5));
+  return MAPS.some((m) => m.id === id) && mapAvailable(id);
 }
 function mapLabel(id) {
   if (id.startsWith('home:')) { const t = teamById(id.slice(5)); return t ? (t.ground || t.name.replace(/ FC$/, '') + ' Stadium') : 'Home ground'; }
@@ -188,7 +194,11 @@ const menu = new Menu(scene, {
     boot: prefs.boot, sock: prefs.sock, snap: prefs.snap, speed: prefs.speed,
     bootHeight: calib.data.heightTrim, reach: prefs.reach, sound: prefs.sound, crowd: prefs.crowd, quality: prefs.quality,
     online: typeof online === 'object' ? { phase: online.phase, mode: online.mode, region: online.region, regionName: REGIONS[online.region], msg: online.msg, code: online.code,
-      host: online.active && online.isHost(), roster: online.active ? online.roster() : [], result: online.result, line: online.hudLine(), gsPhase: online.gs ? online.gs.phase : null } : null,
+      host: online.active && online.isHost(), roster: online.active ? online.roster() : [], result: online.result, line: online.hudLine(), gsPhase: online.gs ? online.gs.phase : null,
+      practices: online.practiceRows().map((p) => ({ ...p, mapName: practiceMapOk(p.map) ? mapLabel(p.map) : 'Practice Cage' })), listening: !!online.list,
+      voice: { enabled: voice.enabled, micOn: voice.micOn, muteAll: voice.muteAll, hasMic: !!voice.mic, asking: voice.asking, error: voice.micError } } : null,
+    voiceOn: prefs.voice !== false,
+    mapLabel: (id) => (id === 'practice' ? 'Practice Cage' : mapLabel(id)),
     regions: REGIONS, modes: Object.keys(MODES),
   }),
   click: () => sound.tick(),
@@ -231,10 +241,18 @@ const menu = new Menu(scene, {
   setRegion: (r) => { if (online.phase === 'off') { online.setRegion(r); prefs.region = r; savePrefs(); } },
   findMatch: (mode) => { ensurePlayerId(); online.findMatch(mode); },
   joinPractice: () => { ensurePlayerId(); online.joinPractice().then(() => { menu.close(); }); },
+  browsePractice: () => online.browsePractice(),
+  stopBrowse: () => online.stopBrowse(),
+  makePractice: (id) => { ensurePlayerId(); online.makePractice(id === 'practice' || practiceMapOk(id) ? id : 'practice').then(() => { menu.close(); }); },
+  joinPracticeRoom: (room, map) => { ensurePlayerId(); online.joinPracticeRoom(room, map).then(() => { menu.close(); }); },
   createPrivate: () => { ensurePlayerId(); online.createPrivate(); },
   joinPrivate: (code) => { ensurePlayerId(); return online.joinPrivate(code); },
   startPrivate: () => online.startPrivate(),
   leaveOnline: () => { online.leave(true); },
+  // ---- voice chat ----
+  toggleMic: () => { voice.setMic(!voice.micOn); },
+  toggleMuteAll: () => { voice.setMuteAll(!voice.muteAll); },
+  toggleMute: (key) => { voice.toggleMute(key); },
   setSock: (i) => { prefs.sock = i; savePrefs(); applyPrefs(); },
   setBall: (id) => { prefs.ball = id; savePrefs(); applyPrefs(); },
   setName: (n) => { const r = checkName(n); if (r.ok) { prefs.name = r.name; savePrefs(); } return r; },
@@ -245,6 +263,7 @@ const menu = new Menu(scene, {
     if (key === 'reach') prefs.reach = Math.round(THREE.MathUtils.clamp(prefs.reach + dir * 0.1, 1.0, 2.2) * 10) / 10;
     if (key === 'sound') prefs.sound = !prefs.sound;
     if (key === 'crowd') prefs.crowd = !prefs.crowd;
+    if (key === 'voice') { prefs.voice = prefs.voice === false; voice.setEnabled(prefs.voice); if (prefs.voice && online.active) online.startVoice(); }
     if (key === 'quality') prefs.quality = prefs.quality === '2k' ? 'normal' : '2k';
     if (key === 'bootHeight') { calib.data.heightTrim = THREE.MathUtils.clamp(calib.data.heightTrim + dir * 0.02, -0.2, 0.2); calib.save(); }
     savePrefs(); applyPrefs();
@@ -269,7 +288,10 @@ const menu = new Menu(scene, {
 });
 // ---------- online (0.2) ----------
 if (prefs.region !== 'eu' && prefs.region !== 'na') prefs.region = defaultRegion();
+var voice = new Voice(() => sound.ctx);   // voice chat — online rooms only
+voice.setEnabled(prefs.voice !== false);
 var online = new Online({
+  voice,
   scene, get ball() { return ball; }, get feet() { return feet; },
   me: () => ({ name: prefs.name || 'Player', pid: prefs.owner ? OWNER_ID : (prefs.playerId || ''),
     look: { boot: prefs.boot, bootDesign: prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? prefs.bootDesign : null, sock: prefs.sock, hat: prefs.hat && prefs.owned.hats.includes(prefs.hat) ? prefs.hat : null } }),
@@ -281,6 +303,15 @@ var online = new Online({
   leaveArena: () => { let m = 'starter'; try { m = localStorage.getItem('vrcm.map') || 'starter'; } catch (e) { /* ignore */ } loadMap(m.startsWith('arena:') ? 'starter' : m, false); applyPrefs(); placeForRole(); },
   arena: () => (world.arena ? world.arena.id : null),
   arenaInfo: () => world.arena,
+  // public practice on any map (Hub, stadiums, club grounds…); unknown ids fall back to the cage
+  loadPracticeMap: (id) => {
+    if (!practiceMapOk(id)) id = 'arena:practice';
+    if (world.id !== id) loadMap(id, false);
+    CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false; loco.stop();
+  },
+  mapName: (id) => (id === 'practice' || id === 'arena:practice' ? 'Practice Cage' : mapLabel(id)),
+  goalInfo: () => world.arena || { hx: L / 2, hz: W / 2, gw: CONFIG.goal.width, gh: CONFIG.goal.height, full: true },
+  goalFx: (name) => { if (!world.arena) { world.celebrate(); world.screen.show('GOAL!', String(name).toUpperCase().slice(0, 14)); } },
   setPlayer: (x, z, yaw) => { loco.stop(); setPlayer(x, z, yaw); },
   shiftPlayer: (dx, dz) => { rig.position.x += dx; rig.position.z += dz; },
   flash: (t, c, secs) => flash(t, c, secs),
@@ -334,6 +365,8 @@ function updateMirror() {
 function startLoading() {
   G.load = { t0: performance.now(), t: 0, p: 0, done: false, redraw: 0 };
   openMenu('loading');
+  // 0.2.1: every player gets their ID (A-1, A-2 …) the first time they start the game in VR
+  if (!navigator.webdriver) ensurePlayerId();
   Promise.race([sound.preload(), new Promise((r) => setTimeout(r, 8000))]).then(() => { G.load.done = true; });
 }
 function updateLoading(dt) {
@@ -496,6 +529,8 @@ renderer.setAnimationLoop(() => {
   if (G.mode === 'vr') stepVR(dt);
   else if (G.mode === 'desktop') stepDesktop(dt);
   if (G.mode !== 'menu') online.update(dt);
+  // voice chat screen: refresh the "talking" lights a few times a second
+  if (menu.isOpen && menu.screen === 'voice') { G.voiceRedraw = (G.voiceRedraw || 0) - dt; if (G.voiceRedraw <= 0) { G.voiceRedraw = 0.25; menu.draw(); } }
   else { // menu: slow orbit camera
     const a = G.time * 0.05;
     rig.rotation.y = 0;
@@ -912,7 +947,7 @@ function physics(dt, withFeet) {
     else { ball.collideNets(); boards(); }
   }
   if (gloves.held) gloves.carry(ball);
-  if (!G.match && !world.arena) rules(dt);
+  if (!G.match && !world.arena && !online.active) rules(dt);   // online practice on a big map: the ball's owner handles goals
 }
 
 function onTouch(speed, power) {
@@ -1048,6 +1083,7 @@ function makeSound() {
   };
   // ---- crowd: recorded-style crowd sounds in /audio (made by tools/make_crowd_audio.py) ----
   let crowdGain = null, crowdLevel = 0, crowdSrc = null;
+  const CV = 0.62;   // overall crowd volume (0.2.1: a bit quieter)
   const bufs = {}, loading = {};
   const AUDIO = 'audio/';
   const load = (name) => {
@@ -1090,7 +1126,7 @@ function makeSound() {
       crowdLevel = level || 0;
       if (!ac) return;
       startCrowd();
-      crowdGain.gain.setTargetAtTime(crowdOn() ? crowdLevel * 0.5 : 0, ac.currentTime, 0.5);
+      crowdGain.gain.setTargetAtTime(crowdOn() ? crowdLevel * 0.5 * CV : 0, ac.currentTime, 0.5);
     },
     // every 15–35 s the fans sing a chant (wordless "oh-oh-oh" songs) or clap along with a drum.
     // (0.2: no more robot voices saying words — every crowd sound is made of hundreds of
@@ -1100,19 +1136,20 @@ function makeSound() {
       chantT -= dt;
       if (chantT > 0) return;
       chantT = 15 + Math.random() * 20;
-      const name = 'chant_' + (1 + Math.floor(Math.random() * 3)), vol = 0.5;
+      const name = 'chant_' + (1 + Math.floor(Math.random() * 3)), vol = 0.5 * CV;
       load(name).then((b) => { if (b && crowdOn()) playOnce(b, vol * crowdLevel); });
     },
     roar() {
       if (!ac || !crowdGain || !crowdOn()) return;
       const g = crowdGain.gain, now = ac.currentTime;
-      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * 0.85, now, 0.15); g.setTargetAtTime(crowdLevel * 0.5, now + 3, 1.2);
+      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * 0.85 * CV, now, 0.15); g.setTargetAtTime(crowdLevel * 0.5 * CV, now + 3, 1.2);
       // and a big "YEAH! GOAL!"
-      load('cheer').then((b) => { if (b) playOnce(b, crowdLevel * 0.8); else playOnce(makeCheerBuffer(ac), crowdLevel * 0.45); });
+      load('cheer').then((b) => { if (b) playOnce(b, crowdLevel * 0.8 * CV); else playOnce(makeCheerBuffer(ac), crowdLevel * 0.45 * CV); });
       chantT = Math.max(chantT, 6) ; // fans chant again soon after
     },
     tick() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1400; g.gain.setValueAtTime(0.08, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.06); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.07); },
     unlock() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) { ac = null; } },
+    get ctx() { return ac; },
     kick(p) { noise(0.09, 180 + p * 200, 1.2, 0.5 + p); },
     post() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.3, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.5); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.5); },
     whoosh() { noise(0.25, 900, 0.7, 0.15); },

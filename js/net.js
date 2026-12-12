@@ -6,7 +6,9 @@
 // game server: in a match, one player's headset (the host) runs
 // the score and the clock.
 //   openRoom(id) → { self, peers(), send(type, data, to?), on(type, fn),
-//                    onJoin(fn), onLeave(fn), leave() }
+//                    onJoin(fn), onLeave(fn), leave(),
+//                    addStream(stream, to?), removeStream(stream, to?), onStream(fn) }   ← voice chat
+// (the local test network has no voice: the stream calls do nothing there)
 // Add ?net=local to the page address to use a same-browser test
 // network (BroadcastChannel) instead — that's how it's tested offline.
 // ============================================================
@@ -39,6 +41,10 @@ async function p2pRoom(roomId, opts) {
     onLeave: (fn) => room.onPeerLeave((c) => fn(c.peerId)),
     onError: (fn) => { try { room.onError(fn); } catch (e) { /* older API */ } },
     leave: () => { try { room.leave(); } catch (e) { /* already gone */ } },
+    // voice chat: audio streams go straight to the other players
+    addStream: (stream, to) => { try { const r = room.addStream(stream, to ? { target: to } : {}); if (r && r.catch) r.catch(() => {}); } catch (e) { /* peer gone */ } },
+    removeStream: (stream, to) => { try { room.removeStream(stream, to ? { target: to } : {}); } catch (e) { /* peer gone */ } },
+    onStream: (fn) => { try { room.onPeerStream((stream, ctx) => fn(stream, ctx && ctx.peerId)); } catch (e) { /* no media support */ } },
   };
 }
 
@@ -77,6 +83,7 @@ function localRoom(roomId, opts) {
     onJoin: (fn) => joins.push(fn),
     onLeave: (fn) => leaves.push(fn),
     onError: () => {},
+    addStream: () => {}, removeStream: () => {}, onStream: () => {},
     leave: () => { clearInterval(beat); try { bc.postMessage({ k: 'bye', from: self }); bc.close(); } catch (e) { /* closed */ } },
   };
 }

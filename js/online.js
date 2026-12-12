@@ -3,8 +3,11 @@
 //   • Matchmaking: 1v1, 2v2, 3v3 in your region (Europe or North
 //     America). Everyone searching waits in a lobby room; the player
 //     who has waited longest forms the match when enough are there.
-//   • Public practice: drop into a cage with anyone in your region.
+//   • Public practice: drop into the always-open cage, or MAKE your own
+//     on any map (Hub, stadiums, club grounds) — makers announce their
+//     practice in a list room, and others pick it from the list.
 //   • Private room: a 4-letter code to play with friends.
+//   • Voice chat (voice.js) in every room: matches, practice, private.
 // Peer-to-peer (see net.js): no game server. In a match the host
 // (whoever joined first) runs the score and the clock; if they
 // leave, the next player takes over.
@@ -48,6 +51,20 @@ export class Online {
     this.gs = null; this.gsSeq = 0; this.stateT = 0; this.poseT = 0;
     this.result = null;
     this.timers = [];
+    this.voice = h.voice || null;  // voice chat (js/voice.js) — online rooms only
+    this.ear = { pos: new THREE.Vector3(), fwd: new THREE.Vector3(), up: new THREE.Vector3() };
+    this.heads = new Map();
+  }
+
+  // ---------------- voice chat ----------------
+  startVoice() {
+    const V = this.voice, room = this.room;
+    if (!V || !room || !V.enabled) return;
+    V.startMic().then((mic) => {
+      if (!mic || this.room !== room) return;
+      room.addStream(mic);              // to everyone here now (newcomers get it when they join)
+      this.h.redraw();
+    });
   }
 
   get active() { return this.phase === 'match' || this.phase === 'practice' || this.phase === 'private'; }
@@ -105,19 +122,76 @@ export class Online {
     this.enterRoom(go.room, 'match', { ...go, lobbyId: myLobbyId });
   }
 
-  joinPractice() { return this.leave(false).then(() => this.enterRoom(`vrcm-${this.region}-practice-1`, 'practice', null)); }
+  joinPractice() { this.stopBrowse(); return this.leave(false).then(() => this.enterRoom(`vrcm-${this.region}-practice-1`, 'practice', { map: 'practice' })); }
+
+  // ---------------- public practice: make your own on any map, or join someone's ----------------
+  // Makers announce their practice in a "list" room every 2 s; the Practice screen listens there.
+  async openList() {
+    if (this.list || this.listOpening) return;
+    this.listOpening = true;
+    let L = null;
+    try { L = await openRoom(`vrcm-${this.region}-practice-list`, { maxUsers: 60 }); } catch (e) { L = null; }
+    this.listOpening = false;
+    if (!L) return;
+    if (!this.listWanted()) { L.leave(); return; }
+    this.list = L;
+    L.on('ad', (d) => this.onAd(d));
+  }
+  listWanted() { return this.browsing || (this.phase === 'practice' && !!(this.go && this.go.mine)); }
+  closeList() { if (this.list) { this.list.leave(); this.list = null; } }
+  browsePractice() {
+    this.browsing = true;
+    if (!this.practices) this.practices = new Map();
+    this.openList();
+    if (!this.browseTimer) this.browseTimer = setInterval(() => this.h.redraw(), 1000);
+  }
+  stopBrowse() {
+    this.browsing = false;
+    if (this.browseTimer) { clearInterval(this.browseTimer); this.browseTimer = null; }
+    if (!this.listWanted()) this.closeList();
+  }
+  onAd(d) {
+    if (!this.browsing || !d || typeof d.room !== 'string' || !d.room.startsWith(`vrcm-${this.region}-practice-`) || d.room.length > 40) return;
+    this.practices.set(d.room, { room: d.room, map: String(d.map || 'practice').slice(0, 24), name: String(d.name || 'Player').slice(0, 16),
+      n: Math.max(1, Math.min(12, Math.round(+d.n) || 1)), at: performance.now() });
+    this.h.redraw();
+  }
+  practiceRows() {
+    if (!this.practices) return [];
+    const now = performance.now();
+    for (const [k, p] of this.practices) if (now - p.at > 7000) this.practices.delete(k);
+    return [...this.practices.values()].sort((a, b) => b.n - a.n || a.at - b.at).slice(0, 4);
+  }
+  async makePractice(map) {
+    this.stopBrowse();
+    await this.leave(false);
+    const room = `vrcm-${this.region}-practice-${Math.random().toString(36).slice(2, 10)}`;
+    await this.enterRoom(room, 'practice', { map, mine: true });
+    if (this.phase !== 'practice') return;
+    this.openList();
+    this.every(2000, () => this.advertise());
+    this.advertise();
+  }
+  advertise() {
+    if (this.phase !== 'practice' || !this.go || !this.go.mine) return;
+    if (!this.list) { this.openList(); return; }
+    this.list.send('ad', { room: this.roomId, map: this.go.map, name: this.h.me().name, n: this.info.size + 1 });
+  }
+  joinPracticeRoom(room, map) { this.stopBrowse(); return this.leave(false).then(() => this.enterRoom(room, 'practice', { map })); }
+  mapNow() { return this.go && this.go.map || 'practice'; }
   createPrivate() { const code = makeCode(); return this.leave(false).then(() => this.enterRoom(`vrcm-private-${code}`, 'private', { code, owner: true })); }
   joinPrivate(code) { code = String(code || '').toUpperCase().replace(/[^A-Z]/g, ''); if (code.length !== 4) return Promise.resolve(false); return this.leave(false).then(() => this.enterRoom(`vrcm-private-${code}`, 'private', { code })); }
 
   // ---------------- a room: match / practice / private ----------------
   async enterRoom(roomId, kind, go) {
-    this.phase = kind; this.go = go; this.code = go && go.code || null;
+    this.phase = kind; this.go = go; this.code = go && go.code || null; this.roomId = roomId;
     this.mode = kind === 'match' ? go.mode : null;
     this.since = Date.now(); this.joinedAt = performance.now();
     this.msg = 'Joining…'; this.result = null;
     this.gs = null; this.gsSeq = 0; this.seenPhase = null; this.seenTeams = '';
     this.ball.owner = null; this.ball.epoch = 0; this.ball.goalSent = false;
-    this.h.loadArena(kind === 'match' ? go.mode : kind === 'private' ? '3v3' : 'practice');
+    if (kind === 'practice' && go && go.map && go.map !== 'practice') this.h.loadPracticeMap(go.map);
+    else this.h.loadArena(kind === 'match' ? go.mode : kind === 'private' ? '3v3' : 'practice');
     this.spawnPractice();
     this.h.redraw();
     let room;
@@ -131,20 +205,27 @@ export class Online {
     room.on('gs', (d, from) => this.onState(d, from));
     room.on('goal', (d, from) => this.onGoalReport(d, from));
     room.on('pg', (d, from) => this.onPracticeGoal(d, from));
-    room.onJoin((id) => room.send('hi', this.hello(), id));
+    room.onJoin((id) => { room.send('hi', this.hello(), id); if (this.voice && this.voice.mic) room.addStream(this.voice.mic, id); });
     room.onLeave((id) => this.dropPeer(id));
+    room.onStream((stream, from) => {
+      if (this.room !== room || !this.voice || !from) return;
+      const i = this.info.get(from);
+      this.voice.addPeer(from, stream, i && i.pid ? i.pid : from);
+    });
+    this.startVoice();
     room.send('hi', this.hello());
     this.every(3000, () => this.room && this.room.send('hi', this.hello()));
     // nobody else here yet → I own the ball
     this.ball.owner = room.self; this.ball.epoch = 1;
     this.msg = kind === 'practice' ? 'Public practice' : kind === 'private' ? `Private room ${this.code}` : `${this.mode} match`;
-    this.h.flash(kind === 'practice' ? 'Public practice · kick about with anyone' : kind === 'private' ? `Room code: ${this.code}` : `${this.mode} match found!`, '#facc15', 3);
+    this.h.flash(kind === 'practice' ? (go && go.mine ? `Your practice is open · ${this.h.mapName(this.mapNow())}` : 'Public practice · kick about with anyone') : kind === 'private' ? `Room code: ${this.code}` : `${this.mode} match found!`, '#facc15', 3);
     this.h.redraw();
   }
 
   hello() {
     const me = this.h.me();
-    return { name: me.name, pid: me.pid, since: this.since, lobbyId: this.go && this.go.lobbyId || null, look: me.look };
+    return { name: me.name, pid: me.pid, since: this.since, lobbyId: this.go && this.go.lobbyId || null, look: me.look,
+      map: this.phase === 'practice' ? this.mapNow() : undefined };
   }
 
   onHi(d, from) {
@@ -153,6 +234,13 @@ export class Online {
     this.info.set(from, { name: String(d.name || 'Player').slice(0, 16), pid: String(d.pid || '').slice(0, 8), since: +d.since || 0, lobbyId: d.lobbyId || null, look: d.look || {} });
     if (!this.remotes.has(from)) this.remotes.set(from, new RemotePlayer(this.h.scene, from));
     this.refreshLook(from);
+    if (this.voice) this.voice.setKey(from, this.info.get(from).pid || from);
+    // a practice always uses its host's map (in case the list was out of date)
+    if (this.phase === 'practice' && typeof d.map === 'string' && from === this.hostId() && d.map !== this.mapNow()) {
+      this.go = { ...(this.go || {}), map: d.map, mine: false };
+      if (d.map === 'practice') this.h.loadArena('practice'); else this.h.loadPracticeMap(d.map);
+      this.spawnPractice();
+    }
     if (!known) {
       this.h.flash(`${this.info.get(from).name} joined`, '#93c5fd', 2);
       // the newcomer needs the ball and the game state now, not in a second
@@ -175,6 +263,7 @@ export class Online {
     const i = this.info.get(id);
     const r = this.remotes.get(id); if (r) r.dispose();
     this.remotes.delete(id); this.info.delete(id);
+    if (this.voice) this.voice.removePeer(id);
     if (i) this.h.flash(`${i.name} left`, '#fca5a5', 2);
     if (this.ball.owner === id) { this.ball.owner = this.isHost() ? this.self : this.ball.owner; if (this.ball.owner === this.self) { this.ball.epoch++; this.sendBall(); } }
     // a match with a team left empty is over
@@ -353,6 +442,7 @@ export class Online {
     const name = from === this.self ? this.h.me().name : this.info.get(from)?.name || 'Someone';
     this.h.flash(`GOAL! ${name}`, '#fde047', 2.5);
     this.h.sound.cheer();
+    if (this.h.goalFx) this.h.goalFx(name);
   }
 
   // ---------------- every frame ----------------
@@ -366,7 +456,16 @@ export class Online {
     this.poseT += dt;
     if (this.poseT >= 1 / POSE_HZ) { this.poseT = 0; this.sendPose(); }
     for (const r of this.remotes.values()) r.update(now);
-    const g = this.gs, b = this.h.ball, A = this.h.arenaInfo();
+    // voice chat: voices come from each player's head; talking light over their name
+    if (this.voice && this.voice.peers.size) {
+      this.heads.clear();
+      for (const [id, r] of this.remotes) this.heads.set(id, r.pose.h);
+      const E = this.ear; this.h.head(E.pos); const q = this.h.headQuat(qv);
+      E.fwd.set(0, 0, -1).applyQuaternion(q); E.up.set(0, 1, 0).applyQuaternion(q);
+      this.voice.update(this.heads, E);
+      for (const [id, r] of this.remotes) r.setTalking(this.voice.talking(id));
+    }
+    const g = this.gs, b = this.h.ball, A = this.h.goalInfo();   // cage, or the big pitch on a normal map
     // kick-off: ball held on the spot, everyone in their own half
     if (g && (g.phase === 'kickoff' || g.phase === 'wait' || g.phase === 'half')) {
       b.place(0, 0);
@@ -391,6 +490,8 @@ export class Online {
           }
         }
         if (!side) this.ball.goalSent = false;
+        // big maps have no cage: a ball that runs well off the pitch comes back to the centre spot
+        if (A.full && !(this.ball.resetT > 0) && (Math.abs(b.pos.x) > A.hx + 2.5 || Math.abs(b.pos.z) > A.hz + 2.5)) this.ball.resetT = 1.5;
       }
       if (this.ball.resetT > 0) { this.ball.resetT -= dt; if (this.ball.resetT <= 0) { b.place(0, 0); this.ball.epoch++; this.sendBall(); } }
     }
@@ -438,8 +539,10 @@ export class Online {
     this.stopTimers();
     if (this.lobby) { this.lobby.leave(); this.lobby = null; }
     if (this.room) { this.room.leave(); this.room = null; }
+    if (!this.browsing) this.closeList();
     for (const r of this.remotes.values()) r.dispose();
     this.remotes.clear(); this.info.clear();
+    if (this.voice) { this.voice.clear(); this.voice.stopMic(); }   // mic is only on while you're in a room
     const was = this.phase;
     this.phase = 'off'; this.gs = null; this.msg = ''; this.code = null; this.go = null; this.seenPhase = null; this.seenTeams = '';
     if (backToHub && (was === 'match' || was === 'practice' || was === 'private')) this.h.leaveArena();
@@ -453,7 +556,7 @@ export class Online {
   hudLine() {
     if (!this.active) return '';
     const g = this.gs, n = this.info.size + 1;
-    if (this.phase === 'practice' || (this.phase === 'private' && (!g || g.phase === 'lobby'))) return `${this.phase === 'private' ? 'Room ' + this.code : 'Practice'} · ${n} player${n === 1 ? '' : 's'} · ${REGIONS[this.region]}`;
+    if (this.phase === 'practice' || (this.phase === 'private' && (!g || g.phase === 'lobby'))) return `${this.phase === 'private' ? 'Room ' + this.code : 'Practice · ' + this.h.mapName(this.mapNow())} · ${n} player${n === 1 ? '' : 's'} · ${REGIONS[this.region]}`;
     if (!g) return 'Waiting for players…';
     const mm = Math.floor(g.clock / 60), ss = String(Math.floor(g.clock % 60)).padStart(2, '0');
     const mine = this.myTeam(), you = mine >= 0 ? ` · you: ${ONLINE_KITS[mine].name}` : '';
@@ -461,7 +564,9 @@ export class Online {
     return `BLUE ${g.score[0]} - ${g.score[1]} RED · ${g.half === 1 ? '1st' : '2nd'} half ${mm}:${ss}${you}`;
   }
   roster() {
+    const V = this.voice;
     const list = [{ id: this.self, name: this.h.me().name, pid: this.h.me().pid, me: true }, ...[...this.info].map(([id, i]) => ({ id, name: i.name, pid: i.pid }))];
-    return list.map((p) => ({ ...p, team: this.teamOf(p.id), host: p.id === this.hostId() }));
+    return list.map((p) => ({ ...p, team: this.teamOf(p.id), host: p.id === this.hostId(),
+      key: p.pid || p.id, muted: !!(V && !p.me && V.isMuted(p.pid || p.id)), talking: !!(V && !p.me && V.talking(p.id)), hasVoice: !!(V && V.peers.has(p.id)) }));
   }
 }

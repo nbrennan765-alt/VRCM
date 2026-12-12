@@ -41,6 +41,21 @@ function nameTag(text, sub, col) {
   return s;
 }
 
+// little green speaker shown above someone's name while they talk (voice chat)
+function talkIcon() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(0,0,0,0.55)'; g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#4ade80'; g.beginPath(); g.moveTo(14, 26); g.lineTo(22, 26); g.lineTo(32, 16); g.lineTo(32, 48); g.lineTo(22, 38); g.lineTo(14, 38); g.closePath(); g.fill();
+  g.strokeStyle = '#4ade80'; g.lineWidth = 4; g.lineCap = 'round';
+  g.beginPath(); g.arc(34, 32, 9, -0.9, 0.9); g.stroke();
+  g.beginPath(); g.arc(34, 32, 17, -0.9, 0.9); g.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, transparent: true }));
+  sp.scale.set(0.16, 0.16, 1); sp.visible = false;
+  return sp;
+}
+
 export class RemotePlayer {
   constructor(scene, id) {
     this.scene = scene; this.id = id;
@@ -78,12 +93,14 @@ export class RemotePlayer {
     this.group.add(this.legs.group);
     this.tag = nameTag(look.name || 'Player', look.pid || '', kit.css || '#93c5fd');
     this.group.add(this.tag);
+    this.talk = talkIcon(); this.group.add(this.talk);
   }
+  setTalking(on) { if (this.talk) this.talk.visible = !!on; }
 
   clear() {
     this.group.traverse((o) => { if (o.material && o.material.map && o.isSprite) o.material.map.dispose(); });
     this.group.clear();
-    this.body = this.boots = this.legs = this.tag = null;
+    this.body = this.boots = this.legs = this.tag = this.talk = null;
   }
 
   // pose from the network: { h:[x,y,z], q:[x,y,z,w], y, l:[x,y,z,qx,qy,qz,qw], r:[…], s }
@@ -140,6 +157,7 @@ export class RemotePlayer {
     }
     this.legs.update(hips, ankles, ups, new THREE.Vector3(fx, 0, fz), S);
     this.tag.position.set(P.h.x, P.h.y + 0.42, P.h.z);
+    if (this.talk) this.talk.position.set(P.h.x, P.h.y + 0.6, P.h.z);
   }
 
   dispose() { this.clear(); this.scene.remove(this.group); }

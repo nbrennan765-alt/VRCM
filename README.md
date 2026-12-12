@@ -1,5 +1,5 @@
 # VRCM – Virtual Reality Career Mode
-Version 0.2 — career mode + online multiplayer (WebXR + Three.js, for Meta Quest 3)
+Stage 1: training pitch (WebXR + Three.js, for Meta Quest 3)
 
 ## Files and where they go
 ```
@@ -13,13 +13,7 @@ vrcm/
     ├── world.js        the MAPS: Training stadium (starter), night stadium, club ground, training ground, Christmas (1 Dec–5 Jan)
     ├── ball.js         ball physics (drag, spin/curl, bounce, rolling)
     ├── feet.js         controllers → virtual boots, boot–ball contact
-    ├── legs.js         your legs (boot + sock + knee, free to go anywhere)
-    ├── legrig.js       leg shapes + knee maths, shared with other players' legs
-    ├── online.js       multiplayer: matchmaking (1v1/2v2/3v3), practice, private rooms, ball + score sync
-    ├── net.js          peer-to-peer connection (Trystero / WebRTC); ?net=local = offline test network
-    ├── remote.js       other players: body, boots and legs that follow their controllers
-    ├── arena.js        cage pitch walls, nets and goals for online
-    ├── vendor/trystero.js   Trystero 0.27 (MIT licence, see TRYSTERO_LICENSE.txt)
+    ├── legs.js         VRFS-style lower legs (shin above each boot)
     ├── input.js        reads Quest 3 controller buttons/sticks/positions
     ├── locomotion.js   stick running, Grip sprint, sprint-with-ball limit, keeper dash
     ├── calibration.js  A+X calibration, boot height/spacing trims
@@ -28,7 +22,12 @@ vrcm/
     ├── career.js       career mode: your player, club, 38-gameweek seasons, table, upgrades
     ├── match.js        11 v 11 matches: AI teammates/opponents, keepers, restarts, clock
     ├── teams.js        the 20 Division 1 clubs, kits and (original) badges
+    ├── online.js       online play: matchmaking, public practice (any map), private rooms
+    ├── net.js          peer-to-peer connection (Trystero) + local test network
+    ├── voice.js        voice chat in online rooms (3D voices, mute anyone / everyone)
+    ├── remote.js       other online players (body, boots, legs, name, talking light)
     └── desktop.js      Test mode for phone/laptop (no headset)
+images/                 loading screen logo + start-page banner
 ```
 Keep the folders exactly like this. Nothing to install: Three.js loads from a CDN.
 
@@ -74,6 +73,7 @@ Edit a file on GitHub (open it, then tap the pencil icon), then commit. Reload t
 - Tested in a desktop browser: the page loads, Test mode runs, kicks and ball physics work, and the keeper dash rules work.
 - **Not yet tested on a Quest 3.** The VR code follows the WebXR standard, but expect to tune the numbers in `config.js` (running speeds, kick power) after your first session.
 - iPhone Safari has no WebXR, so on the phone you only get Test mode.
+- Online play and voice chat are tested with a same-browser test network and a fake microphone only. Real internet play between two headsets still needs a test with a friend.
 
 ## Coming in later stages
 Goalkeeper hands plus the Y hands↔feet toggle and diving · AI teammates and opponents · matches · career mode (youth academy, transfers, training, ratings 60→99) · English divisions from the National League to the Premier League with promotion and relegation · fictional clubs, badges and kits.

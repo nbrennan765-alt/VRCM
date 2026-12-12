@@ -158,7 +158,7 @@ export class Menu {
     this.isOpen = false; this.root.visible = false;
     for (const l of Object.values(this.lasers)) l.visible = false;
   }
-  go(screen) { this.screen = screen; this.hover = -1; this.draw(); }
+  go(screen) { if (screen === 'main' || screen === 'online') this.pickFor = ''; this.screen = screen; this.hover = -1; this.draw(); }
 
   // ---------- VR: lasers + trigger ----------
   update(input) {
@@ -397,7 +397,7 @@ export class Menu {
           btn(m.toUpperCase(), x, 254, mw, 150, () => A.findMatch(m), { icon: 'people', tile: true, iconSize: 44, size: 40 });
           text(`${need[m]} players · 2 × 3 min`, x + mw / 2, 254 + 168, 18, '#93c5fd', 'center', '600');
         });
-        btn('Public practice', 56, 452, 440, 96, () => A.joinPractice(), { icon: 'ball', size: 28, sub: 'Kick about with anyone online' });
+        btn('Public practice', 56, 452, 440, 96, () => { A.browsePractice(); this.go('practice'); }, { icon: 'ball', size: 28, sub: 'Join one, or make your own on any map' });
         btn('Create private room', 528, 452, 440, 96, () => A.createPrivate(), { icon: 'key', size: 28, sub: 'Get a code for your friends' });
         btn('Join with a code', 528, 560, 440, 76, () => { this.kbMode = 'code'; this.nameDraft = ''; this.nameMsg = ''; this.go('name'); }, { icon: 'key', size: 26 });
         if (O.msg) text(O.msg, 290, 600, 20, '#fca5a5', 'center', '700');
@@ -428,12 +428,56 @@ export class Menu {
         if (teamsOn) { col(R.filter((p) => p.team === 0), 400, 'BLUE', '#60a5fa'); col(R.filter((p) => p.team === 1), 712, 'RED', '#f87171'); }
         else col(R, O.phase === 'private' ? 400 : 56, `PLAYERS (${R.length})`, '#e0e7ff');
         if (O.line) text(O.line, 56, 560, 22, '#e0e7ff', 'left', '700');
+        const VC = O.voice || {};
+        btn('Voice chat', CW - 56 - 300, 384, 300, 72, () => this.go('voice'), { icon: 'people', size: 26,
+          sub: !VC.enabled ? 'Off (Settings)' : VC.error ? 'Mic blocked' : !VC.micOn ? 'Your mic is off' : VC.muteAll ? 'Everyone muted' : 'Mic on · mute people' });
         if (O.phase === 'private' && O.host && !O.gsPhase) btn(R.length >= 2 ? 'Start match' : 'Waiting for friends…', CW - 56 - 300, 470, 300, 76, () => { if (R.length >= 2) { A.startPrivate(); this.close(); } }, { primary: R.length >= 2, size: 28 });
         btn('Back to game', CW - 56 - 300, CH - 104, 300, 72, () => this.close(), { primary: true, size: 28 });
         btn('Leave', CW - 56 - 300 - 236, CH - 104, 220, 72, () => { A.leaveOnline(); this.go('online'); }, { size: 28 });
       }
       back();
     }
+    // ---------- public practice: join one, or make your own ----------
+    if (this.screen === 'practice') {
+      const O = st.online || {};
+      title('Public practice', `Kick about with anyone in ${O.regionName || 'your region'}`);
+      btn('Practice Cage', 56, 172, 440, 92, () => A.joinPractice(), { icon: 'ball', size: 28, sub: 'Always open · anyone can join' });
+      btn('Make a practice', 528, 172, 440, 92, () => { this.pickFor = 'practice'; this.pmap = this.pmap || 'stadium'; this.go('maps'); },
+        { primary: true, icon: 'map', size: 28, sub: 'Pick any map, even club stadiums' });
+      label('Open practices', 58, 312);
+      const rows = O.practices || [];
+      if (!rows.length) text(O.listening ? 'None open right now · make one and others can join!' : 'Looking for practices…', 58, 360, 22, '#93c5fd', 'left', '600');
+      rows.forEach((r, i) => {
+        const x = 56 + (i % 2) * 472, y = 330 + Math.floor(i / 2) * 104;
+        btn(`${r.name}'s practice`, x, y, 440, 92, () => A.joinPracticeRoom(r.room, r.map), { icon: 'people', size: 26, sub: `${r.mapName} · ${r.n} player${r.n === 1 ? '' : 's'}` });
+      });
+      btn('‹ Back', 56, CH - 104, 200, 72, () => { A.stopBrowse(); this.go('online'); }, { size: 30 });
+    }
+
+    // ---------- voice chat (online rooms) ----------
+    if (this.screen === 'voice') {
+      const O = st.online || {}, VC = O.voice || {};
+      const status = !VC.enabled ? 'Voice chat is off · turn it on in Settings'
+        : VC.error ? VC.error : VC.asking ? 'Asking for the microphone…' : !VC.micOn ? 'Your mic is OFF · nobody can hear you'
+        : VC.hasMic ? 'Your mic is ON · everyone in this room can hear you' : 'Not in a room';
+      title('Voice chat', status);
+      btn(VC.micOn ? 'Mic: ON' : 'Mic: OFF', 56, 172, 290, 72, () => A.toggleMic(), { selected: VC.micOn && VC.enabled, size: 28 });
+      btn(VC.muteAll ? 'Unmute everyone' : 'Mute everyone', 362, 172, 300, 72, () => A.toggleMuteAll(), { selected: VC.muteAll, size: 26 });
+      btn(VC.enabled ? 'Voice chat: On' : 'Voice chat: Off', 678, 172, 290, 72, () => A.adjust('voice', 0), { selected: VC.enabled, size: 26 });
+      const others = (O.roster || []).filter((p) => !p.me);
+      if (!others.length) text('Nobody else here yet', 58, 300, 22, '#93c5fd', 'left', '600');
+      others.slice(0, 12).forEach((p, i) => {
+        const x = 56 + (i >= 6 ? 472 : 0), y = 264 + (i % 6) * 54;
+        g.fillStyle = p.talking ? 'rgba(74,222,128,0.28)' : 'rgba(255,255,255,0.08)'; round(g, x, y, 440, 48, 12); g.fill();
+        if (p.talking) { g.fillStyle = '#4ade80'; g.beginPath(); g.arc(x + 20, y + 24, 8, 0, Math.PI * 2); g.fill(); }
+        textFit(p.name, x + 38, y + 25, 190, 22, '#fff', 'left', '800');
+        text(p.pid || '', x + 300, y + 25, 16, '#93c5fd', 'right', '700');
+        btn(p.muted ? 'Muted' : 'Mute', x + 316, y + 5, 116, 38, () => A.toggleMute(p.key), { selected: p.muted, size: 18 });
+      });
+      text('Mutes are remembered (by player ID) for next time. Voices come from where each player is.', 58, 606, 17, '#93c5fd', 'left', '500');
+      btn('‹ Back', 56, CH - 80, 200, 62, () => this.go('online'), { size: 28 });
+    }
+
     if (this.screen === 'onlineEnd') {
       const O = st.online || {}, R = O.result;
       const head = !R ? 'Match over' : R.reason === 'left' ? 'The other team left' : R.reason === 'nobody' ? 'Not enough players' : R.draw ? 'It\'s a draw' : R.won ? 'YOU WON!' : 'You lost';
@@ -638,29 +682,37 @@ export class Menu {
     }
 
     if (this.screen === 'maps') {
-      title('Maps', 'Choose where to play');
+      const P = this.pickFor === 'practice', pm = this.pmap || 'stadium';
+      title(P ? 'Make a practice' : 'Maps', P ? 'Pick the map · other players join you there' : 'Choose where to play');
       const bw = 440, bh = 92;
-      st.maps.forEach((m, i) => {
+      const list = P ? [{ id: 'practice', name: 'Practice Cage', desc: 'Walled cage · the ball never goes out' }, ...st.maps] : st.maps;
+      list.forEach((m, i) => {
         const x = 56 + (i % 2) * (bw + 32), y = 176 + Math.floor(i / 2) * (bh + 14);
-        btn(m.name, x, y, bw, bh, () => { A.setMap(m.id); this.draw(); }, { selected: m.id === st.mapId, sub: m.desc, size: 30 });
+        btn(m.name, x, y, bw, bh, () => { if (P) this.pmap = m.id; else A.setMap(m.id); this.draw(); }, { selected: P ? m.id === pm : m.id === st.mapId, sub: m.desc, size: 30 });
       });
       {
-        const i = st.maps.length, x = 56 + (i % 2) * (bw + 32), y = 176 + Math.floor(i / 2) * (bh + 14);
-        btn('Club stadiums', x, y, bw, bh, () => this.go('stadiums'), { primary: true, selected: st.mapId.startsWith('home:'), sub: 'All 40 Prem + Championship grounds', size: 30 });
+        const i = list.length, x = 56 + (i % 2) * (bw + 32), y = 176 + Math.floor(i / 2) * (bh + 14);
+        btn('Club stadiums', x, y, bw, bh, () => this.go('stadiums'), { primary: true, selected: (P ? pm : st.mapId).startsWith('home:'), sub: P && pm.startsWith('home:') ? st.mapLabel(pm) : 'All 40 Prem + Championship grounds', size: 30 });
       }
-      btn('Play here', CW - 56 - 300, CH - 104, 300, 72, () => A.freePlay(), { primary: true, size: 30 });
-      back();
+      if (P) {
+        btn('Make practice', CW - 56 - 300, CH - 104, 300, 72, () => A.makePractice(pm), { primary: true, size: 30 });
+        btn('‹ Back', 56, CH - 104, 200, 72, () => { A.browsePractice(); this.go('practice'); }, { size: 30 });
+      } else {
+        btn('Play here', CW - 56 - 300, CH - 104, 300, 72, () => A.freePlay(), { primary: true, size: 30 });
+        back();
+      }
     }
 
     if (this.screen === 'stadiums') {
-      title('Club stadiums', 'Every club\'s home ground');
+      const P = this.pickFor === 'practice';
+      title('Club stadiums', P ? 'Pick a ground for your practice' : 'Every club\'s home ground');
       const sdiv = this.stadDiv || 1;
       btn('Prem', CW - 56 - 420, 60, 200, 60, () => { this.stadDiv = 1; this.draw(); }, { selected: sdiv === 1, size: 26 });
       btn('Championship', CW - 56 - 210, 60, 210, 60, () => { this.stadDiv = 2; this.draw(); }, { selected: sdiv === 2, size: 24 });
       st.teams.filter((t) => t.div === sdiv).forEach((t, i) => {
         const x = 40 + (i % 5) * 190, y = 164 + Math.floor(i / 5) * 104;
         const hovered = this.items.length === this.hover;
-        btn('', x, y, 176, 96, () => { A.setVenue(t.id); this.draw(); }, { size: 1, selected: st.mapId === 'home:' + t.id });
+        btn('', x, y, 176, 96, () => { if (P) this.pmap = 'home:' + t.id; else A.setVenue(t.id); this.draw(); }, { size: 1, selected: (P ? this.pmap : st.mapId) === 'home:' + t.id });
         badge(t, x + 4, y + 4, 72);
         const words = t.name.split(' ');
         const l1 = words.slice(0, Math.ceil(words.length / 2)).join(' '), l2 = words.slice(Math.ceil(words.length / 2)).join(' ');
@@ -668,7 +720,8 @@ export class Menu {
         textFit(l2, x + 80, y + 48, 92, 16, hovered ? '#fff' : '#e0e7ff');
         drawStars(g, stadiumStars(t), x + 88, y + 76, 8);
       });
-      btn('Play here', CW - 56 - 300, CH - 104, 300, 72, () => A.freePlay(), { primary: true, size: 30 });
+      if (P) btn('Make practice', CW - 56 - 300, CH - 104, 300, 72, () => A.makePractice(this.pmap || 'stadium'), { primary: true, size: 30 });
+      else btn('Play here', CW - 56 - 300, CH - 104, 300, 72, () => A.freePlay(), { primary: true, size: 30 });
       backTo('maps');
     }
 
@@ -883,7 +936,7 @@ export class Menu {
     if (this.screen === 'settings') {
       title('Settings');
       text(`Player ID: ${st.playerId || 'pending'}${st.owner ? ' · Owner' : ''}`, CW - 60, 70, 26, st.owner ? '#facc15' : '#e0e7ff', 'right', '800');
-      text(st.playerId || st.owner ? '' : 'You get your ID the first time you go online', CW - 60, 104, 17, '#93c5fd', 'right', '400');
+      text(st.playerId || st.owner ? '' : 'Getting your ID… (needs internet)', CW - 60, 104, 17, '#93c5fd', 'right', '400');
       // secret owner entrance: tap the Player ID 5 times quickly (no button, so nobody else knows)
       if (!st.owner) this.items.push({ x: CW - 460, y: 44, w: 410, h: 76, do: () => {
         const now = performance.now();
@@ -908,6 +961,7 @@ export class Menu {
       btn(st.quality === '2k' ? '2K' : 'Normal', 790, 490, 180, 68, () => A.adjust('quality', 0), { selected: st.quality === '2k', size: 28 });
       g.fillStyle = '#93c5fd'; g.font = '20px sans-serif'; g.textAlign = 'left';
       g.fillText('2K = sharpest picture · Normal = smoother if it ever lags (next time you enter VR)', 160, 584);
+      btn(st.voiceOn ? 'Voice chat: On' : 'Voice chat: Off', 276, CH - 104, 372, 72, () => A.adjust('voice', 0), { selected: st.voiceOn, size: 26 });
       btn('Recalibrate', CW - 56 - 300, CH - 104, 300, 72, () => A.recalibrate(), { primary: true, size: 30 });
       back();
     }
