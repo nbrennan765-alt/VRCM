@@ -27,6 +27,7 @@ export class Calibration {
       heightTrim: 0, spacingTrim: 1, done: false,
     };
     try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.restY) Object.assign(this.data, s); } catch (e) { /* storage unavailable */ }
+    this.sanitize();
     this.hold = 0;
     this.message = '';
     this.msgT = 0;
@@ -86,8 +87,27 @@ export class Calibration {
     }
     this.data.heightTrim = 0; this.data.spacingTrim = 1; this.data.done = true;
     this.data.headY = headWorld.y; // standing height → leg length
+    const fixed = this.sanitize(headWorld.y);
     this.save();
-    this.flash('Calibrated! Your boots are set.');
+    this.flash(fixed ? 'Stand up straight, arms by your sides, then hold A + X again' : 'Calibrated! Your boots are set.');
+  }
+
+  // A calibration done crouching, or with the controllers near the floor, would make your
+  // boots float up to your chest (the game thinks your feet are always lifted). Keep the
+  // "foot on the floor" height where your hands hang when you stand (about 45% of your height).
+  sanitize(headY = this.data.headY) {
+    const h = headY && headY > 1.0 ? headY : 1.7;
+    let fixed = false;
+    for (const side of ['left', 'right']) {
+      const y = this.data.restY[side];
+      if (!Number.isFinite(y) || y < h * 0.3 || y > h * 0.7) { this.data.restY[side] = h * 0.45; fixed = true; }
+      const o = this.data.offset[side];
+      if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.z) || Math.hypot(o.x, o.z) > 0.6) { this.data.offset[side] = { x: side === 'left' ? -0.1 : 0.1, z: 0.05 }; fixed = true; }
+      if (this.data.restPitch && !Number.isFinite(this.data.restPitch[side])) { this.data.restPitch[side] = -0.6; fixed = true; }
+    }
+    if (!Number.isFinite(this.data.heightTrim)) this.data.heightTrim = 0;
+    if (!Number.isFinite(this.data.spacingTrim)) this.data.spacingTrim = 1;
+    return fixed;
   }
 
   flash(t) { this.message = t; this.msgT = 2.5; }

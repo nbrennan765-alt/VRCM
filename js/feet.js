@@ -14,6 +14,8 @@ const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), n = new THREE.Vector3(
   heel = new THREE.Vector3(), toe = new THREE.Vector3(), cp = new THREE.Vector3(),
   effV = new THREE.Vector3(), vrel = new THREE.Vector3(), vt = new THREE.Vector3(), J = new THREE.Vector3();
 
+// boot size (model + hitbox): a bit bigger than a real boot so it's easy to see and hit, like VRFS
+export const BOOT_SCALE = 1.3;
 const bootEuler = new THREE.Euler(), bootQ = new THREE.Quaternion(), cpTmp = new THREE.Vector3(), segD = new THREE.Vector3();
 // closest point on segment a-b to p (into out); returns how far along (0..1)
 function closestParam(a, b, p, out) {
@@ -23,12 +25,12 @@ function closestParam(a, b, p, out) {
   out.copy(a).addScaledVector(segD, u);
   return u;
 }
-// The boot hitbox, built from the same shape as the boot model (scaled 1.15 like the model).
+// The boot hitbox, built from the same shape as the boot model (same scale as the model).
 // Points along the boot heel → toe, each with a radius that fits the boot's height there.
 let BOOT_PARTS = null;
 function bootParts() {
   if (BOOT_PARTS) return BOOT_PARTS;
-  const S = 1.15, soleTop = -F.radius + 0.015, margin = 0.008; // small margin for tracking wobble
+  const S = BOOT_SCALE, soleTop = -F.radius + 0.013 * BOOT_SCALE, margin = 0.008; // small margin for tracking wobble
   BOOT_PARTS = [0.04, 0.2, 0.42, 0.66, 0.9].map((t) => {
     const h = bootHeight(t) * S, w = bootHalfW(t) * S;
     const r = Math.min(h / 2, w) + margin;
@@ -61,6 +63,9 @@ export class Foot {
 
   // Move the boot to a new target for this frame.
   setTarget(target, yaw, dt, power, pitch = 0) {
+    if (!Number.isFinite(pitch)) pitch = 0;
+    if (!Number.isFinite(yaw)) yaw = this.yaw;
+    if (!Number.isFinite(target.x) || !Number.isFinite(target.y) || !Number.isFinite(target.z)) return; // keep last good spot
     this.prev.copy(this.pos);
     this.pos.copy(target);
     this.yaw = yaw;
@@ -361,7 +366,7 @@ function makeBoot(side) {
   const plateMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
   const studMat = new THREE.MeshStandardMaterial({ color: 0xf2b705, roughness: 0.35, metalness: 0.5, envMapIntensity: 0.6 });
 
-  const y0 = -F.radius / 1.15; // body is scaled 1.15 below, so the sole sits on the floor
+  const y0 = -F.radius / BOOT_SCALE; // body is scaled below, so the sole sits on the floor
   const mirror = side === 'left' ? -1 : 1;
 
   // footprint: rounded toe, a little wider than before
@@ -442,7 +447,7 @@ function makeBoot(side) {
   }
 
   // bigger boot overall, centred on the collider (scaled around the middle of the foot)
-  body.scale.setScalar(1.15);
+  body.scale.setScalar(BOOT_SCALE);
 
   const glow = new THREE.Mesh(
     new THREE.RingGeometry(0.16, 0.2, 24),

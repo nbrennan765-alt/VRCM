@@ -669,6 +669,7 @@ function onTouch(speed, power) {
 
 // your legs/body: running into the ball nudges it (it never sticks to you)
 function bodyCollide() {
+  return; // no body hitbox (like VRFS): only your boots, socks and head touch the ball
   if (G.mode === 'menu' || ball.pos.y > 1.3) return;
   const dx = ball.pos.x - headWorld.x, dz = ball.pos.z - headWorld.z, d = Math.hypot(dx, dz), min = 0.2 + ball.r;
   if (d >= min || d < 1e-5) return;
@@ -826,4 +827,5 @@ window.__setMap = (id) => { loadMap(id); placeForRole(); };
 window.__venue = (id) => { const t = teamById(id); loadMap('stadium', false, { team: t, tier: venueTier(t) }); placeForRole(); };
 window.__sim = (secs) => { for (let t = 0; t < secs; t += 1 / 60) { G.time += 1 / 60; headInfo(); physics(1 / 60, true); } };
 window.__view = (x, z, yaw, pitch, h) => { G.viewH = h; setPlayer(x, z, yaw); desk.pitch = pitch; ball.place(x + -Math.sin(yaw) * 2, z + -Math.cos(yaw) * 2); };
+window.__vr = { get input() { return input; }, step: (dt) => stepVR(dt), rig };
 window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, menu, camera, renderer, scene };

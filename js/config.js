@@ -32,7 +32,7 @@ export const CONFIG = {
   // ---- Virtual feet ----
   feet: {
     radius: 0.06,          // thickness of the boot collider
-    length: 0.31,           // heel-to-toe length
+    length: 0.35,           // heel-to-toe length (boot is scaled 1.3)
     touchGain: 1.45,        // controller speed × this = foot speed on normal touches
     powerGain: 2.55,        // controller speed × this in power-kick mode (scaled by shooting)
     touchBounce: 0.55,      // how bouncy normal contact is

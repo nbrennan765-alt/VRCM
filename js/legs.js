@@ -11,9 +11,9 @@
 import * as THREE from 'three';
 
 const SHIN_LENGTH = 0.36;      // metres of sock shown above the boot
-const R_TOP = 0.06, R_ANKLE = 0.046;
+const R_TOP = 0.064, R_ANKLE = 0.05;
 const BACK_TILT = 0.3;         // shin leans back from the boot (toward the heel)
-const ANKLE = new THREE.Vector3(0, 0.066, 0.098); // boot-local: top of the ankle collar
+const ANKLE = new THREE.Vector3(0, 0.074, 0.111); // top of the boot collar (boot scale 1.3) // boot-local: top of the ankle collar
 
 const e = new THREE.Euler(0, 0, 0, 'YXZ');
 const q = new THREE.Quaternion(), qt = new THREE.Quaternion();
