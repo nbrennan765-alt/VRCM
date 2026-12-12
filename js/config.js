@@ -14,7 +14,9 @@ export const CONFIG = {
   },
 
   // ---- Pitch (metres, real-world size) ----
-  pitch: { length: 115, width: 74 }, // a bit bigger than a real pitch (105 x 68)
+  // 0.3: a "14 v 14" size pitch — much bigger than a real 11 v 11 pitch (105 x 68).
+  // Everything (stands, lines, AI positions, flares…) is built from these two numbers.
+  pitch: { length: 130, width: 84 },
   goal: { width: 7.32, height: 2.44, depth: 2.0, postRadius: 0.06 },
 
   // ---- Ball (size 5 football) ----

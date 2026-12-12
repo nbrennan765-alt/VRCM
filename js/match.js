@@ -293,9 +293,10 @@ export class Match {
     if (ball) {
       const bx = ball.x * d, bz = ball.z * d;
       const st = this.style[team];
-      x += bx * 0.5 + (attacking ? 13 + st.push : -3 + st.drop);
+      const K = L / 115;   // the lines were tuned on a 115 m pitch: scale them to the pitch we have
+      x += bx * 0.5 + (attacking ? 13 * K + st.push : -3 * K + st.drop);
       z += (bz - z) * 0.22;
-      const maxX = { GK: -L / 2 + 2, DEF: 8, MID: 30, FWD: L / 2 - 8 }[LINE[slot]];
+      const maxX = { GK: -L / 2 + 2, DEF: 8 * K, MID: 30 * K, FWD: L / 2 - 8 }[LINE[slot]];
       x = clamp(x, -L / 2 + 4, maxX);
       if (LINE[slot] === 'DEF') x = Math.max(x, -L / 2 + 6);
     }
