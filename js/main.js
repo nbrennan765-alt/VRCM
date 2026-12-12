@@ -10,7 +10,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CONFIG, inOwnBox } from './config.js';
 import { buildWorld, disposeWorld, mapAvailable, MAPS } from './world.js';
 import { Ball, BALLS } from './ball.js';
-import { Foot, footTarget } from './feet.js';
+import { Foot, footTarget, yawQuat } from './feet.js';
 import { XRInput, BTN } from './input.js';
 import { Locomotion } from './locomotion.js';
 import { Calibration } from './calibration.js';
@@ -19,6 +19,7 @@ import { DesktopControls } from './desktop.js';
 import { Legs } from './legs.js';
 import { Gloves } from './gloves.js';
 import { makeCrowdBuffer, makeCheerBuffer } from './crowd.js';
+import { checkName } from './names.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match } from './match.js';
 import { Career, positionById, overall, POSITIONS } from './career.js';
@@ -88,13 +89,24 @@ const calib = new Calibration();
 const hud = new HUD(camera);
 const desk = new DesktopControls(renderer.domElement);
 var sound = makeSound(); // (var: loadMap may run before this line)
+// who the fans chant for: in a match the home club (and the away end), at a club's
+// stadium that club, anywhere else just "come on lads"
+sound.chantTeams = () => {
+  if (G.match && career.club) {
+    const home = G.match.isHome ? career.club : G.match.opponent, away = G.match.isHome ? G.match.opponent : career.club;
+    return [home.id, away.id];
+  }
+  if (world && world.id.startsWith('home:')) return [world.id.slice(5), null];
+  return [null, null];
+};
 const legs = new Legs(scene);
 const gloves = new Gloves(scene); // goalkeeper hands (Y to switch)
 
 // ---------- saved player choices + settings ----------
-const prefs = { boot: 0, sock: 0, ball: 'classic', role: 'outfield', snap: 45, speed: 1, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
+const prefs = { name: '', boot: 0, sock: 0, ball: 'classic', crowd: true, role: 'outfield', snap: 45, speed: 1, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('vrcm.prefs')) || {}); } catch (e) { /* ignore */ }
 if (prefs.quality !== 'normal') prefs.quality = '2k'; // older saves said 'sharp'
+if (prefs.name && !checkName(prefs.name).ok) prefs.name = '';
 const savePrefs = () => { try { localStorage.setItem('vrcm.prefs', JSON.stringify(prefs)); } catch (e) { /* ignore */ } };
 function applyPrefs() {
   CONFIG.role = prefs.role;
@@ -102,6 +114,7 @@ function applyPrefs() {
   CONFIG.move.speedScale = prefs.speed;
   CONFIG.feet.heightScale = prefs.reach;
   sound.enabled = prefs.sound;
+  sound.crowdEnabled = prefs.crowd;
   sound.crowd(prefs.sound && G_mode() !== 'menu' ? world.crowd : 0);
   for (const f of Object.values(feet)) f.setColor(BOOT_COLOURS[prefs.boot][1]);
   legs.setSockColor(SOCK_COLOURS[prefs.sock][1]);
@@ -119,11 +132,12 @@ const menu = new Menu(scene, {
     fulltime: G.fulltime,
     inVR: G.mode === 'vr',
     mapId: world.id, mapName: mapLabel(world.id),
-    ball: prefs.ball, balls: BALLS, teams: TEAMS,
+    ball: prefs.ball, balls: BALLS, teams: TEAMS, name: prefs.name,
+    loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
     role: prefs.role, roleName: prefs.role === 'keeper' ? 'Goalkeeper' : 'Outfield',
     boot: prefs.boot, sock: prefs.sock, snap: prefs.snap, speed: prefs.speed,
-    bootHeight: calib.data.heightTrim, reach: prefs.reach, sound: prefs.sound, quality: prefs.quality,
+    bootHeight: calib.data.heightTrim, reach: prefs.reach, sound: prefs.sound, crowd: prefs.crowd, quality: prefs.quality,
   }),
   click: () => sound.tick(),
   freePlay: () => { menu.close(); placeForRole(); flash(G.mode === 'vr' ? 'Free play · hold Y for the menu' : 'Free play', '#93c5fd', 3); },
@@ -132,12 +146,14 @@ const menu = new Menu(scene, {
   setBoot: (i) => { prefs.boot = i; savePrefs(); applyPrefs(); },
   setSock: (i) => { prefs.sock = i; savePrefs(); applyPrefs(); },
   setBall: (id) => { prefs.ball = id; savePrefs(); applyPrefs(); },
+  setName: (n) => { const r = checkName(n); if (r.ok) { prefs.name = r.name; savePrefs(); } return r; },
   setVenue: (teamId) => { loadMap('home:' + teamId); placeForRole(); menuReopen(); },
   adjust: (key, dir) => {
     if (key === 'snap') prefs.snap = SNAPS[(SNAPS.indexOf(prefs.snap) + dir + SNAPS.length) % SNAPS.length];
     if (key === 'speed') prefs.speed = Math.round(THREE.MathUtils.clamp(prefs.speed + dir * 0.05, 0.8, 1.3) * 100) / 100;
     if (key === 'reach') prefs.reach = Math.round(THREE.MathUtils.clamp(prefs.reach + dir * 0.1, 1.0, 2.2) * 10) / 10;
     if (key === 'sound') prefs.sound = !prefs.sound;
+    if (key === 'crowd') prefs.crowd = !prefs.crowd;
     if (key === 'quality') prefs.quality = prefs.quality === '2k' ? 'normal' : '2k';
     if (key === 'bootHeight') { calib.data.heightTrim = THREE.MathUtils.clamp(calib.data.heightTrim + dir * 0.02, -0.2, 0.2); calib.save(); }
     savePrefs(); applyPrefs();
@@ -161,6 +177,29 @@ const menu = new Menu(scene, {
 // after switching map the player moved, so re-open the menu in front of them
 function menuReopen() { const sc = menu.screen; headInfo(); menu.open(sc, headWorld, G.bodyYaw); }
 function openMenu(screen = 'main') { headInfo(); menu.open(screen, headWorld, G.bodyYaw); }
+
+// ---------- loading screen: shown when you start, then the menu opens by itself ----------
+function startLoading() {
+  G.load = { t0: performance.now(), t: 0, p: 0, done: false, redraw: 0 };
+  openMenu('loading');
+  const here = world.id.startsWith('home:') ? ['chant_' + world.id.slice(5)] : [];
+  Promise.race([sound.preload(here), new Promise((r) => setTimeout(r, 8000))]).then(() => { G.load.done = true; });
+}
+function updateLoading(dt) {
+  const L = G.load;
+  if (!L || !menu.isOpen || menu.screen !== 'loading') return;
+  L.t = (performance.now() - L.t0) / 1000; // real seconds (not game time)
+  const target = L.done ? 1 : Math.min(0.9, L.t / 2.5);
+  L.p += (target - L.p) * Math.min(1, dt * 4);
+  L.text = L.p < 0.3 ? 'Building the stadium…' : L.p < 0.6 ? 'Warming up the crowd…' : L.p < 0.97 ? 'Lacing up your boots…' : 'Ready!';
+  L.redraw -= dt;
+  if (L.redraw <= 0) { L.redraw = 0.1; menu.draw(); }
+  if (L.done && L.t > 1.8 && L.p > 0.98) {
+    G.load = null;
+    menu.go('main');
+    flash(G.mode === 'vr' ? 'Welcome! Hold Y any time to open the menu' : 'Welcome!', '#93c5fd', 4);
+  }
+}
 
 // ---------- game state ----------
 var G = {
@@ -246,6 +285,7 @@ ui.vrBtn.addEventListener('click', async () => {
     sound.crowd(world.crowd);
     placeForRole();
     G.openMenuSoon = true; // menu appears as soon as we know where your head is
+    if (!calib.data.restQ) setTimeout(() => flash('New boots! Stand straight, arms by your sides, hold A + X to calibrate', '#fde047', 6), 2500);
     if (!calib.data.done) flash('First time? Settings › Recalibrate, or hold A + X', '#93c5fd', 6);
     session.addEventListener('end', toMenu);
   } catch (e) {
@@ -259,7 +299,7 @@ ui.testBtn.addEventListener('click', () => {
   ui.menu.hidden = true; ui.pad.hidden = false;
   camera.position.set(0, 1.7, 0); camera.rotation.set(desk.pitch, 0, 0); // undo the start-screen fly-around
   placeForRole();
-  openMenu('main');
+  startLoading();
 });
 // Test mode: the Menu button opens the in-game menu; tapping the panel presses its buttons
 ui.menuBtn.addEventListener('click', () => { if (menu.isOpen) menu.close(); else openMenu('main'); });
@@ -292,6 +332,7 @@ const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 1 / 30);
   G.time += dt;
+  updateLoading(dt);
   if (G.mode === 'vr') stepVR(dt);
   else if (G.mode === 'desktop') stepDesktop(dt);
   else { // menu: slow orbit camera
@@ -433,7 +474,7 @@ function stepVR(dt) {
   const Lh = input.left, Rh = input.right;
   headInfo();
   headLocal.copy(camera.position);
-  if (G.openMenuSoon && camera.position.y > 0.3) { G.openMenuSoon = false; openMenu('main'); }
+  if (G.openMenuSoon && camera.position.y > 0.3) { G.openMenuSoon = false; startLoading(); }
 
   // --- calibration / trims / recentre ---
   if (calib.update(dt, input, headLocal, headWorld, G.bodyYaw, rig.rotation.y)) placeForRole();
@@ -512,8 +553,11 @@ function stepVR(dt) {
   }
 
   // --- running ---
+  // run the way your BODY faces (smoothed head direction) — looking down at the ball or
+  // glancing around doesn't make you wobble off course
+  moveFwd.set(-Math.sin(G.bodyYaw), 0, -Math.cos(G.bodyYaw));
   const mv = loco.update(dt, {
-    fwd, carrying: carry,
+    fwd: moveFwd, carrying: carry,
     grip: Lh.down(BTN.GRIP) || Rh.down(BTN.GRIP),
     dashPressed, isKeeper, inBox,
     stick: Lh.down(BTN.A) ? null : Lh.stick, // X held = trimming boots, so don't move
@@ -537,34 +581,28 @@ function stepVR(dt) {
       gloves[side].update(v, h.quat, dt);
       const sg = side === 'left' ? -1 : 1, rx = Math.cos(G.bodyYaw), rz = -Math.sin(G.bodyYaw);
       tgt.set(headWorld.x + rx * 0.12 * sg, CONFIG.feet.radius, headWorld.z + rz * 0.12 * sg);
-      f.setTarget(tgt, G.bodyYaw, dt, false, 0);
+      f.setTarget(tgt, yawQuat(G.bodyYaw, qTmp), dt, false);
       continue;
     }
     const power = G.powerLatch[side];
     footTarget(tgt, v, G.bodyYaw, calib.data, side, power, headWorld); // VRFS-style boosted reach from your body
-    f.setTarget(tgt, footYaw(h, f), dt, power, footPitch(h, side));
+    f.setTarget(tgt, legQuat(h, side, qTmp), dt, power);
   }
 
   physics(dt, true);
   hudUpdate(dt, { carry, isKeeper, inBox });
 }
 
-function footPitch(h, side) {
-  // tilt the boot like the controller (toe up / toe down), measured from your
-  // calibrated resting angle. Like VRFS, the shin tilts with it.
-  v.set(0, 0, -1).applyQuaternion(h.quat);
-  const p = Math.asin(THREE.MathUtils.clamp(v.y, -1, 1));
-  const rest = calib.data.restPitch ? calib.data.restPitch[side] : -0.6;
-  return THREE.MathUtils.clamp((p - rest) * 0.9, -1.1, 1.1);
-}
-
-function footYaw(h, f) {
-  // point the boot exactly where the controller points (flattened), any direction —
-  // not limited by where your body faces. Pointing straight up/down: keep the last yaw.
-  v.set(0, 0, -1).applyQuaternion(h.quat);
-  const flat = Math.hypot(v.x, v.z);
-  if (flat < 0.2) return f.yaw;
-  return Math.atan2(-v.x, -v.z);
+// The boot + sock copy your controller's FULL rotation (turn, tilt and roll), like VRFS.
+// Calibration (A + X) records how you hold the controller when standing with your boots
+// flat, so that pose = boot flat and pointing forward. Before calibrating, a typical
+// "arms hanging, controller pointing forward and a bit down" pose is assumed.
+const DEFAULT_REST = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.6);
+const restQTmp = new THREE.Quaternion(), qTmp = new THREE.Quaternion(), moveFwd = new THREE.Vector3();
+function legQuat(h, side, out) {
+  const r = calib.data.restQ && calib.data.restQ[side];
+  if (r) restQTmp.set(r[0], r[1], r[2], r[3]); else restQTmp.copy(DEFAULT_REST);
+  return out.copy(h.quat).multiply(restQTmp).normalize();
 }
 
 function snapTurn(a) {
@@ -617,7 +655,7 @@ function stepDesktop(dt) {
     const sgn = side === 'left' ? -1 : 1;
     tgt.set(headWorld.x + rx * 0.13 * sgn + fwd.x * 0.3, CONFIG.feet.radius, headWorld.z + rz * 0.13 * sgn + fwd.z * 0.3);
     feet[side].visible = true;
-    feet[side].setTarget(tgt, desk.yaw, dt, false);
+    feet[side].setTarget(tgt, yawQuat(desk.yaw, qTmp), dt, false);
   }
 
   if (ev.reset && !G.match) ballToFeet();
@@ -636,9 +674,10 @@ function desktopKick(charge) {
   const lift = THREE.MathUtils.clamp(desk.pitch + 0.45, 0, 0.9); // look up = more lift
   const swing = (2 + charge * 6.5) * CONFIG.feet.reachGain;          // like a boot swing in VR (hand speed x reach boost), m/s
   const footY = ball.pos.y - 0.015 - lift * 0.1;                     // strike below centre to lift it
-  f.yaw = desk.yaw; f.power = charge > 0.35; f.cool = 0;
+  yawQuat(desk.yaw, f.q); f.power = charge > 0.35; f.cool = 0;
   f.prev.set(ball.pos.x - dir.x * 0.4, footY, ball.pos.z - dir.z * 0.4);
   f.pos.set(ball.pos.x + dir.x * 0.15, footY, ball.pos.z + dir.z * 0.15);
+  f.computePose(); f.prevCenter.copy(f.center).add(f.prev).sub(f.pos);
   f.vel.copy(dir).multiplyScalar(swing).setY(lift * swing * 0.25);
   for (let i = 1; i <= 12; i++) {
     const sp = f.collide(ball, i / 12, rigVel);
@@ -778,6 +817,7 @@ function practiceShot() {
 }
 
 function hudUpdate(dt, { carry, isKeeper, inBox }) {
+  sound.update(dt);
   G.msgT = Math.max(0, G.msgT - dt);
   let message = '', color = '#fff';
   if (calib.msgT > 0) { message = calib.message; color = '#93c5fd'; }
@@ -806,35 +846,72 @@ function makeSound() {
     const g = ac.createGain(); g.gain.value = gain;
     src.connect(f).connect(g).connect(ac.destination); src.start();
   };
-  let crowdGain = null, crowdLevel = 0;
-  let cheerBuf = null;
+  // ---- crowd: recorded-style crowd sounds in /audio (made by tools/make_crowd_audio.py) ----
+  let crowdGain = null, crowdLevel = 0, crowdSrc = null;
+  const bufs = {}, loading = {};
+  const AUDIO = 'audio/';
+  const load = (name) => {
+    if (!ac) return Promise.resolve(null);
+    if (bufs[name]) return Promise.resolve(bufs[name]);
+    if (!loading[name]) loading[name] = fetch(AUDIO + name + '.mp3').then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then((ab) => new Promise((res, rej) => ac.decodeAudioData(ab, res, rej))).then((b) => (bufs[name] = b))
+      .catch(() => null);
+    return loading[name];
+  };
+  const crowdOn = () => api.enabled && api.crowdEnabled && crowdLevel > 0;
   const startCrowd = () => {
     if (!ac || crowdGain) return;
-    // a real-sounding crowd: dozens of chattering voices in a big echoey stadium (crowd.js)
-    const src = ac.createBufferSource(); src.buffer = makeCrowdBuffer(ac); src.loop = true;
-    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 3200;
     crowdGain = ac.createGain(); crowdGain.gain.value = 0;
-    src.connect(f).connect(crowdGain).connect(ac.destination); src.start();
-    setTimeout(() => { try { cheerBuf = makeCheerBuffer(ac); } catch (e) { /* ignore */ } }, 500);
+    crowdGain.connect(ac.destination);
+    const play = (buf) => {
+      if (crowdSrc) try { crowdSrc.stop(); } catch (e) { /* ignore */ }
+      crowdSrc = ac.createBufferSource(); crowdSrc.buffer = buf; crowdSrc.loop = true;
+      // skip the tiny silent bits an MP3 has at each end so the loop never "blips"
+      if (buf.duration > 2) { crowdSrc.loopStart = 0.06; crowdSrc.loopEnd = buf.duration - 0.06; }
+      crowdSrc.connect(crowdGain); crowdSrc.start();
+    };
+    // real chatter file; if it can't load, fall back to the built-in synthetic crowd
+    load('crowd_loop').then((b) => play(b || makeCrowdBuffer(ac)));
+    load('cheer'); load('lads');
   };
+  const playOnce = (buf, gain) => {
+    const s2 = ac.createBufferSource(); s2.buffer = buf;
+    const g = ac.createGain(); g.gain.value = gain;
+    s2.connect(g).connect(ac.destination); s2.start();
+  };
+  let chantT = 12;
   const api = {
     enabled: true,
+    crowdEnabled: true,          // Settings › Crowd noise
+    chantTeams: () => [],        // [main club id, other club id] — set by the game
+    // warm up the sounds (used by the loading screen); resolves when done
+    preload(extra = []) { return Promise.all(['crowd_loop', 'cheer', 'lads', ...extra].map(load)); },
     crowd(level) { // 0 = silent, 1 = full stadium
       crowdLevel = level || 0;
       if (!ac) return;
       startCrowd();
-      crowdGain.gain.setTargetAtTime(api.enabled ? crowdLevel * 0.16 : 0, ac.currentTime, 0.5);
+      crowdGain.gain.setTargetAtTime(crowdOn() ? crowdLevel * 0.5 : 0, ac.currentTime, 0.5);
+    },
+    // every 15–35 s the fans chant: the home club's name, sometimes the away fans, sometimes "come on lads"
+    update(dt) {
+      if (!ac || !crowdOn()) return;
+      chantT -= dt;
+      if (chantT > 0) return;
+      chantT = 15 + Math.random() * 20;
+      const [main, other] = api.chantTeams();
+      let name = 'lads', vol = 0.55;
+      const r = Math.random();
+      if (main && r < 0.6) name = 'chant_' + main;
+      else if (other && r < 0.78) { name = 'chant_' + other; vol = 0.3; }  // away end, quieter
+      load(name).then((b) => { if (b && crowdOn()) playOnce(b, vol * crowdLevel); });
     },
     roar() {
-      if (!ac || !crowdGain || !api.enabled || !crowdLevel) return;
+      if (!ac || !crowdGain || !crowdOn()) return;
       const g = crowdGain.gain, now = ac.currentTime;
-      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * 0.3, now, 0.15); g.setTargetAtTime(crowdLevel * 0.16, now + 3, 1.2);
-      // and a big "YEAAAH"
-      if (cheerBuf) {
-        const s2 = ac.createBufferSource(); s2.buffer = cheerBuf;
-        const cg = ac.createGain(); cg.gain.value = crowdLevel * 0.45;
-        s2.connect(cg).connect(ac.destination); s2.start();
-      }
+      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * 0.85, now, 0.15); g.setTargetAtTime(crowdLevel * 0.5, now + 3, 1.2);
+      // and a big "YEAH! GOAL!"
+      load('cheer').then((b) => { if (b) playOnce(b, crowdLevel * 0.8); else playOnce(makeCheerBuffer(ac), crowdLevel * 0.45); });
+      chantT = Math.max(chantT, 6) ; // fans chant again soon after
     },
     tick() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1400; g.gain.setValueAtTime(0.08, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.06); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.07); },
     unlock() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) { ac = null; } },
@@ -853,4 +930,4 @@ window.__venue = (id) => { const t = teamById(id); loadMap('stadium', false, { t
 window.__sim = (secs) => { for (let t = 0; t < secs; t += 1 / 60) { G.time += 1 / 60; headInfo(); physics(1 / 60, true); } };
 window.__view = (x, z, yaw, pitch, h) => { G.viewH = h; setPlayer(x, z, yaw); desk.pitch = pitch; ball.place(x + -Math.sin(yaw) * 2, z + -Math.cos(yaw) * 2); };
 window.__vr = { get input() { return input; }, step: (dt) => stepVR(dt), rig };
-window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, menu, camera, renderer, scene };
+window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, menu, camera, renderer, scene };

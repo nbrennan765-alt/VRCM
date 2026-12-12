@@ -242,7 +242,7 @@ export class Menu {
       badge(C.club, 48, 28, 120);
       text(C.clubName, 186, 64, 44, '#fff', 'left', '900');
       text(`Season ${C.season} · Gameweek ${Math.min(38, C.week + 1)} of 38 · ${ord(C.position)} in the league`, 188, 112, 24, '#93c5fd');
-      text(`${C.posName} · ${C.overall} overall · ${C.points} upgrade point${C.points === 1 ? '' : 's'}`, 188, 146, 24, '#e0e7ff');
+      text(`${st.name || 'Player'} · ${C.posName} · ${C.overall} overall · ${C.points} upgrade point${C.points === 1 ? '' : 's'}`, 188, 146, 24, '#e0e7ff');
       if (C.next) {
         const nx = 56, ny = 186;
         g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, nx, ny, CW - 112, 150, 18); g.fill();
@@ -394,6 +394,9 @@ export class Menu {
 
     if (this.screen === 'custom') {
       title('Customise player');
+      label('Name', 58, 150);
+      text(st.name || 'Player', 220, 150, 34, '#fff', 'left', '800');
+      btn('Change name', CW - 56 - 260, 112, 260, 54, () => { this.nameDraft = st.name || ''; this.nameMsg = ''; this.go('name'); }, { size: 28 });
       label('Boots', 58, 214);
       BOOT_COLOURS.forEach(([n, c], i) => btn(n, 220 + i * 104, 176, 88, 76, () => A.setBoot(i), { swatch: c, selected: st.boot === i }));
       label('Socks', 58, 330);
@@ -402,8 +405,48 @@ export class Menu {
       btn('Outfield', 220, 408, 300, 76, () => A.setRole('outfield'), { selected: st.role === 'outfield', size: 30 });
       btn('Goalkeeper', 540, 408, 300, 76, () => A.setRole('keeper'), { selected: st.role === 'keeper', size: 30 });
       g.fillStyle = '#93c5fd'; g.font = '24px sans-serif'; g.textAlign = 'left';
-      g.fillText('Player name and kits come with career mode.', 220, 540);
+      g.fillText('Your name shows in career mode (and in multiplayer later).', 220, 540);
       back();
+    }
+
+    // ---------- change your name (on-screen keyboard) ----------
+    if (this.screen === 'name') {
+      title('Your name', '2–16 letters or numbers · no swear words');
+      const draft = this.nameDraft || '';
+      g.fillStyle = 'rgba(255,255,255,0.12)'; round(g, 56, 168, CW - 112, 76, 16); g.fill();
+      text(draft + (Math.floor(performance.now() / 500) % 2 ? '' : '|'), 80, 206, 40, '#fff', 'left', '800');
+      text(`${draft.length}/16`, CW - 80, 206, 22, '#93c5fd', 'right', '600');
+      const rows = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
+      const kw = 84, kh = 62, gap = 8;
+      rows.forEach((r, ri) => {
+        const x0 = (CW - (r.length * (kw + gap) - gap)) / 2;
+        [...r].forEach((ch, ci) => btn(ch, x0 + ci * (kw + gap), 262 + ri * (kh + gap), kw, kh, () => {
+          if ((this.nameDraft || '').length < 16) this.nameDraft = (this.nameDraft || '') + (draft.length && draft.slice(-1) !== ' ' ? ch.toLowerCase() : ch);
+          this.nameMsg = '';
+        }, { size: 30 }));
+      });
+      const y = 262 + 4 * (kh + gap);
+      btn('Space', 200, y, 300, kh, () => { if (draft && !draft.endsWith(' ') && draft.length < 16) this.nameDraft = draft + ' '; }, { size: 26 });
+      btn('⌫ Delete', 520, y, 300, kh, () => { this.nameDraft = draft.slice(0, -1); this.nameMsg = ''; }, { size: 26 });
+      if (this.nameMsg) text(this.nameMsg, CW - 60, 104, 24, this.nameMsgOk ? '#86efac' : '#fca5a5', 'right', '800');
+      btn('Save', CW - 56 - 260, CH - 96, 260, 68, () => {
+        const res = A.setName(this.nameDraft || '');
+        if (res.ok) { this.nameMsg = ''; this.go('custom'); } else { this.nameMsg = res.reason; this.nameMsgOk = false; }
+      }, { primary: true, size: 30 });
+      btn('‹ Cancel', 56, CH - 96, 220, 68, () => this.go('custom'), { size: 28 });
+    }
+
+    // ---------- loading screen (shown when you enter VR) ----------
+    if (this.screen === 'loading') {
+      const L = st.loading || { p: 0, text: 'Loading…' };
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+      g.font = 'italic 900 150px sans-serif'; g.fillText('VRCM', CW / 2, 250);
+      g.fillStyle = '#93c5fd'; g.font = '600 32px sans-serif'; g.fillText('Virtual Reality Career Mode', CW / 2, 300);
+      g.fillStyle = 'rgba(255,255,255,0.14)'; round(g, 162, 370, 700, 26, 13); g.fill();
+      g.fillStyle = ACCENT; round(g, 162, 370, Math.max(26, 700 * L.p), 26, 13); g.fill();
+      text(L.text, CW / 2, 440, 28, '#e0e7ff', 'center', '600');
+      text('Tip: stand straight, arms by your sides, hold A + X to calibrate your boots', CW / 2, 540, 22, '#93c5fd', 'center', '400');
+      text('Hold Y any time to open the menu', CW / 2, 576, 22, '#93c5fd', 'center', '400');
     }
 
     if (this.screen === 'settings') {
@@ -419,9 +462,11 @@ export class Menu {
       row('Boot height', `${st.bootHeight > 0 ? '+' : ''}${Math.round(st.bootHeight * 100)} cm`, 330, () => A.adjust('bootHeight', -1), () => A.adjust('bootHeight', 1));
       row('Overhead reach', `${st.reach.toFixed(1)}×`, 410, () => A.adjust('reach', -1), () => A.adjust('reach', 1));
       label('Sound', 58, 524);
-      btn(st.sound ? 'On' : 'Off', 460, 490, 160, 68, () => A.adjust('sound', 0), { selected: st.sound, size: 30 });
-      label('Graphics', 640, 524);
-      btn(st.quality === '2k' ? '2K' : 'Normal', 780, 490, 190, 68, () => A.adjust('quality', 0), { selected: st.quality === '2k', size: 30 });
+      btn(st.sound ? 'On' : 'Off', 170, 490, 130, 68, () => A.adjust('sound', 0), { selected: st.sound, size: 28 });
+      label('Crowd noise', 330, 524);
+      btn(st.crowd ? 'On' : 'Off', 500, 490, 130, 68, () => A.adjust('crowd', 0), { selected: st.crowd, size: 28 });
+      label('Graphics', 660, 524);
+      btn(st.quality === '2k' ? '2K' : 'Normal', 790, 490, 180, 68, () => A.adjust('quality', 0), { selected: st.quality === '2k', size: 28 });
       g.fillStyle = '#93c5fd'; g.font = '20px sans-serif'; g.textAlign = 'left';
       g.fillText('2K = sharpest picture · Normal = smoother if it ever lags (next time you enter VR)', 160, 584);
       btn('Recalibrate', CW - 56 - 300, CH - 104, 300, 72, () => A.recalibrate(), { primary: true, size: 30 });

@@ -54,16 +54,19 @@ export class Locomotion {
     const tx = dx * want, tz = dz * want;
     const ex = tx - this.vel.x, ez = tz - this.vel.z, el = Math.hypot(ex, ez);
     if (mag < 0.12) {
-      // stick let go: stop almost instantly, like VRFS (no sliding on ice)
-      const k = Math.exp(-dt * 30);
+      // stick let go: you stop (almost) on the spot — no sliding on ice
+      const k = Math.exp(-dt * 40);
       this.vel.x *= k; this.vel.z *= k;
-      if (this.vel.lengthSq() < 0.09) this.vel.set(0, 0, 0);
+      if (this.vel.lengthSq() < 0.25) this.vel.set(0, 0, 0);
     } else {
-      // quick, responsive acceleration and turning
-      const rate = (want * want > this.vel.lengthSq() ? M.accel : M.decel) * dt;
-      if (el <= rate) { this.vel.x = tx; this.vel.z = tz; }
-      else { this.vel.x += (ex / el) * rate; this.vel.z += (ez / el) * rate; }
+      // VRFS-style: you always move exactly the way the stick points (turns are instant,
+      // no drifting sideways); only your SPEED ramps, and it ramps quickly
+      const cur = this.vel.length();
+      const rate = (want > cur ? M.accel : M.decel) * dt;
+      const sp = want > cur ? Math.min(want, cur + rate) : Math.max(want, cur - rate);
+      this.vel.set(dx * sp, 0, dz * sp);
     }
+    void ex; void ez; void el;
 
     // --- goalkeeper dash (inside own box only) ---
     this.dashCool = Math.max(0, this.dashCool - dt);

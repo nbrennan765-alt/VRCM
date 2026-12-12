@@ -81,6 +81,18 @@ export class Calibration {
       this.data.restRel = this.data.restRel || {};
       this.data.restRel[side] = { lat: hx * rx + hz * rz, fwd: hx * fx + hz * fz };
       this.data.restY[side] = c.y;
+      // how you hold the controller when your boot is flat: stored so that this exact
+      // pose = boot flat, pointing the way you face (leg = controller rotation × restQ)
+      {
+        const cq = input[side].quat, hy = bodyYaw * 0.5;
+        // restQ = inverse(controller) × yaw(bodyYaw)
+        const ix = -cq.x, iy = -cq.y, iz = -cq.z, iw = cq.w;             // inverse of a unit quaternion
+        const yx = 0, yy = Math.sin(hy), yz = 0, yw = Math.cos(hy);
+        const rq = [iw * yx + ix * yw + iy * yz - iz * yy, iw * yy - ix * yz + iy * yw + iz * yx, iw * yz + ix * yy - iy * yx + iz * yw, iw * yw - ix * yx - iy * yy - iz * yz];
+        const l = Math.hypot(...rq) || 1;
+        this.data.restQ = this.data.restQ || {};
+        this.data.restQ[side] = rq.map((x) => x / l);
+      }
       // resting tilt of the controller = boot flat on the floor
       const q = input[side].quat;
       if (q) {
@@ -116,6 +128,10 @@ export class Calibration {
       if (!rr || !Number.isFinite(rr.lat) || !Number.isFinite(rr.fwd) || rr.lat * sg < 0.05 || rr.lat * sg > 0.45 || rr.fwd < -0.15 || rr.fwd > 0.25) {
         this.data.restRel[side] = { lat: sg * 0.2, fwd: 0.08 };
       }
+    }
+    if (this.data.restQ) for (const side of ['left', 'right']) {
+      const r = this.data.restQ[side];
+      if (r && (r.length !== 4 || !r.every(Number.isFinite))) delete this.data.restQ[side];
     }
     if (!Number.isFinite(this.data.heightTrim)) this.data.heightTrim = 0;
     if (!Number.isFinite(this.data.spacingTrim)) this.data.spacingTrim = 1;

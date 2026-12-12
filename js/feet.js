@@ -10,13 +10,19 @@ import { CONFIG, r01 } from './config.js';
 import { closestOnSegment } from './ball.js';
 
 const F = CONFIG.feet;
+const nI = new THREE.Vector3();
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), n = new THREE.Vector3(),
   heel = new THREE.Vector3(), toe = new THREE.Vector3(), cp = new THREE.Vector3(),
   effV = new THREE.Vector3(), vrel = new THREE.Vector3(), vt = new THREE.Vector3(), J = new THREE.Vector3();
 
 // boot size (model + hitbox): a bit bigger than a real boot so it's easy to see and hit, like VRFS
 export const BOOT_SCALE = 1.45;
-const bootEuler = new THREE.Euler(), bootQ = new THREE.Quaternion(), cpTmp = new THREE.Vector3(), segD = new THREE.Vector3();
+// ankle = top of the boot collar, in boot space (boot is scaled BOOT_SCALE); the sock starts here
+export const ANKLE = new THREE.Vector3(0, 0.083, 0.124);
+const POWER_Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.35); // toe straight down
+const ankleW = new THREE.Vector3(), cTmp = new THREE.Vector3();
+export const yawQuat = (yaw, out = new THREE.Quaternion()) => out.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+const bootQ = new THREE.Quaternion(), cpTmp = new THREE.Vector3(), segD = new THREE.Vector3();
 // closest point on segment a-b to p (into out); returns how far along (0..1)
 function closestParam(a, b, p, out) {
   segD.subVectors(b, a);
@@ -45,8 +51,11 @@ export class Foot {
     this.pos = new THREE.Vector3(side === 'left' ? -0.15 : 0.15, F.radius, 0);
     this.prev = this.pos.clone();
     this.vel = new THREE.Vector3();
-    this.yaw = 0;
-    this.pitch = 0;       // toe up (+) / toe down (-), from how you tilt the controller
+    // LEG orientation = your controller's full rotation (turn, tilt AND roll), like VRFS:
+    // the boot and sock are one piece that copies the controller exactly.
+    this.q = new THREE.Quaternion();
+    this.bootQ = new THREE.Quaternion();          // = q, or toe pointed straight down in the power stance
+    this.center = this.pos.clone(); this.prevCenter = this.pos.clone(); // where the boot actually is
     this.shinA = new THREE.Vector3(); this.shinB = new THREE.Vector3(); this.hasShin = false; // set by legs.js
     this.power = false;   // power-kick stance (trigger held near the ball)
     this.cool = 0;
@@ -61,33 +70,37 @@ export class Foot {
     scene.add(this.shadow);
   }
 
-  // Move the boot to a new target for this frame.
-  setTarget(target, yaw, dt, power, pitch = 0) {
-    if (!Number.isFinite(pitch)) pitch = 0;
-    if (!Number.isFinite(yaw)) yaw = this.yaw;
+  get yaw() { v1.set(0, 0, -1).applyQuaternion(this.q); return Math.atan2(-v1.x, -v1.z); }
+
+  // Move the boot to a new target for this frame. q = leg rotation (THREE.Quaternion).
+  setTarget(target, q, dt, power) {
     if (!Number.isFinite(target.x) || !Number.isFinite(target.y) || !Number.isFinite(target.z)) return; // keep last good spot
+    if (!q || !Number.isFinite(q.w)) q = this.q;
     this.prev.copy(this.pos);
     this.pos.copy(target);
-    this.yaw = yaw;
-    this.pitch = pitch;
+    this.q.copy(q);
+    const stanceChanged = power !== this.power;
     this.power = power;
+    this.prevCenter.copy(this.center);
+    this.computePose();
+    if (stanceChanged) this.prevCenter.copy(this.center).add(this.prev).sub(this.pos); // no fake sweep when the stance flips
     // (boots are allowed to go under the floor, like VRFS — no floor clamp here)
     v1.subVectors(this.pos, this.prev).divideScalar(Math.max(dt, 1e-4));
     this.vel.lerp(v1, 0.7); // light smoothing — keeps fast swings fast
     this.cool = Math.max(0, this.cool - dt);
   }
 
-  totalPitch() { return this.pitch + (this.power ? -0.05 : 0); } // power stance = toe pointed a touch
-
-  // Collider segment (heel → toe) at a point t∈[0,1] through this frame.
-  // It follows the boot exactly: same yaw, same tilt as the model you see.
-  segmentAt(t) {
-    const c = v2.lerpVectors(this.prev, this.pos, t);
-    const P = this.totalPitch(), cp_ = Math.cos(P), sp_ = Math.sin(P);
-    const fx = -Math.sin(this.yaw) * cp_, fy = sp_, fz = -Math.cos(this.yaw) * cp_;
-    const half = F.length / 2 - F.radius;
-    heel.set(c.x - fx * half, c.y - fy * half, c.z - fz * half);
-    toe.set(c.x + fx * half, c.y + fy * half, c.z + fz * half);
+  // Power stance (trigger held near the ball): the boot points STRAIGHT DOWN from the ankle,
+  // like VRFS, so you strike through the ball with your laces. Normal: boot = leg rotation.
+  computePose() {
+    if (this.power) {
+      ankleW.copy(ANKLE).applyQuaternion(this.q).add(this.pos);            // ankle stays where it was
+      this.bootQ.copy(this.q).multiply(POWER_Q);
+      this.center.copy(ankleW).sub(v2.copy(ANKLE).applyQuaternion(this.bootQ));
+    } else {
+      this.bootQ.copy(this.q);
+      this.center.copy(this.pos);
+    }
   }
 
   // One physics substep against the ball. Returns contact speed (m/s) or 0.
@@ -95,8 +108,8 @@ export class Foot {
   collide(ball, t, rigVel) {
     // Hitbox = the boot's real shape (like VRFS): a chain of capsules that is low and thin
     // at the toe, taller over the laces and at the heel, tilted and turned with the boot.
-    const c = v2.lerpVectors(this.prev, this.pos, t);
-    bootEuler.set(this.totalPitch(), this.yaw, 0, 'YXZ'); bootQ.setFromEuler(bootEuler);
+    const c = cTmp.lerpVectors(this.prevCenter, this.center, t);
+    bootQ.copy(this.bootQ);
     const parts = bootParts();
     let best = -1, r = 0, shin = false;
     for (let i = 0; i < parts.length - 1; i++) {
@@ -129,10 +142,12 @@ export class Foot {
     // (good for dribbling), but a fast swing hits nearly as hard as a power shot.
     // Holding the trigger (power stance) only adds a little more.
     const swing = v1.subVectors(this.vel, rigVel).length();
-    const hard = THREE.MathUtils.smoothstep(swing, 2.0, 6.5);
+    const hard = THREE.MathUtils.smoothstep(swing, 3.0, 11.0); // boot speed (hand speed × reach boost)
     const full = F.powerGain * (0.8 + 0.45 * shoot);
     const gain = shin ? 1.0 : this.power ? full * 1.1 : THREE.MathUtils.lerp(F.touchGain, full * 0.88, hard);
-    effV.subVectors(this.vel, rigVel).multiplyScalar(gain).add(rigVel);
+    effV.subVectors(this.vel, rigVel).multiplyScalar(gain);
+    if (!this.power) effV.y *= 0.4;                   // lifting your hand doesn't launch the ball upward
+    effV.add(rigVel);
 
     vrel.subVectors(ball.vel, effV);
     const vn = vrel.dot(n);
@@ -140,15 +155,27 @@ export class Foot {
 
     const soft = !this.power && !shin && -vn < F.softTouchSpeed;
     // soft touches: better dribblers kill the ball's bounce and keep it close
-    const e = shin ? 0.35 : this.power ? 0.66 : soft ? THREE.MathUtils.lerp(0.45, 0.06, drib) : THREE.MathUtils.lerp(F.touchBounce, 0.62, hard);
+    let e = shin ? 0.35 : this.power ? 0.66 : soft ? THREE.MathUtils.lerp(0.45, 0.06, drib) : THREE.MathUtils.lerp(F.touchBounce, 0.62, hard);
     const mu = soft ? THREE.MathUtils.lerp(0.25, 0.65, drib) : 0.22;
 
-    vt.copy(vrel).addScaledVector(n, -vn);           // sliding part of the contact
-    ball.vel.addScaledVector(n, -(1 + e) * vn);      // normal impulse
+    // KEEP IT DOWN (VRFS-like): a boot clipping the bottom of the ball shouldn't send it to
+    // the moon. The push direction can only point so far upward — normal touches stay on the
+    // grass, hard hits rise a bit, power shots (laces) can lift more. Chips still work by
+    // scooping under it with the boot under the floor (see 'scoop' below).
+    const scoop = !this.power && !shin && this.center.y < 0.02 && n.y > 0.6; // toe under the ball, boot below the grass
+    const maxUp = shin ? 0.3 : this.power ? 0.42 : scoop ? 0.85 : THREE.MathUtils.lerp(0.12, 0.3, hard);
+    nI.copy(n);
+    if (nI.y > maxUp) { const hl = Math.hypot(nI.x, nI.z) || 1; const k = Math.sqrt(1 - maxUp * maxUp) / hl; nI.set(nI.x * k, maxUp, nI.z * k); }
+    let vnI = vrel.dot(nI);
+    if (vnI > -0.05) { nI.copy(n); vnI = vn; e = Math.min(e, 0.15); } // e.g. lifting a boot up under the ball: a soft pop, no launch
+    vt.copy(vrel).addScaledVector(nI, -vnI);         // sliding part of the contact
+    ball.vel.addScaledVector(nI, -(1 + e) * vnI);    // normal impulse
     J.copy(vt).multiplyScalar(-mu);                  // friction impulse
     ball.vel.add(J);
     // friction at the contact point spins the ball (curl off the inside/outside of the boot)
-    v1.copy(n).multiplyScalar(-ball.r).cross(J).multiplyScalar(1.5 / (ball.r * ball.r));
+    v1.copy(n).multiplyScalar(-ball.r).cross(J).multiplyScalar(0.9 / (ball.r * ball.r));
+    // backspin from clipping under the ball makes it float up (Magnus) — keep that small
+    if (!this.power) ball.spin.multiplyScalar(0.85);
     ball.spin.add(v1);
 
     // DRIBBLING (VRFS-style close control): a soft touch while you run keeps the ball
@@ -197,15 +224,13 @@ export class Foot {
 
   sync() {
     this.mesh.visible = this.visible;
-    this.shadow.visible = this.visible;
-    this.mesh.position.copy(this.pos);
-    this.mesh.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
-    this.mesh.userData.body.rotation.x = this.power ? -0.05 : 0; // toe pointed in power stance (matches the hitbox)
+    this.mesh.position.copy(this.center);
+    this.mesh.quaternion.copy(this.bootQ);
     const gl = this.mesh.userData.glow;
     gl.visible = this.power && this.visible;
-    gl.position.set(this.pos.x, Math.max(0.012, this.pos.y - F.radius + 0.01), this.pos.z);
-    this.shadow.position.set(this.pos.x, 0.011, this.pos.z);
-    this.shadow.visible = this.visible && this.pos.y > -0.02; // no shadow when the boot is under the floor
+    gl.position.set(this.center.x, 0.012, this.center.z);
+    this.shadow.position.set(this.center.x, 0.011, this.center.z);
+    this.shadow.visible = this.visible && this.center.y > -0.02; // no shadow when the boot is under the floor
     this.shadow.rotation.z = this.yaw;
   }
 }
