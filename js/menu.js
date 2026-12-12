@@ -114,6 +114,10 @@ export class Menu {
     this.cv = document.createElement('canvas'); this.cv.width = CW * 2; this.cv.height = CH * 2; // drawn at 2K
     this.g = this.cv.getContext('2d'); this.g.scale(2, 2);
     this.tex = new THREE.CanvasTexture(this.cv); this.tex.colorSpace = THREE.SRGBColorSpace;
+    // the VRCM logo picture for the loading screen
+    this.logoImg = new Image();
+    this.logoImg.onload = () => { if (this.isOpen && this.screen === 'loading') this.draw(); };
+    this.logoImg.src = 'images/loading.jpg';
     this.panel = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH),
       new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, fog: false }));
     this.root = new THREE.Group();
@@ -856,14 +860,24 @@ export class Menu {
     // ---------- loading screen (shown when you enter VR) ----------
     if (this.screen === 'loading') {
       const L = st.loading || { p: 0, text: 'Loading…' };
-      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-      g.font = 'italic 900 150px sans-serif'; g.fillText('VRCM', CW / 2, 250);
-      g.fillStyle = '#93c5fd'; g.font = '600 32px sans-serif'; g.fillText('Virtual Reality Career Mode', CW / 2, 300);
-      g.fillStyle = 'rgba(255,255,255,0.14)'; round(g, 162, 370, 700, 26, 13); g.fill();
-      g.fillStyle = ACCENT; round(g, 162, 370, Math.max(26, 700 * L.p), 26, 13); g.fill();
-      text(L.text, CW / 2, 440, 28, '#e0e7ff', 'center', '600');
-      text('Tip: stand straight, arms by your sides, hold A + X to calibrate your boots', CW / 2, 540, 22, '#93c5fd', 'center', '400');
-      text('Hold Y any time to open the menu', CW / 2, 576, 22, '#93c5fd', 'center', '400');
+      const pic = this.logoImg && this.logoImg.complete && this.logoImg.naturalWidth > 0;
+      if (pic) {
+        // Nathan's logo style: stadium picture with the big VRCM title (the picture fills the whole card)
+        g.save(); round(g, 0, 0, CW, CH, 36); g.clip(); g.drawImage(this.logoImg, 0, 0, CW, CH); g.restore();
+      } else {
+        g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+        g.font = 'italic 900 150px sans-serif'; g.fillText('VRCM', CW / 2, 250);
+        g.fillStyle = '#93c5fd'; g.font = '600 32px sans-serif'; g.fillText('Virtual Reality Career Mode', CW / 2, 300);
+      }
+      const by = pic ? 470 : 370;
+      g.fillStyle = 'rgba(0,0,0,0.45)'; round(g, 158, by - 4, 708, 34, 17); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.18)'; round(g, 162, by, 700, 26, 13); g.fill();
+      g.fillStyle = ACCENT; round(g, 162, by, Math.max(26, 700 * L.p), 26, 13); g.fill();
+      g.save(); g.shadowColor = 'rgba(0,0,0,0.8)'; g.shadowBlur = 6;
+      text(L.text, CW / 2, by + 66, 28, '#ffffff', 'center', '700');
+      text('Tip: stand straight, arms by your sides, hold A + X to calibrate your boots', CW / 2, by + 132, 22, '#e0e7ff', 'center', '600');
+      text('Hold Y any time to open the menu', CW / 2, by + 166, 22, '#e0e7ff', 'center', '600');
+      g.restore();
     }
 
     if (this.screen === 'settings') {

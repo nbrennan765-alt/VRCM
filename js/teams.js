@@ -14,7 +14,7 @@ const PREM = [
   { id: 'nlon', name: 'North London FC', short: 'NLN', c1: '#ef0107', c2: '#ffffff', alt: '#0f3d7a', strength: 87, shape: 'shield', mark: 'chevron' },
   { id: 'wlon', name: 'West London FC', short: 'WLN', c1: '#034694', c2: '#ffffff', alt: '#f8fafc', strength: 82, shape: 'round', mark: 'crown' },
   { id: 'lhot', name: 'London Hotspur FC', short: 'LHS', c1: '#ffffff', c2: '#132257', alt: '#132257', strength: 81, shape: 'shield', mark: 'ball' },
-  { id: 'newc', name: 'Newcastle Town', short: 'NEW', c1: '#111111', c2: '#ffffff', alt: '#7dd3fc', strength: 82, shape: 'shield', mark: 'stripes', stripes: true },
+  { id: 'newc', name: 'Tyneside Town', short: 'TYN', c1: '#111111', c2: '#ffffff', alt: '#7dd3fc', strength: 82, shape: 'shield', mark: 'stripes', stripes: true },
   { id: 'bvil', name: 'Birmingham Villa', short: 'BVL', c1: '#670e36', c2: '#95bfe5', alt: '#f8fafc', strength: 81, shape: 'shield', mark: 'diamond' },
   { id: 'meru', name: 'Mersey United', short: 'MEU', c1: '#003399', c2: '#ffffff', alt: '#f97316', strength: 73, shape: 'shield', mark: 'tower' },
   { id: 'elon', name: 'East London FC', short: 'ELN', c1: '#7a263a', c2: '#1bb1e7', alt: '#f8fafc', strength: 76, shape: 'shield', mark: 'cross' },
@@ -33,7 +33,7 @@ const PREM = [
 // The Championship (Division 2). Original badges again — simple shapes in club colours.
 // Stadiums: the biggest Championship grounds are about the size of the smallest Prem ones.
 const CHAMP = [
-  { id: 'leed', name: 'Leeds City', short: 'LEE', c1: '#f8fafc', c2: '#1d4ed8', alt: '#facc15', strength: 76, shape: 'shield', mark: 'rose' },
+  { id: 'leed', name: 'Leeds Rovers', short: 'LEE', c1: '#f8fafc', c2: '#1d4ed8', alt: '#facc15', strength: 76, shape: 'shield', mark: 'rose' },
   { id: 'shef', name: 'Sheffield Athletic', short: 'SHE', c1: '#dc2626', c2: '#ffffff', alt: '#111827', strength: 73, shape: 'round', mark: 'swords', stripes: true },
   { id: 'midd', name: 'Middlesbrough United', short: 'MID', c1: '#dc2626', c2: '#ffffff', alt: '#111827', strength: 72, shape: 'shield', mark: 'crown' },
   { id: 'norw', name: 'Norwich Athletic', short: 'NOR', c1: '#facc15', c2: '#15803d', alt: '#15803d', strength: 72, shape: 'shield', mark: 'bird' },
@@ -47,10 +47,10 @@ const CHAMP = [
   { id: 'stok', name: 'Stoke United', short: 'STO', c1: '#dc2626', c2: '#ffffff', alt: '#1e3a8a', strength: 68, shape: 'shield', mark: 'diamond', stripes: true },
   { id: 'port', name: 'Portsmouth United', short: 'POR', c1: '#1e40af', c2: '#ffffff', alt: '#dc2626', strength: 67, shape: 'round', mark: 'crescent' },
   { id: 'hull', name: 'Hull Rovers', short: 'HUL', c1: '#f59e0b', c2: '#111111', alt: '#ffffff', strength: 67, shape: 'shield', mark: 'chevron', stripes: true },
-  { id: 'qpar', name: 'Queens Park', short: 'QPK', c1: '#1d4ed8', c2: '#ffffff', alt: '#dc2626', strength: 67, shape: 'round', mark: 'letters', letters: 'QP' },
+  { id: 'qpar', name: 'Queens Park Royals', short: 'QPK', c1: '#1d4ed8', c2: '#ffffff', alt: '#dc2626', strength: 67, shape: 'round', mark: 'letters', letters: 'QP' },
   { id: 'pres', name: 'Preston City', short: 'PRE', c1: '#ffffff', c2: '#1e3a8a', alt: '#facc15', strength: 66, shape: 'shield', mark: 'cross' },
-  { id: 'bris', name: 'Bristol Rovers', short: 'BRI', c1: '#dc2626', c2: '#ffffff', alt: '#1e3a8a', strength: 66, shape: 'shield', mark: 'bird' },
-  { id: 'oxfo', name: 'Oxford City', short: 'OXF', c1: '#facc15', c2: '#1e3a8a', alt: '#ffffff', strength: 64, shape: 'shield', mark: 'horns' },
+  { id: 'bris', name: 'Bristol Albion', short: 'BRI', c1: '#dc2626', c2: '#ffffff', alt: '#1e3a8a', strength: 66, shape: 'shield', mark: 'bird' },
+  { id: 'oxfo', name: 'Oxford Athletic', short: 'OXF', c1: '#facc15', c2: '#1e3a8a', alt: '#ffffff', strength: 64, shape: 'shield', mark: 'horns' },
   { id: 'wrex', name: 'Wrexham Rovers', short: 'WRX', c1: '#dc2626', c2: '#ffffff', alt: '#15803d', strength: 70, shape: 'shield', mark: 'flame' },
   { id: 'char', name: 'Charlton United', short: 'CHA', c1: '#991b1b', c2: '#ffffff', alt: '#111827', strength: 69, shape: 'shield', mark: 'sword' },
 ];

@@ -21,6 +21,9 @@ export const NEWS = [
       'Stadiums rated out of 5 stars · Expert AI tougher, Intermediate a bit easier',
       'Crowd: no more robot voices, now hundreds of voices, chants and clapping',
       'Boot logo removed',
+      'Fixes: the ball curls properly again, new sock look, your boot no longer slips under the ball when tracking glitches',
+      'New VRCM logo on the loading screen',
+      'Some club names changed so they are not the same as real clubs',
     ],
   },
   {
