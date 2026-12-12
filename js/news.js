@@ -21,6 +21,9 @@ export const NEWS = [
       'Ball stays low on mis-hits; dribbling keeps the ball close',
       'Crowd chants your club\'s name, and a big roar for goals',
       'Goalkeeper gloves (tap Y), name with a swear filter, Locker with 5 balls',
+      'Mirror in the Hub to see your outfit · new-look players',
+      'Player IDs like VRFS (A-0 is the owner) · LIMITED OG Bucket Hat',
+      'COMING IN 0.2: MULTIPLAYER',
     ],
   },
 ];

@@ -475,9 +475,9 @@ export class Menu {
       const N = NEWS[0];
       title("What's new", `${N.title} · the latest changes in VRCM`);
       N.items.forEach((t, i) => {
-        const y = 186 + i * 31;
+        const y = 180 + i * 26;
         g.fillStyle = ACCENT; g.beginPath(); g.arc(70, y, 5, 0, Math.PI * 2); g.fill();
-        text(t, 88, y, 21, '#e0e7ff', 'left', '500');
+        text(t, 88, y, 19, t.startsWith('COMING') ? '#facc15' : '#e0e7ff', 'left', t.startsWith('COMING') ? '900' : '500');
       });
       back();
     }
@@ -485,8 +485,8 @@ export class Menu {
     // ---------- VRCM Store ----------
     if (this.screen === 'shop') {
       title('VRCM Store', 'Original VRCM boots & balls');
-      text(`🪙 ${st.coins}`, CW - 60, 70, 40, '#facc15', 'right', '900');
-      text('coins', CW - 60, 108, 20, '#93c5fd', 'right', '600');
+      text(st.owner ? 'OWNER' : `🪙 ${st.coins}`, CW - 60, 70, 40, '#facc15', 'right', '900');
+      text(st.owner ? 'every item is yours, free' : 'coins', CW - 60, 108, 20, '#93c5fd', 'right', '600');
       const tab = this.shopTab || 'boots';
       btn('Boots', 56, 168, 200, 56, () => { this.shopTab = 'boots'; this.shopMsg = ''; this.draw(); }, { selected: tab === 'boots', size: 26 });
       btn('Balls', 270, 168, 200, 56, () => { this.shopTab = 'balls'; this.shopMsg = ''; this.draw(); }, { selected: tab === 'balls', size: 26 });
@@ -504,7 +504,9 @@ export class Menu {
         }, { size: 1, selected: using });
         if (tab === 'boots') drawBootIcon(g, it, x + w / 2, y + 62, 150); else if (tab === 'hats') drawHatIcon(g, it.id, x + w / 2, y + 60, 120); else drawBallIcon(g, it, x + w / 2, y + 58, 40);
         text(it.name, x + w / 2, y + 114, 22, '#fff', 'center', '800');
-        text(using ? 'In use' : owned ? 'Owned · tap to use' : `🪙 ${it.price}`, x + w / 2, y + 140, 19, using ? ACCENT : owned ? '#86efac' : '#facc15', 'center', '800');
+        const soldOut = !owned && it.until && st.playerId && !st.owner && st.idIndex(st.playerId) >= st.idIndex(it.until);
+        text(using ? 'In use' : owned ? 'Owned · tap to use' : soldOut ? 'Sold out' : `🪙 ${it.price}`, x + w / 2, y + 140, 19, using ? ACCENT : owned ? '#86efac' : soldOut ? '#fca5a5' : '#facc15', 'center', '800');
+        if (it.until) { g.fillStyle = '#dc2626'; round(g, x + w - 92, y + 8, 84, 24, 8); g.fill(); text('LIMITED', x + w - 50, y + 21, 14, '#fff', 'center', '900'); }
       });
       text('Earn coins in career matches: playing, goals, assists, wins and cup runs.', 58, CH - 130, 19, '#93c5fd', 'left', '400');
       back();
@@ -513,7 +515,8 @@ export class Menu {
       const { kind, it } = this.buyItem;
       title(`Buy ${it.name}?`, `🪙 ${it.price} coins · you have ${st.coins}`);
       if (kind === 'boots') drawBootIcon(g, it, CW / 2, 300, 360); else if (kind === 'hats') drawHatIcon(g, it.id, CW / 2, 320, 300); else drawBallIcon(g, it, CW / 2, 300, 100);
-      if (kind === 'hats') text('Other players will see it on you in multiplayer', CW / 2, 470, 22, '#93c5fd', 'center', '500');
+      if (kind === 'hats') text('Other players will see it on you in multiplayer · try it on in the Hub mirror', CW / 2, 470, 21, '#93c5fd', 'center', '500');
+      if (it.until) text(`LIMITED · only for players with an ID before ${it.until}`, CW / 2, 505, 21, '#fca5a5', 'center', '800');
       btn('Buy', CW - 56 - 300, CH - 104, 300, 72, () => {
         const r = A.buy(kind, it.id);
         this.shopMsg = r.ok ? `Bought ${it.name}!` : r.reason; this.shopMsgOk = r.ok;
@@ -526,7 +529,7 @@ export class Menu {
       title('Customise player');
       label('Name', 58, 150);
       text(st.name || 'Player', 220, 150, 34, '#fff', 'left', '800');
-      btn('Change name', CW - 56 - 260, 112, 260, 54, () => { this.nameDraft = st.name || ''; this.nameMsg = ''; this.go('name'); }, { size: 28 });
+      btn('Change name', CW - 56 - 260, 112, 260, 54, () => { this.kbMode = 'name'; this.nameDraft = st.name || ''; this.nameMsg = ''; this.go('name'); }, { size: 28 });
       label('Boots', 58, 214);
       BOOT_COLOURS.forEach(([n, c], i) => btn(n, 220 + i * 104, 176, 88, 76, () => A.setBoot(i), { swatch: c, selected: !st.bootDesign && st.boot === i }));
       if (st.owned.boots.length) {
@@ -548,17 +551,18 @@ export class Menu {
 
     // ---------- change your name (on-screen keyboard) ----------
     if (this.screen === 'name') {
-      title('Your name', '2–16 letters or numbers · no swear words');
+      const owner = this.kbMode === 'owner';
+      title(owner ? 'Owner code' : 'Your name', owner ? 'Only the owner has this code' : '2–16 letters or numbers · no swear words');
       const draft = this.nameDraft || '';
       g.fillStyle = 'rgba(255,255,255,0.12)'; round(g, 56, 168, CW - 112, 76, 16); g.fill();
-      text(draft + (Math.floor(performance.now() / 500) % 2 ? '' : '|'), 80, 206, 40, '#fff', 'left', '800');
+      text((owner ? draft.replace(/./g, '•') : draft) + '|', 80, 206, 40, '#fff', 'left', '800');
       text(`${draft.length}/16`, CW - 80, 206, 22, '#93c5fd', 'right', '600');
       const rows = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
       const kw = 84, kh = 62, gap = 8;
       rows.forEach((r, ri) => {
         const x0 = (CW - (r.length * (kw + gap) - gap)) / 2;
         [...r].forEach((ch, ci) => btn(ch, x0 + ci * (kw + gap), 262 + ri * (kh + gap), kw, kh, () => {
-          if ((this.nameDraft || '').length < 16) this.nameDraft = (this.nameDraft || '') + (draft.length && draft.slice(-1) !== ' ' ? ch.toLowerCase() : ch);
+          if ((this.nameDraft || '').length < 16) this.nameDraft = (this.nameDraft || '') + (owner || !draft.length || draft.slice(-1) === ' ' ? ch : ch.toLowerCase());
           this.nameMsg = '';
         }, { size: 30 }));
       });
@@ -566,11 +570,17 @@ export class Menu {
       btn('Space', 200, y, 300, kh, () => { if (draft && !draft.endsWith(' ') && draft.length < 16) this.nameDraft = draft + ' '; }, { size: 26 });
       btn('⌫ Delete', 520, y, 300, kh, () => { this.nameDraft = draft.slice(0, -1); this.nameMsg = ''; }, { size: 26 });
       if (this.nameMsg) text(this.nameMsg, CW - 60, 104, 24, this.nameMsgOk ? '#86efac' : '#fca5a5', 'right', '800');
-      btn('Save', CW - 56 - 260, CH - 96, 260, 68, () => {
+      btn(owner ? 'Enter' : 'Save', CW - 56 - 260, CH - 96, 260, 68, () => {
+        if (owner) {
+          A.claimOwner(this.nameDraft || '').then((ok) => {
+            if (ok) { this.kbMode = ''; this.go('settings'); } else { this.nameMsg = 'That code isn\'t right'; this.nameMsgOk = false; this.draw(); }
+          });
+          return;
+        }
         const res = A.setName(this.nameDraft || '');
         if (res.ok) { this.nameMsg = ''; this.go('custom'); } else { this.nameMsg = res.reason; this.nameMsgOk = false; }
       }, { primary: true, size: 30 });
-      btn('‹ Cancel', 56, CH - 96, 220, 68, () => this.go('custom'), { size: 28 });
+      btn('‹ Cancel', 56, CH - 96, 220, 68, () => { const back = owner ? 'settings' : 'custom'; this.kbMode = ''; this.go(back); }, { size: 28 });
     }
 
     // ---------- loading screen (shown when you enter VR) ----------
@@ -588,6 +598,14 @@ export class Menu {
 
     if (this.screen === 'settings') {
       title('Settings');
+      text(`Player ID: ${st.playerId || 'pending'}${st.owner ? ' · Owner' : ''}`, CW - 60, 70, 26, st.owner ? '#facc15' : '#e0e7ff', 'right', '800');
+      text(st.playerId ? '' : 'IDs are handed out when multiplayer arrives (0.2)', CW - 60, 104, 17, '#93c5fd', 'right', '400');
+      // secret owner entrance: tap the Player ID 5 times quickly (no button, so nobody else knows)
+      if (!st.owner) this.items.push({ x: CW - 460, y: 44, w: 410, h: 76, do: () => {
+        const now = performance.now();
+        this.idTaps = now - (this.idTapT || 0) < 1500 ? (this.idTaps || 0) + 1 : 1; this.idTapT = now;
+        if (this.idTaps >= 5) { this.idTaps = 0; this.kbMode = 'owner'; this.nameDraft = ''; this.nameMsg = ''; this.go('name'); }
+      } });
       const row = (name, value, y, minus, plus) => {
         label(name, 58, y + 34);
         g.fillStyle = '#fff'; g.font = 'bold 32px sans-serif'; g.textAlign = 'center'; g.fillText(value, 640, y + 36);

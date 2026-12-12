@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { bootModel } from './feet.js';
 import { makeHat } from './hats.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { bootDesignById } from './shop.js';
 import { CONFIG } from './config.js';
 
@@ -67,7 +68,7 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     id: mapId, group: ctx.group, colliders: ctx.colliders, targets: ctx.targets,
     screen: ctx.screen || { show() {} }, walls: ctx.walls, outOfPlay: ctx.outOfPlay,
     ballStyle: ctx.ballStyle || 'classic', ballFeel: ctx.ballFeel || null,
-    ballLights: ctx.ballLights, crowd: ctx.crowd, exposure: ctx.exposure || 1, store: ctx.store || null,
+    ballLights: ctx.ballLights, crowd: ctx.crowd, exposure: ctx.exposure || 1, store: ctx.store || null, mirror: ctx.mirror || null,
     celebrate: () => { cheerT = 4; },
     update: (dt) => ctx.updaters.forEach((u) => u(dt)),
   };
@@ -348,6 +349,7 @@ function starter(scene, ctx) {
   cornerFlags(g, ctx, 0xf97316);
   trainingKit(g, ctx);
   storeKiosk(g, ctx, -14, -(W / 2 - 4.5), 0);  // VRCM STORE on the touchline side of the pitch
+  outfitMirror(g, ctx, -21, -(W / 2 - 2.6), 0.35); // mirror next to it, to see your outfit
   ctx.outOfPlay = false;      // the ball bounces off the boards and stays in play
   ctx.walls = { x: L / 2 + 4, z: W / 2 + 4, h: 0.9 };
   ctx.crowd = 0.25;           // small crowd: quiet murmur
@@ -417,6 +419,29 @@ function storeKiosk(g, ctx, x, z, rotY) {
   ctx.colliders.push({ a: wpos(-3, 0, 1), b: wpos(-3, 1.6, 1), r: 0.38, soft: true, bounce: 0.4 });
   // where you stand to shop
   ctx.store = { pos: wpos(0, 0, 3.2), radius: 3.2 };
+}
+
+// A full-length mirror (Hub, next to the Store) so you can see your outfit.
+// The game puts YOUR avatar (kit, boots, socks, hat) in front of it — you only see
+// the avatar in the reflection, not in your own view.
+function outfitMirror(g, ctx, x, z, rotY) {
+  const grp = new THREE.Group(); grp.position.set(x, 0, z); grp.rotation.y = rotY; g.add(grp);
+  const mw = 2.2, mh = 2.6;
+  const glass = new Reflector(new THREE.PlaneGeometry(mw, mh), { textureWidth: 1024, textureHeight: 1024, color: 0xc8ccd4, clipBias: 0.003 });
+  glass.position.set(0, mh / 2 + 0.25, 0.06); grp.add(glass);
+  const frame = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.6 });
+  const back = new THREE.Mesh(new THREE.BoxGeometry(mw + 0.3, mh + 0.3, 0.1), frame); back.position.set(0, mh / 2 + 0.25, 0); grp.add(back);
+  const neon = new THREE.MeshBasicMaterial({ color: 0xfacc15, fog: false });
+  for (const [w, h, px, py] of [[mw + 0.34, 0.05, 0, mh + 0.42], [mw + 0.34, 0.05, 0, 0.08], [0.05, mh + 0.34, -(mw / 2 + 0.17), mh / 2 + 0.25], [0.05, mh + 0.34, mw / 2 + 0.17, mh / 2 + 0.25]]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.05), neon); b.position.set(px, py, 0.08); grp.add(b);
+  }
+  const { c, g: q } = hi(256, 48);
+  q.fillStyle = '#0f172a'; q.fillRect(0, 0, 256, 48); q.fillStyle = '#facc15'; q.font = '900 28px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('MIRROR', 128, 25);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.22), new THREE.MeshBasicMaterial({ map: canvasTex(c) }));
+  sign.position.set(0, mh + 0.62, 0.02); grp.add(sign);
+  grp.updateMatrixWorld(true);
+  ctx.colliders.push({ a: new THREE.Vector3(-mw / 2, 1, 0.1).applyMatrix4(grp.matrixWorld), b: new THREE.Vector3(mw / 2, 1, 0.1).applyMatrix4(grp.matrixWorld), r: 0.3, soft: true, bounce: 0.4 });
+  ctx.mirror = { glass, pos: new THREE.Vector3(0, 0, 0.5).applyMatrix4(grp.matrixWorld) };
 }
 
 // deep blue night sky with stars and a glow over the stadium

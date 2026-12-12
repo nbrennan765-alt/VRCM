@@ -29,7 +29,8 @@ export const SHOP_BALLS = [
 
 // hats (you only see them on the Store display / menus in first person; other players will see them in multiplayer)
 export const SHOP_HATS = [
-  { id: 'og', name: 'OG Bucket Hat', desc: 'Red camo · OG crown', price: 500 },
+  // LIMITED: only for the first players (IDs before K-1). The owner always gets it.
+  { id: 'og', name: 'OG Bucket Hat', desc: 'Red camo · OG crown', price: 500, until: 'K-1' },
 ];
 
 export const bootDesignById = (id) => SHOP_BOOTS.find((b) => b.id === id) || null;

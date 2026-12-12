@@ -21,6 +21,9 @@ import { Gloves } from './gloves.js';
 import { makeCrowdBuffer, makeCheerBuffer } from './crowd.js';
 import { checkName } from './names.js';
 import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, bootDesignById, matchCoins } from './shop.js';
+import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId } from './ids.js';
+import { buildPlayer, kitMats, SKINS, HAIRS } from './match.js';
+import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match, DIFFICULTY, levelStrength } from './match.js';
 import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup } from './career.js';
@@ -52,6 +55,7 @@ let world = null;
 const BALL_DEFAULTS = { ...CONFIG.ball };
 const G_mode = () => (typeof G === 'object' ? G.mode : 'menu');
 let ballReady = false; // the ball is created just below
+var avatarReady = false; // (var: set once settings + career are loaded; the mirror avatar needs both)
 // map ids: 'starter', 'stadium', … or 'home:<club id>' for a club's own stadium
 function loadMap(id, remember = true, venue = null) {
   if (world) disposeWorld(scene, world);
@@ -67,6 +71,7 @@ function loadMap(id, remember = true, venue = null) {
   if (ballReady) { ball.setStyle(ballStyleNow()); ball.setLights(world.ballLights); }
   if (typeof sound === 'object') sound.crowd(G_mode() !== 'menu' ? world.crowd : 0);
   if (remember) { try { localStorage.setItem('vrcm.map', world.id); } catch (e) { /* storage unavailable */ } }
+  if (avatarReady) buildAvatar();
 }
 let savedMap = 'starter';
 try { savedMap = localStorage.getItem('vrcm.map') || 'starter'; } catch (e) { /* ignore */ }
@@ -104,12 +109,18 @@ const legs = new Legs(scene);
 const gloves = new Gloves(scene); // goalkeeper hands (Y to switch)
 
 // ---------- saved player choices + settings ----------
-const prefs = { name: '', coins: START_COINS, owned: { boots: [], balls: [], hats: [] }, bootDesign: null, hat: null, boot: 0, sock: 0, ball: 'classic', crowd: true, role: 'outfield', snap: 45, speed: 1, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
+const prefs = { name: '', owner: false, playerId: null, coins: START_COINS, owned: { boots: [], balls: [], hats: [] }, bootDesign: null, hat: null, boot: 0, sock: 0, ball: 'classic', crowd: true, role: 'outfield', snap: 45, speed: 1, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('vrcm.prefs')) || {}); } catch (e) { /* ignore */ }
 if (prefs.quality !== 'normal') prefs.quality = '2k'; // older saves said 'sharp'
 if (prefs.name && !checkName(prefs.name).ok) prefs.name = '';
 if (!prefs.owned || !prefs.owned.boots) prefs.owned = { boots: [], balls: [], hats: [] };
 if (!prefs.owned.hats) prefs.owned.hats = [];
+// the owner (A-0) is given every item in the game, including ones added in future updates
+function giveOwnerEverything() {
+  if (!prefs.owner) return;
+  for (const [k, list] of [['boots', SHOP_BOOTS], ['balls', SHOP_BALLS], ['hats', SHOP_HATS]]) for (const it of list) if (!prefs.owned[k].includes(it.id)) prefs.owned[k].push(it.id);
+}
+giveOwnerEverything();
 if (!Number.isFinite(prefs.coins)) prefs.coins = START_COINS;
 const savePrefs = () => { try { localStorage.setItem('vrcm.prefs', JSON.stringify(prefs)); } catch (e) { /* ignore */ } };
 function applyPrefs() {
@@ -125,12 +136,15 @@ function applyPrefs() {
   for (const f of Object.values(feet)) { if (design) f.setColor(design.upper, design); else f.setColor(BOOT_COLOURS[prefs.boot][1]); }
   legs.setSockColor(SOCK_COLOURS[prefs.sock][1]);
   ball.setStyle(ballStyleNow());
+  if (avatarReady) buildAvatar();
 }
 applyPrefs();
 
 // ---------- the VR menu ----------
 const SNAPS = [30, 45, 60, 90];
 const career = new Career();
+avatarReady = true;
+buildAvatar();
 const menu = new Menu(scene, {
   state: () => ({
     inMatch: G.match ? matchLine() : null,
@@ -139,7 +153,7 @@ const menu = new Menu(scene, {
     inVR: G.mode === 'vr',
     mapId: world.id, mapName: mapLabel(world.id),
     ball: prefs.ball, balls: [...BALLS, ...SHOP_BALLS.filter((b) => prefs.owned.balls.includes(b.id))], teams: TEAMS, name: prefs.name,
-    coins: prefs.coins, owned: prefs.owned, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS,
+    coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS,
     levels: DIFFICULTY,
     loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
@@ -152,6 +166,11 @@ const menu = new Menu(scene, {
   setMap: (id) => { loadMap(id); placeForRole(); menuReopen(); },
   setRole: (r) => { prefs.role = r; savePrefs(); applyPrefs(); },
   setBoot: (i) => { prefs.boot = i; prefs.bootDesign = null; savePrefs(); applyPrefs(); },
+  // owner code (typed on the keyboard) → you're A-0: every item, now and in future, is yours
+  claimOwner: (code) => checkOwnerCode(code).then((ok) => {
+    if (ok) { prefs.owner = true; giveOwnerEverything(); savePrefs(); applyPrefs(); }
+    return ok;
+  }),
   equipHat: (id) => { prefs.hat = id && prefs.owned.hats.includes(id) ? id : null; savePrefs(); },
   equipBoot: (id) => { if (prefs.owned.boots.includes(id)) { prefs.bootDesign = id; savePrefs(); applyPrefs(); } },
   // buy something in the Store: { ok } or { ok: false, reason }
@@ -159,8 +178,10 @@ const menu = new Menu(scene, {
     const list = kind === 'boots' ? SHOP_BOOTS : kind === 'hats' ? SHOP_HATS : SHOP_BALLS, item = list.find((x) => x.id === id);
     if (!item) return { ok: false, reason: 'Not found' };
     if (prefs.owned[kind].includes(id)) return { ok: false, reason: 'You already own it' };
-    if (prefs.coins < item.price) return { ok: false, reason: `You need ${item.price - prefs.coins} more coins` };
-    prefs.coins -= item.price; prefs.owned[kind].push(id);
+    if (!canGetLimited(item, prefs.playerId, prefs.owner)) return { ok: false, reason: 'Sold out: only for the first players' };
+    if (!prefs.owner && prefs.coins < item.price) return { ok: false, reason: `You need ${item.price - prefs.coins} more coins` };
+    if (!prefs.owner) prefs.coins -= item.price;      // the owner (A-0) gets everything free
+    prefs.owned[kind].push(id);
     if (kind === 'boots') prefs.bootDesign = id; else if (kind === 'hats') prefs.hat = id; else prefs.ball = id;   // wear / use it straight away
     savePrefs(); applyPrefs(); sound.roar();
     return { ok: true };
@@ -200,6 +221,41 @@ const menu = new Menu(scene, {
 // after switching map the player moved, so re-open the menu in front of them
 function menuReopen() { const sc = menu.screen; headInfo(); menu.open(sc, headWorld, G.bodyYaw); }
 function openMenu(screen = 'main') { headInfo(); menu.open(screen, headWorld, G.bodyYaw); }
+
+// ---------- mirror (Hub): your avatar, only visible in the reflection ----------
+var avatar; // (var without a value: hoisted, so the mirror can be set up early)
+function buildAvatar() {
+  if (avatar) { scene.remove(avatar); avatar = null; }
+  if (!world || !world.mirror) return;
+  const kit = career.exists && career.club ? homeKit(career.club) : { shirt: '#1e3a8a', shorts: '#ffffff' };
+  const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
+  avatar = buildPlayer(kitMats({ ...kit, socks: '#' + SOCK_COLOURS[prefs.sock][1].toString(16).padStart(6, '0') }), 9, false, {
+    skin: SKINS[2], hair: HAIRS[0], boot: design ? design.upper : BOOT_COLOURS[prefs.boot][1], sock: SOCK_COLOURS[prefs.sock][1],
+    hat: prefs.hat ? makeHat(prefs.hat) : null,
+  });
+  avatar.visible = false;
+  scene.add(avatar);
+  const glass = world.mirror.glass, draw = glass.onBeforeRender;
+  glass.onBeforeRender = (...a) => {
+    if (!avatar) return draw.apply(glass, a);
+    // show the avatar (and hide your floating boots/socks) just for the reflection
+    avatar.visible = true;
+    const hidden = [feet.left.mesh, feet.right.mesh, legs.shins.left, legs.shins.right].filter((o) => o.visible);
+    hidden.forEach((o) => { o.visible = false; });
+    draw.apply(glass, a);
+    avatar.visible = false; hidden.forEach((o) => { o.visible = true; });
+  };
+}
+function updateMirror() {
+  if (!world || !world.mirror) return;
+  const near = Math.hypot(headWorld.x - world.mirror.pos.x, headWorld.z - world.mirror.pos.z) < 14;
+  world.mirror.glass.visible = near;            // the mirror only costs anything when you're near it
+  if (!avatar || !near) return;
+  const s = THREE.MathUtils.clamp(headWorld.y / 1.72, 0.7, 1.2);
+  avatar.scale.setScalar(s);
+  avatar.position.set(headWorld.x, 0, headWorld.z);
+  avatar.rotation.y = G.bodyYaw + Math.PI;
+}
 
 // ---------- loading screen: shown when you start, then the menu opens by itself ----------
 function startLoading() {
@@ -866,6 +922,7 @@ function practiceShot() {
 
 function hudUpdate(dt, { carry, isKeeper, inBox }) {
   sound.update(dt);
+  updateMirror();
   if (G.mode !== 'menu') nearStore();
   G.msgT = Math.max(0, G.msgT - dt);
   let message = '', color = '#fff';
