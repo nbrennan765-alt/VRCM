@@ -76,6 +76,10 @@ export class Calibration {
       const ox = headWorld.x + rx * wantRight + fx * wantFwd - c.x;
       const oz = headWorld.z + rz * wantRight + fz * wantFwd - c.z;
       this.data.offset[side] = { x: ox * Rx + oz * Rz, z: ox * Fx + oz * Fz };
+      // resting hand spot relative to your head (used for VRFS-style reach)
+      const hx = c.x - headWorld.x, hz = c.z - headWorld.z;
+      this.data.restRel = this.data.restRel || {};
+      this.data.restRel[side] = { lat: hx * rx + hz * rz, fwd: hx * fx + hz * fz };
       this.data.restY[side] = c.y;
       // resting tilt of the controller = boot flat on the floor
       const q = input[side].quat;
@@ -104,6 +108,14 @@ export class Calibration {
       const o = this.data.offset[side];
       if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.z) || Math.hypot(o.x, o.z) > 0.6) { this.data.offset[side] = { x: side === 'left' ? -0.1 : 0.1, z: 0.05 }; fixed = true; }
       if (this.data.restPitch && !Number.isFinite(this.data.restPitch[side])) { this.data.restPitch[side] = -0.6; fixed = true; }
+      // resting hand spot: hands by your sides, roughly under your shoulders. If it was captured
+      // with the hands held out in front (e.g. to see the buttons), use a normal resting spot.
+      const sg = side === 'left' ? -1 : 1;
+      this.data.restRel = this.data.restRel || {};
+      const rr = this.data.restRel[side];
+      if (!rr || !Number.isFinite(rr.lat) || !Number.isFinite(rr.fwd) || rr.lat * sg < 0.05 || rr.lat * sg > 0.45 || rr.fwd < -0.15 || rr.fwd > 0.25) {
+        this.data.restRel[side] = { lat: sg * 0.2, fwd: 0.08 };
+      }
     }
     if (!Number.isFinite(this.data.heightTrim)) this.data.heightTrim = 0;
     if (!Number.isFinite(this.data.spacingTrim)) this.data.spacingTrim = 1;

@@ -521,7 +521,7 @@ function stepVR(dt) {
       continue;
     }
     const power = G.powerLatch[side];
-    footTarget(tgt, v, rig.rotation.y, calib.data, side, power); // play-space: feet are NOT tied to your head
+    footTarget(tgt, v, G.bodyYaw, calib.data, side, power, headWorld); // VRFS-style boosted reach from your body
     f.setTarget(tgt, footYaw(h, f), dt, power, footPitch(h, side));
   }
 

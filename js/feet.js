@@ -200,18 +200,26 @@ export class Foot {
 }
 
 // Body yaw convention: forward = (-sin yaw, 0, -cos yaw), right = (cos yaw, 0, -sin yaw)
-export function footTarget(out, ctrlWorld, bodyYaw, calib, side, power) {
-  const off = calib.offset[side];
+// VRFS-style reach: each boot is placed relative to YOUR BODY (under your head), and how far
+// your hand moves from its resting spot is boosted, so reaching your arm forward sends the
+// boot well out in front of you (and back / to the side the same way).
+export function footTarget(out, ctrlWorld, bodyYaw, calib, side, power, headWorld) {
   const rx = Math.cos(bodyYaw), rz = -Math.sin(bodyYaw);
   const fx = -Math.sin(bodyYaw), fz = -Math.cos(bodyYaw);
+  const sgn = side === 'left' ? -1 : 1;
+  const rest = (calib.restRel && calib.restRel[side]) || { lat: sgn * 0.2, fwd: 0.08 };
+  // hand position relative to your head, in body directions
+  const dx = ctrlWorld.x - headWorld.x, dz = ctrlWorld.z - headWorld.z;
+  const lat = dx * rx + dz * rz, fwd = dx * fx + dz * fz;
+  // boot = its natural spot (hip-width, a little in front) + boosted hand movement
+  const footLat = sgn * 0.11 * calib.spacingTrim + (lat - rest.lat) * F.sideGain;
+  const footFwd = 0.12 + (fwd - rest.fwd) * F.reachGain;
+  out.x = headWorld.x + rx * footLat + fx * footFwd;
+  out.z = headWorld.z + rz * footLat + fz * footFwd;
   // small hand movements don't lift the boot (it stays planted on the grass, like VRFS);
-  // past the dead zone it rises smoothly
+  // past the dead zone it rises — up high for volleys and overhead kicks too
   const raw = ctrlWorld.y - calib.restY[side] + calib.heightTrim, DZ = 0.07;
-  const lift = raw <= DZ ? 0 : raw < DZ * 2 ? (raw - DZ) * (raw - DZ) / (2 * DZ) * 2 : raw - DZ;
-  const lat = off.x + (side === 'left' ? -1 : 1) * (calib.spacingTrim - 1) * 0.11; // stance width trim
-  out.x = ctrlWorld.x + rx * lat + fx * off.z;
-  out.z = ctrlWorld.z + rz * lat + fz * off.z;
-  // boots follow the controllers anywhere — up high for volleys and overhead kicks too
+  const lift = raw <= DZ ? 0 : raw < DZ * 2 ? (raw - DZ) * (raw - DZ) / DZ : raw - DZ;
   out.y = F.radius + lift * F.heightScale;
   return out;
 }
