@@ -1,0 +1,60 @@
+# Builds the Meta Quest Store app (APK) for VRCM — no computer needed.
+# Run it from GitHub: Actions › "Build Meta Quest app" › Run workflow.
+# The finished file (vrcm-quest-apk) can be downloaded at the bottom of the run page.
+# Signing key + password live in the repo's private Actions secrets
+# (QUEST_KEYSTORE_B64, QUEST_KEYSTORE_PASSWORD) — never in the code.
+name: Build Meta Quest app
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Build number (a whole number, must go up every time you upload)'
+        required: true
+        default: '1'
+      version_name:
+        description: 'Version name shown to players'
+        required: true
+        default: '0.2'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install Meta's Bubblewrap
+        run: npm install --global @meta-quest/bubblewrap-cli@1.24.1
+      - name: Use the runner's Java and Android SDK
+        run: |
+          mkdir -p ~/.bubblewrap
+          echo "{\"jdkPath\":\"$JAVA_HOME\",\"androidSdkPath\":\"$ANDROID_HOME\"}" > ~/.bubblewrap/config.json
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" > /dev/null
+      - name: Signing key (from private secrets)
+        env:
+          KEYSTORE_B64: ${{ secrets.QUEST_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "Missing QUEST_KEYSTORE_B64 secret"; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > quest/android.keystore
+      - name: Make the Android project
+        run: node quest/make-project.cjs "${{ inputs.version_code }}" "${{ inputs.version_name }}"
+      - name: Build and sign
+        working-directory: quest/build
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.QUEST_KEYSTORE_PASSWORD }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.QUEST_KEYSTORE_PASSWORD }}
+        run: bubblewrap build
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -f quest/android.keystore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vrcm-quest-apk
+          path: |
+            quest/build/app-release-signed.apk
+            quest/build/assetlinks.json
