@@ -1,11 +1,15 @@
 // ============================================================
-// career.js — VRCM career mode (Division 1).
+// career.js — VRCM career mode: the Premier Division and the Championship.
 // Your player, your club, 38-gameweek seasons (every team plays
-// every other team home and away), simulated results for the
-// other games, the league table, stats and upgrade points.
+// every other team home and away) in BOTH leagues at once,
+// simulated results for the other games, league tables, stats,
+// upgrade points, and promotion / relegation (top 3 of the
+// Championship go up, bottom 3 of the Prem go down).
 // Everything is saved on the headset (localStorage).
 // ============================================================
-import { TEAMS, teamById } from './teams.js';
+import { TEAMS, teamById, DIVISIONS } from './teams.js';
+
+export const UP_DOWN = 3; // clubs promoted / relegated each season
 
 const KEY = 'vrcm.career.v1';
 
@@ -61,11 +65,12 @@ function makeFixtures(ids) {
   return [...rounds, ...second]; // 38 gameweeks
 }
 
-function emptyTable() {
+function emptyTable(ids) {
   const t = {};
-  for (const tm of TEAMS) t[tm.id] = { p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0 };
+  for (const id of ids) t[id] = { p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0 };
   return t;
 }
+function newLeague(ids) { return { fixtures: makeFixtures(ids), results: [], table: emptyTable(ids) }; }
 
 // Poisson goals from the two teams' strengths (home side gets a small boost)
 function poisson(l) { let k = 0, p = 1; const L = Math.exp(-l); do { k++; p *= Math.random(); } while (p > L); return k - 1; }
@@ -77,58 +82,90 @@ export function simulate(home, away, strengths) {
 export class Career {
   constructor() { this.data = null; this.load(); }
 
-  load() { try { this.data = JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { this.data = null; } }
+  load() {
+    try { this.data = JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { this.data = null; }
+    if (this.data) this.upgradeSave();
+  }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (e) { /* storage unavailable */ } }
   get exists() { return !!this.data; }
   reset() { this.data = null; try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ } }
 
+  // older saves (Prem only) → two leagues; new clubs get added
+  upgradeSave() {
+    const D = this.data;
+    for (const t of TEAMS) if (D.strengths[t.id] === undefined) D.strengths[t.id] = t.strength;
+    if (!D.divs) {
+      D.divs = {};
+      for (const t of TEAMS) D.divs[t.id] = t.div;
+      D.leagues = { 1: { fixtures: D.fixtures, results: D.results || [], table: D.table } };
+      D.leagues[2] = newLeague(TEAMS.filter((t) => t.div === 2).map((t) => t.id));
+      // the Championship has played the same number of gameweeks
+      for (let w = 0; w < D.week; w++) this.playRound(2, w, null);
+      delete D.fixtures; delete D.results; delete D.table;
+      D.v = 2;
+      this.save();
+    }
+  }
+
   start(pos, clubId) {
-    const strengths = {}; for (const t of TEAMS) strengths[t.id] = t.strength;
+    const strengths = {}, divs = {};
+    for (const t of TEAMS) { strengths[t.id] = t.strength; divs[t.id] = t.div; }
+    const ids = (d) => TEAMS.filter((t) => divs[t.id] === d).map((t) => t.id);
     this.data = {
-      v: 1, season: 1, week: 0, club: clubId, strengths,
+      v: 2, season: 1, week: 0, club: clubId, strengths, divs,
       player: { pos, attrs: { pace: 60, shooting: 60, passing: 60, dribbling: 60, stamina: 60, defending: 60 }, points: 0 },
       seasonStats: { apps: 0, goals: 0, assists: 0, ratingSum: 0, cleanSheets: 0 },
-      careerStats: { apps: 0, goals: 0, assists: 0, trophies: 0 },
-      fixtures: makeFixtures(TEAMS.map((t) => t.id)), results: [], table: emptyTable(), history: [],
+      careerStats: { apps: 0, goals: 0, assists: 0, trophies: 0, promotions: 0 },
+      leagues: { 1: newLeague(ids(1)), 2: newLeague(ids(2)) }, history: [],
     };
     this.save();
   }
 
   get club() { return teamById(this.data.club); }
+  get div() { return this.data.divs[this.data.club]; }
+  get divName() { return DIVISIONS.find((d) => d.id === this.div).name; }
+  league(div = this.div) { return this.data.leagues[div]; }
   get seasonOver() { return this.data.week >= 38; }
   // your game this gameweek: { home, away, isHome, opponent }
   nextFixture() {
     if (this.seasonOver) return null;
-    const g = this.data.fixtures[this.data.week].find(([h, a]) => h === this.data.club || a === this.data.club);
+    const g = this.league().fixtures[this.data.week].find(([h, a]) => h === this.data.club || a === this.data.club);
     const isHome = g[0] === this.data.club;
     return { home: g[0], away: g[1], isHome, opponent: teamById(isHome ? g[1] : g[0]), week: this.data.week + 1 };
   }
 
-  sortedTable() {
-    const T = this.data.table;
-    return TEAMS.map((t) => ({ team: t, ...T[t.id], gd: T[t.id].gf - T[t.id].ga }))
+  sortedTable(div = this.div) {
+    const T = this.league(div).table;
+    return Object.keys(T).map((id) => ({ team: teamById(id), ...T[id], gd: T[id].gf - T[id].ga }))
       .sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf || a.team.name.localeCompare(b.team.name));
   }
   position() { return this.sortedTable().findIndex((r) => r.team.id === this.data.club) + 1; }
 
-  addResult(h, a, hg, ag) {
-    const T = this.data.table, H = T[h], A = T[a];
+  addResult(div, h, a, hg, ag) {
+    const T = this.league(div).table, H = T[h], A = T[a];
     H.p++; A.p++; H.gf += hg; H.ga += ag; A.gf += ag; A.ga += hg;
     if (hg > ag) { H.w++; A.l++; H.pts += 3; } else if (hg < ag) { A.w++; H.l++; A.pts += 3; } else { H.d++; A.d++; H.pts++; A.pts++; }
+  }
+  // play one gameweek of a league (your own game's score passed in as mine = {home, away, hg, ag})
+  playRound(div, week, mine) {
+    const L = this.league(div), results = [];
+    for (const [h, a] of L.fixtures[week]) {
+      const s = mine && h === mine.home && a === mine.away ? [mine.hg, mine.ag] : simulate(h, a, this.data.strengths);
+      this.addResult(div, h, a, s[0], s[1]);
+      results.push({ h, a, hg: s[0], ag: s[1] });
+    }
+    L.results[week] = results;
+    return results;
   }
 
   // Called after you finish your match. perf = { goals, assists, rating }
   finishMatch(hg, ag, perf) {
-    const D = this.data, fx = this.nextFixture();
-    const results = [];
-    for (const [h, a] of D.fixtures[D.week]) {
-      let s;
-      if (h === fx.home && a === fx.away) s = [hg, ag];
-      else s = simulate(h, a, D.strengths);
-      this.addResult(h, a, s[0], s[1]);
-      results.push({ h, a, hg: s[0], ag: s[1] });
+    const D = this.data, fx = this.nextFixture(), myDiv = this.div;
+    let results = [];
+    for (const div of [1, 2]) {
+      const r = this.playRound(div, D.week, div === myDiv ? { home: fx.home, away: fx.away, hg, ag } : null);
+      if (div === myDiv) results = r;
     }
-    D.results[D.week] = results;
     const mine = fx.isHome ? hg : ag, theirs = fx.isHome ? ag : hg;
     const outcome = mine > theirs ? 'W' : mine < theirs ? 'L' : 'D';
     const line = positionById(D.player.pos).line;
@@ -150,17 +187,35 @@ export class Career {
     P.attrs[attr]++; P.points--; this.save(); return true;
   }
 
-  // end of season: record it and start the next one
+  // who goes up / down this season (while the season is on, it's who WOULD)
+  movers() {
+    const prem = this.sortedTable(1), champ = this.sortedTable(2);
+    return { up: champ.slice(0, UP_DOWN).map((r) => r.team.id), down: prem.slice(-UP_DOWN).map((r) => r.team.id) };
+  }
+
+  // end of season: promotion + relegation, record it, start the next one
   newSeason() {
-    const D = this.data, pos = this.position();
+    const D = this.data, pos = this.position(), div = this.div;
     const champions = pos === 1;
-    D.history.push({ season: D.season, club: D.club, pos, ...D.seasonStats, champions });
-    if (champions) D.careerStats.trophies++;
-    for (const t of TEAMS) D.strengths[t.id] = Math.max(60, Math.min(92, D.strengths[t.id] + Math.round((Math.random() - 0.5) * 4)));
-    D.season++; D.week = 0; D.table = emptyTable(); D.results = [];
-    D.fixtures = makeFixtures(TEAMS.map((t) => t.id));
+    const { up, down } = this.movers();
+    const promoted = up.includes(D.club), relegated = down.includes(D.club);
+    D.history.push({ season: D.season, club: D.club, div, pos, ...D.seasonStats, champions, promoted, relegated });
+    if (champions && div === 1) D.careerStats.trophies++;
+    if (promoted) D.careerStats.promotions = (D.careerStats.promotions || 0) + 1;
+    for (const id of up) D.divs[id] = 1;
+    for (const id of down) D.divs[id] = 2;
+    // promoted clubs grow a bit stronger, relegated ones weaker; everyone changes a little
+    for (const t of TEAMS) {
+      let s = D.strengths[t.id] + Math.round((Math.random() - 0.5) * 4);
+      if (up.includes(t.id)) s += 2;
+      if (down.includes(t.id)) s -= 2;
+      D.strengths[t.id] = Math.max(58, Math.min(92, s));
+    }
+    const ids = (d) => TEAMS.filter((t) => D.divs[t.id] === d).map((t) => t.id);
+    D.season++; D.week = 0;
+    D.leagues = { 1: newLeague(ids(1)), 2: newLeague(ids(2)) };
     D.seasonStats = { apps: 0, goals: 0, assists: 0, ratingSum: 0, cleanSheets: 0 };
     this.save();
-    return { pos, champions };
+    return { pos, champions, promoted, relegated, up, down };
   }
 }

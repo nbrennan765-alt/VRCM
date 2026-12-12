@@ -7,7 +7,7 @@
 // ============================================================
 import * as THREE from 'three';
 
-export const TEAMS = [
+const PREM = [
   { id: 'mred', name: 'Manchester Red FC', short: 'MRD', c1: '#d01c2a', c2: '#ffffff', alt: '#111827', strength: 89, shape: 'shield', mark: 'star3', venue: 'elite', ground: 'Red Park' },
   { id: 'mblue', name: 'Manchester Blue FC', short: 'MBL', c1: '#6cabdd', c2: '#ffffff', alt: '#1f2937', strength: 90, shape: 'round', mark: 'ring', venue: 'elite', ground: 'Blue City Arena' },
   { id: 'mersa', name: 'Mersey Athletic', short: 'MER', c1: '#c8102e', c2: '#ffffff', alt: '#e5e7eb', strength: 87, shape: 'shield', mark: 'flame' },
@@ -30,9 +30,46 @@ export const TEAMS = [
   { id: 'burn', name: 'Burnley Town', short: 'BUR', c1: '#6c1d45', c2: '#99d6ea', alt: '#f8fafc', strength: 69, shape: 'shield', mark: 'chevron' },
 ];
 
+// The Championship (Division 2). Original badges again — simple shapes in club colours.
+// Stadiums: the biggest Championship grounds are about the size of the smallest Prem ones.
+const CHAMP = [
+  { id: 'leed', name: 'Leeds City', short: 'LEE', c1: '#f8fafc', c2: '#1d4ed8', alt: '#facc15', strength: 76, shape: 'shield', mark: 'rose' },
+  { id: 'shef', name: 'Sheffield Athletic', short: 'SHE', c1: '#dc2626', c2: '#ffffff', alt: '#111827', strength: 73, shape: 'round', mark: 'swords', stripes: true },
+  { id: 'midd', name: 'Middlesbrough United', short: 'MID', c1: '#dc2626', c2: '#ffffff', alt: '#111827', strength: 72, shape: 'shield', mark: 'crown' },
+  { id: 'norw', name: 'Norwich Athletic', short: 'NOR', c1: '#facc15', c2: '#15803d', alt: '#15803d', strength: 72, shape: 'shield', mark: 'bird' },
+  { id: 'cove', name: 'Coventry Rovers', short: 'COV', c1: '#60a5fa', c2: '#ffffff', alt: '#111827', strength: 71, shape: 'shield', mark: 'ball' },
+  { id: 'wbro', name: 'West Brom United', short: 'WBU', c1: '#1e3a8a', c2: '#ffffff', alt: '#facc15', strength: 71, shape: 'shield', mark: 'bird', stripes: true },
+  { id: 'blac', name: 'Blackburn Athletic', short: 'BLA', c1: '#1d4ed8', c2: '#ffffff', alt: '#111827', strength: 70, shape: 'round', mark: 'rose' },
+  { id: 'watf', name: 'Watford City', short: 'WAT', c1: '#facc15', c2: '#111111', alt: '#dc2626', strength: 70, shape: 'shield', mark: 'antlers' },
+  { id: 'mill', name: 'Millwall United', short: 'MIL', c1: '#1e3a8a', c2: '#ffffff', alt: '#facc15', strength: 69, shape: 'round', mark: 'star' },
+  { id: 'derb', name: 'Derby Athletic', short: 'DER', c1: '#ffffff', c2: '#111111', alt: '#1e3a8a', strength: 69, shape: 'shield', mark: 'horns' },
+  { id: 'swan', name: 'Swansea Athletic', short: 'SWA', c1: '#ffffff', c2: '#111111', alt: '#f97316', strength: 68, shape: 'round', mark: 'waves' },
+  { id: 'stok', name: 'Stoke United', short: 'STO', c1: '#dc2626', c2: '#ffffff', alt: '#1e3a8a', strength: 68, shape: 'shield', mark: 'diamond', stripes: true },
+  { id: 'port', name: 'Portsmouth United', short: 'POR', c1: '#1e40af', c2: '#ffffff', alt: '#dc2626', strength: 67, shape: 'round', mark: 'crescent' },
+  { id: 'hull', name: 'Hull Rovers', short: 'HUL', c1: '#f59e0b', c2: '#111111', alt: '#ffffff', strength: 67, shape: 'shield', mark: 'chevron', stripes: true },
+  { id: 'qpar', name: 'Queens Park', short: 'QPK', c1: '#1d4ed8', c2: '#ffffff', alt: '#dc2626', strength: 67, shape: 'round', mark: 'letters', letters: 'QP' },
+  { id: 'pres', name: 'Preston City', short: 'PRE', c1: '#ffffff', c2: '#1e3a8a', alt: '#facc15', strength: 66, shape: 'shield', mark: 'cross' },
+  { id: 'bris', name: 'Bristol Rovers', short: 'BRI', c1: '#dc2626', c2: '#ffffff', alt: '#1e3a8a', strength: 66, shape: 'shield', mark: 'bird' },
+  { id: 'oxfo', name: 'Oxford City', short: 'OXF', c1: '#facc15', c2: '#1e3a8a', alt: '#ffffff', strength: 64, shape: 'shield', mark: 'horns' },
+  { id: 'wrex', name: 'Wrexham Rovers', short: 'WRX', c1: '#dc2626', c2: '#ffffff', alt: '#15803d', strength: 70, shape: 'shield', mark: 'flame' },
+  { id: 'char', name: 'Charlton United', short: 'CHA', c1: '#991b1b', c2: '#ffffff', alt: '#111827', strength: 69, shape: 'shield', mark: 'sword' },
+];
+
+export const DIVISIONS = [
+  { id: 1, name: 'Premier Division', short: 'Prem' },
+  { id: 2, name: 'Championship', short: 'Championship' },
+];
+// every club, with the division it STARTS in (careers can move clubs up and down)
+export const TEAMS = [...PREM.map((t) => ({ ...t, div: 1 })), ...CHAMP.map((t) => ({ ...t, div: 2 }))];
+export const PREM_TEAMS = TEAMS.filter((t) => t.div === 1);
+export const CHAMP_TEAMS = TEAMS.filter((t) => t.div === 2);
+
+
 // Home ground size from how big the club is (Manchester Red + Blue have the best two)
 export function venueTier(t) {
   if (t.venue) return t.venue;
+  // Championship: best grounds = smallest Prem ones, then in-between ones, then little ones
+  if (t.div === 2) return t.strength >= 71 ? 'small' : t.strength >= 68 ? 'compact' : 'tiny';
   return t.strength >= 80 ? 'big' : t.strength >= 74 ? 'mid' : 'small';
 }
 
@@ -103,7 +140,14 @@ export function drawBadge(g, team, x, y, s) {
     case 'tree': g.beginPath(); g.arc(cx, cy - 8, 18, 0, Math.PI * 2); g.fill(); g.fillRect(cx - 4, cy + 6, 8, 18); break;
     case 'hex': g.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; g.lineTo(cx + Math.cos(a) * 22, cy + Math.sin(a) * 22); } g.closePath(); g.stroke(); star(cx, cy, 10); break;
     case 'sun': g.beginPath(); g.arc(cx, cy, 12, 0, Math.PI * 2); g.fill(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.beginPath(); g.moveTo(cx + Math.cos(a) * 16, cy + Math.sin(a) * 16); g.lineTo(cx + Math.cos(a) * 26, cy + Math.sin(a) * 26); g.stroke(); } break;
-    case 'letters': g.font = 'bold 36px serif'; g.fillText('FA', cx, cy); break;
+    case 'letters': g.font = 'bold 36px serif'; g.fillText(team.letters || 'FA', cx, cy); break;
+    case 'rose': for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * Math.PI * 2 / 5; g.beginPath(); g.arc(cx + Math.cos(a) * 11, cy + Math.sin(a) * 11, 10, 0, Math.PI * 2); g.fill(); } g.fillStyle = team.c1 === '#ffffff' ? '#facc15' : team.c1; g.beginPath(); g.arc(cx, cy, 7, 0, Math.PI * 2); g.fill(); break;
+    case 'sword': g.fillRect(cx - 4, cy - 28, 8, 40); g.beginPath(); g.moveTo(cx - 4, cy - 28); g.lineTo(cx, cy - 36); g.lineTo(cx + 4, cy - 28); g.fill(); g.fillRect(cx - 14, cy + 10, 28, 6); g.fillRect(cx - 3, cy + 16, 6, 12); break;
+    case 'swords': for (const d of [-1, 1]) { g.save(); g.translate(cx, cy); g.rotate(d * Math.PI / 4); g.fillRect(-3, -26, 6, 44); g.fillRect(-10, 12, 20, 5); g.restore(); } break;
+    case 'bird': g.beginPath(); g.ellipse(cx, cy + 4, 18, 11, -0.2, 0, Math.PI * 2); g.fill(); g.beginPath(); g.arc(cx + 15, cy - 8, 8, 0, Math.PI * 2); g.fill(); g.beginPath(); g.moveTo(cx + 22, cy - 9); g.lineTo(cx + 31, cy - 6); g.lineTo(cx + 22, cy - 4); g.fill(); g.beginPath(); g.moveTo(cx - 16, cy + 2); g.lineTo(cx - 30, cy - 10); g.lineTo(cx - 12, cy - 4); g.fill(); break;
+    case 'crescent': g.beginPath(); g.arc(cx - 4, cy + 4, 20, 0.5, Math.PI * 2 - 0.5); g.arc(cx + 6, cy + 2, 15, Math.PI * 2 - 0.6, 0.6, true); g.fill(); star(cx + 14, cy - 14, 8); break;
+    case 'horns': g.lineWidth = 7; g.beginPath(); g.arc(cx - 14, cy - 6, 14, Math.PI * 0.2, Math.PI * 1.25); g.stroke(); g.beginPath(); g.arc(cx + 14, cy - 6, 14, -Math.PI * 0.25, Math.PI * 0.8); g.stroke(); g.beginPath(); g.arc(cx, cy + 8, 12, 0, Math.PI * 2); g.fill(); break;
+    case 'antlers': g.lineWidth = 5; for (const d of [-1, 1]) { g.beginPath(); g.moveTo(cx + d * 4, cy + 18); g.lineTo(cx + d * 14, cy - 4); g.lineTo(cx + d * 22, cy - 22); g.moveTo(cx + d * 14, cy - 4); g.lineTo(cx + d * 28, cy - 8); g.moveTo(cx + d * 18, cy - 13); g.lineTo(cx + d * 10, cy - 24); g.stroke(); } g.beginPath(); g.arc(cx, cy + 16, 9, 0, Math.PI * 2); g.fill(); break;
     case 'hexes': for (const [dx, dy] of [[-12, -8], [12, -8], [0, 12]]) { g.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + Math.PI / 6; g.lineTo(cx + dx + Math.cos(a) * 11, cy + dy + Math.sin(a) * 11); } g.closePath(); g.fill(); } break;
     default: star(cx, cy, 18);
   }

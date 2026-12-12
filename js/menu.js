@@ -223,8 +223,11 @@ export class Menu {
     }
     if (this.screen === 'newclub') {
       title('New career', 'Step 2 of 2 · Choose your club');
-      TEAMS.forEach((t, i) => {
-        const x = 40 + (i % 5) * 190, y = 164 + Math.floor(i / 5) * 112;
+      const cdiv = this.clubDiv || 1;
+      btn('Prem', CW - 56 - 420, 60, 200, 60, () => { this.clubDiv = 1; this.draw(); }, { selected: cdiv === 1, size: 26 });
+      btn('Championship', CW - 56 - 210, 60, 210, 60, () => { this.clubDiv = 2; this.draw(); }, { selected: cdiv === 2, size: 24 });
+      TEAMS.filter((t) => t.div === cdiv).forEach((t, i) => {
+        const x = 40 + (i % 5) * 190, y = 160 + Math.floor(i / 5) * 108;
         const hovered = this.items.length === this.hover;
         btn('', x, y, 176, 104, () => A.startCareer(t.id), { size: 1 });
         badge(t, x + 8, y + 8, 60);
@@ -241,7 +244,7 @@ export class Menu {
     if (this.screen === 'hub' && C) {
       badge(C.club, 48, 28, 120);
       text(C.clubName, 186, 64, 44, '#fff', 'left', '900');
-      text(`Season ${C.season} · Gameweek ${Math.min(38, C.week + 1)} of 38 · ${ord(C.position)} in the league`, 188, 112, 24, '#93c5fd');
+      text(`${C.divName} · Season ${C.season} · GW ${Math.min(38, C.week + 1)}/38 · ${ord(C.position)}${C.goingUp ? ' (promotion zone)' : C.goingDown ? ' (relegation zone)' : ''}`, 188, 112, 24, C.goingUp ? '#86efac' : C.goingDown ? '#fca5a5' : '#93c5fd');
       text(`${st.name || 'Player'} · ${C.posName} · ${C.overall} overall · ${C.points} upgrade point${C.points === 1 ? '' : 's'}`, 188, 146, 24, '#e0e7ff');
       if (C.next) {
         const nx = 56, ny = 186;
@@ -254,11 +257,12 @@ export class Menu {
         btn('Play match', 56, 356, 440, 100, () => A.playMatch(), { primary: true, sub: `3 min halves · 11 v 11 · A = call for the ball` });
       } else {
         g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 186, CW - 112, 150, 18); g.fill();
-        text(C.position === 1 ? 'CHAMPIONS!' : `Season over — you finished ${ord(C.position)}`, CW / 2, 240, 40, C.position === 1 ? '#facc15' : '#fff', 'center', '900');
+        const head = C.position === 1 ? (C.div === 1 ? 'CHAMPIONS!' : 'CHAMPIONS — PROMOTED!') : C.goingUp ? `PROMOTED! You finished ${ord(C.position)}` : C.goingDown ? `Relegated — you finished ${ord(C.position)}` : `Season over — you finished ${ord(C.position)}`;
+        text(head, CW / 2, 240, 38, C.position === 1 || C.goingUp ? '#facc15' : C.goingDown ? '#fca5a5' : '#fff', 'center', '900');
         text(`${C.stats.goals} goals · ${C.stats.assists} assists in ${C.stats.apps} games`, CW / 2, 292, 26, '#93c5fd', 'center');
-        btn(`Start season ${C.season + 1}`, 56, 356, 440, 100, () => A.newSeason(), { primary: true });
+        btn(`Start season ${C.season + 1}`, 56, 356, 440, 100, () => A.newSeason(), { primary: true, sub: C.goingUp ? 'in the Premier Division' : C.goingDown ? 'in the Championship' : '' });
       }
-      btn('League table', CW - 56 - 440, 356, 440, 100, () => this.go('table'), { sub: `${ord(C.position)} · ${C.row.pts} pts` });
+      btn('League table', CW - 56 - 440, 356, 440, 100, () => { this.tableDiv = C.div; this.go('table'); }, { sub: `${ord(C.position)} · ${C.row.pts} pts` });
       btn('Upgrade stats', 56, 470, 440, 100, () => this.go('upgrade'), { sub: `${C.points} point${C.points === 1 ? '' : 's'} to spend` });
       btn('Fixtures & results', CW - 56 - 440, 470, 440, 100, () => { this.page = Math.floor(Math.min(37, C.week) / 10); this.go('fixtures'); }, { sub: `${C.stats.goals} goals · ${C.stats.assists} assists` });
       backTo('main');
@@ -272,19 +276,22 @@ export class Menu {
 
     // ---------- league table ----------
     if (this.screen === 'table' && C) {
-      text(`Division 1 · Season ${C.season}`, 56, 44, 36, '#fff', 'left', '900');
+      const td = this.tableDiv || C.div, T = C.tables[td], dn = td === 1 ? 'Premier Division' : 'Championship';
+      text(`${dn} · Season ${C.season}`, 56, 44, 34, '#fff', 'left', '900');
+      text(td === 1 ? `Top = champions · bottom ${C.upDown} go down` : `Top ${C.upDown} go up · they swap with the Prem's bottom ${C.upDown}`, 58, 78, 17, '#93c5fd', 'left', '500');
       const cols = [['P', 640], ['W', 690], ['D', 740], ['L', 790], ['GD', 860], ['Pts', 950]];
-      cols.forEach(([h, x]) => text(h, x, 86, 20, '#93c5fd', 'right', '700'));
-      C.table.forEach((r, i) => {
-        const y = 106 + i * 24.4, me = r.team.id === C.club.id;
+      cols.forEach(([h, x]) => text(h, x, 98, 20, '#93c5fd', 'right', '700'));
+      T.forEach((r, i) => {
+        const y = 114 + i * 24, me = r.team.id === C.club.id;
         if (me) { g.fillStyle = 'rgba(253,224,71,0.25)'; g.fillRect(40, y - 2, CW - 80, 23); }
-        if (i === 0) { g.fillStyle = 'rgba(34,197,94,0.6)'; g.fillRect(40, y - 2, 8, 23); }
-        if (i >= 17) { g.fillStyle = 'rgba(239,68,68,0.6)'; g.fillRect(40, y - 2, 8, 23); }
+        if ((td === 1 && i === 0) || (td === 2 && i < C.upDown)) { g.fillStyle = 'rgba(34,197,94,0.7)'; g.fillRect(40, y - 2, 8, 23); }
+        if (td === 1 && i >= T.length - C.upDown) { g.fillStyle = 'rgba(239,68,68,0.7)'; g.fillRect(40, y - 2, 8, 23); }
         text(String(i + 1), 84, y + 10, 18, '#fff', 'right', '700');
         badge(r.team, 96, y - 1, 21);
         text(r.team.name, 126, y + 10, 18, me ? '#fde047' : '#fff', 'left', me ? '800' : '500');
         [r.p, r.w, r.d, r.l, (r.gd > 0 ? '+' : '') + r.gd, r.pts].forEach((v, k) => text(String(v), cols[k][1], y + 10, 18, k === 5 ? '#fff' : '#cbd5e1', 'right', k === 5 ? '800' : '500'));
       });
+      btn(td === 1 ? 'View Championship ›' : 'View Prem ›', CW - 56 - 300, CH - 96, 300, 64, () => { this.tableDiv = td === 1 ? 2 : 1; this.draw(); }, { size: 24 });
       backTo('hub');
     }
 
@@ -354,15 +361,18 @@ export class Menu {
       });
       {
         const i = st.maps.length, x = 56 + (i % 2) * (bw + 32), y = 176 + Math.floor(i / 2) * (bh + 14);
-        btn('Club stadiums', x, y, bw, bh, () => this.go('stadiums'), { primary: true, selected: st.mapId.startsWith('home:'), sub: 'All 20 Division 1 grounds', size: 30 });
+        btn('Club stadiums', x, y, bw, bh, () => this.go('stadiums'), { primary: true, selected: st.mapId.startsWith('home:'), sub: 'All 40 Prem + Championship grounds', size: 30 });
       }
       btn('Play here', CW - 56 - 300, CH - 104, 300, 72, () => A.freePlay(), { primary: true, size: 30 });
       back();
     }
 
     if (this.screen === 'stadiums') {
-      title('Club stadiums', 'Every Division 1 club\'s home ground');
-      st.teams.forEach((t, i) => {
+      title('Club stadiums', 'Every club\'s home ground');
+      const sdiv = this.stadDiv || 1;
+      btn('Prem', CW - 56 - 420, 60, 200, 60, () => { this.stadDiv = 1; this.draw(); }, { selected: sdiv === 1, size: 26 });
+      btn('Championship', CW - 56 - 210, 60, 210, 60, () => { this.stadDiv = 2; this.draw(); }, { selected: sdiv === 2, size: 24 });
+      st.teams.filter((t) => t.div === sdiv).forEach((t, i) => {
         const x = 40 + (i % 5) * 190, y = 164 + Math.floor(i / 5) * 104;
         const hovered = this.items.length === this.hover;
         btn('', x, y, 176, 96, () => { A.setVenue(t.id); this.draw(); }, { size: 1, selected: st.mapId === 'home:' + t.id });
@@ -371,7 +381,7 @@ export class Menu {
         const l1 = words.slice(0, Math.ceil(words.length / 2)).join(' '), l2 = words.slice(Math.ceil(words.length / 2)).join(' ');
         text(l1, x + 68, y + 30, 15, hovered ? '#fff' : '#e0e7ff', 'left', '700');
         text(l2, x + 68, y + 52, 15, hovered ? '#fff' : '#e0e7ff', 'left', '700');
-        text(t.venue === 'elite' ? '★★★' : t.strength >= 80 ? '★★' : t.strength >= 74 ? '★' : 'small ground', x + 70, y + 76, 15, '#facc15', 'left', '700');
+        text(t.venue === 'elite' ? '★★★' : t.div === 2 ? (t.strength >= 71 ? 'small ground' : t.strength >= 68 ? 'medium ground' : 'little ground') : t.strength >= 80 ? '★★' : t.strength >= 74 ? '★' : 'small ground', x + 70, y + 76, 15, '#facc15', 'left', '700');
       });
       btn('Play here', CW - 56 - 300, CH - 104, 300, 72, () => A.freePlay(), { primary: true, size: 30 });
       backTo('maps');

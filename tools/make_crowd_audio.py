@@ -114,7 +114,24 @@ def chant(name, text, voices=34, reps=2, beat=None):
     save(name, L, R, fade_out=0.6)
 
 
+CLUBS = CLUBS_LATE = {
+    'mred': 'Manchester Red', 'mblue': 'Manchester Blue', 'mersa': 'Mersey Athletic', 'nlon': 'North London',
+    'wlon': 'West London', 'lhot': 'London Hotspur', 'newc': 'Newcastle', 'bvil': 'Villa',
+    'meru': 'Mersey United', 'elon': 'East London', 'brig': 'Brighton', 'slon': 'South London',
+    'nott': 'Nottingham', 'leic': 'Leicester', 'wolv': 'Wolves', 'bour': 'Bournemouth',
+    'fulh': 'Fulham', 'bren': 'Brentford', 'sund': 'Sunderland', 'burn': 'Burnley',
+    # Championship
+    'leed': 'Leeds City', 'shef': 'Sheffield', 'midd': 'Middlesbrough', 'norw': 'Norwich', 'cove': 'Coventry',
+    'wbro': 'West Brom', 'blac': 'Blackburn', 'watf': 'Watford', 'mill': 'Millwall', 'derb': 'Derby',
+    'swan': 'Swansea', 'stok': 'Stoke', 'port': 'Portsmouth', 'hull': 'Hull', 'qpar': 'Queens Park',
+    'pres': 'Preston', 'bris': 'Bristol', 'oxfo': 'Oxford', 'wrex': 'Wrexham', 'char': 'Charlton',
+}
+ONLY = sys.argv[3:] if len(sys.argv) > 2 and sys.argv[2] == 'chants-only' else None
 random.seed(11)
+if ONLY:
+    for cid in ONLY:
+        chant('chant_' + cid, CLUBS_LATE[cid] + '!', voices=30, reps=2)
+    sys.exit(0)
 # ---- background chatter: lots of people talking at once (seamless loop) ----
 PHRASES = ['come on', 'pass it', 'get forward', 'what was that', 'unbelievable', 'he has to score that', 'shoot',
            'come on ref', 'offside', 'go on son', 'brilliant', 'keep it', 'man on', 'that is a foul', 'hold it up',
@@ -154,13 +171,6 @@ save('cheer', L, R, fade_out=1.0)
 chant('lads', 'come on lads', voices=36, reps=2)
 
 # ---- every club's name ----
-CLUBS = {
-    'mred': 'Manchester Red', 'mblue': 'Manchester Blue', 'mersa': 'Mersey Athletic', 'nlon': 'North London',
-    'wlon': 'West London', 'lhot': 'London Hotspur', 'newc': 'Newcastle', 'bvil': 'Villa',
-    'meru': 'Mersey United', 'elon': 'East London', 'brig': 'Brighton', 'slon': 'South London',
-    'nott': 'Nottingham', 'leic': 'Leicester', 'wolv': 'Wolves', 'bour': 'Bournemouth',
-    'fulh': 'Fulham', 'bren': 'Brentford', 'sund': 'Sunderland', 'burn': 'Burnley',
-}
 for cid, name in CLUBS.items():
     chant('chant_' + cid, name + '!', voices=30, reps=2)
 print('done')

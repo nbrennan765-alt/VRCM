@@ -242,10 +242,31 @@ function homeGround(scene, ctx, venue) {
     // small, old-school ground (these clubs will be in a lower division later):
     // one small covered main stand, a little stand opposite, open terraces behind the goals
     const terrace = { fill: 0.45, seat: '#8b8f98', aisles: false };
-    straightStand(g, 54, 0, -(W / 2 + 6), 0, crowdOpts, { rows: 7, roof: true, color: main, ctx });
-    straightStand(g, 36, 0, W / 2 + 6, Math.PI, crowdOpts, { rows: 5, roof: (hsh & 2) === 0, color: 0x1f2937, ctx });
-    straightStand(g, 26, -(L / 2 + 7), 0, Math.PI / 2, terrace, { rows: 4, roof: false, color: 0x4b5563, ctx });
-    straightStand(g, 26, L / 2 + 7, 0, -Math.PI / 2, terrace, { rows: 4, roof: false, color: 0x4b5563, ctx });
+    if (tier === 'tiny') {
+      // lower Championship club: one small covered stand, a little terrace opposite,
+      // grass banks behind the goals — a proper small-town ground
+      ctx.crowd = 0.3;
+      straightStand(g, 36, 0, -(W / 2 + 6), 0, { ...crowdOpts, fill: 0.55 }, { rows: 4, roof: true, color: main, ctx });
+      straightStand(g, 24, 0, W / 2 + 6, Math.PI, { ...terrace, fill: 0.35 }, { rows: 3, roof: (hsh & 2) === 0, color: 0x374151, ctx });
+      for (const sx of [-1, 1]) {
+        const bank = new THREE.Mesh(new THREE.BoxGeometry(6, 1.2, W * 0.7), new THREE.MeshLambertMaterial({ color: 0x3f7f2c }));
+        bank.position.set(sx * (L / 2 + 9), 0.4, 0); bank.rotation.z = sx * 0.12; g.add(bank);
+      }
+    } else if (tier === 'compact') {
+      // in-between ground: a decent covered main stand, a smaller stand opposite,
+      // one covered end and a grass bank at the other
+      ctx.crowd = 0.35;
+      straightStand(g, 46, 0, -(W / 2 + 6), 0, crowdOpts, { rows: 6, roof: true, color: main, ctx });
+      straightStand(g, 32, 0, W / 2 + 6, Math.PI, crowdOpts, { rows: 4, roof: true, color: 0x1f2937, ctx });
+      straightStand(g, 24, -(L / 2 + 7), 0, Math.PI / 2, terrace, { rows: 4, roof: true, color: 0x4b5563, ctx });
+      const bank = new THREE.Mesh(new THREE.BoxGeometry(6, 1.2, W * 0.7), new THREE.MeshLambertMaterial({ color: 0x3f7f2c }));
+      bank.position.set(L / 2 + 9, 0.4, 0); bank.rotation.z = 0.12; g.add(bank);
+    } else {
+      straightStand(g, 54, 0, -(W / 2 + 6), 0, crowdOpts, { rows: 7, roof: true, color: main, ctx });
+      straightStand(g, 36, 0, W / 2 + 6, Math.PI, crowdOpts, { rows: 5, roof: (hsh & 2) === 0, color: 0x1f2937, ctx });
+      straightStand(g, 26, -(L / 2 + 7), 0, Math.PI / 2, terrace, { rows: 4, roof: false, color: 0x4b5563, ctx });
+      straightStand(g, 26, L / 2 + 7, 0, -Math.PI / 2, terrace, { rows: 4, roof: false, color: 0x4b5563, ctx });
+    }
     clubhouse(g, -(L / 2 + 16), -(W / 2 + 18), Math.PI / 4);
     for (let i = 0; i < 30; i++) {
       const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 0.25;

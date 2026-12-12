@@ -22,7 +22,7 @@ import { makeCrowdBuffer, makeCheerBuffer } from './crowd.js';
 import { checkName } from './names.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match } from './match.js';
-import { Career, positionById, overall, POSITIONS } from './career.js';
+import { Career, positionById, overall, POSITIONS, UP_DOWN } from './career.js';
 import { TEAMS, teamById, homeKit, awayKit, venueTier } from './teams.js';
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
@@ -172,7 +172,7 @@ const menu = new Menu(scene, {
   resume: () => menu.close(),
   quitMatch: () => { stopMatch(); menu.go('hub'); },
   upgrade: (a) => { career.upgrade(a); },
-  newSeason: () => { career.newSeason(); menu.draw(); },
+  newSeason: () => { G.seasonEnd = career.newSeason(); menu.draw(); },
 });
 // after switching map the player moved, so re-open the menu in front of them
 function menuReopen() { const sc = menu.screen; headInfo(); menu.open(sc, headWorld, G.bodyYaw); }
@@ -386,16 +386,19 @@ function carrying() {
 const userObj = { isUser: true, pos: new THREE.Vector3(), vel: new THREE.Vector3() };
 let savedRatings = null;
 function careerSummary() {
-  const D = career.data, club = career.club, table = career.sortedTable();
+  const D = career.data, club = career.club, table = career.sortedTable(), L = career.league();
   const pos = career.position(), next = career.nextFixture();
-  const fixtures = D.fixtures.map((games, w) => {
+  const fixtures = L.fixtures.map((games, w) => {
     const gm = games.find(([h, a]) => h === D.club || a === D.club), isHome = gm[0] === D.club;
-    const r = D.results[w] && D.results[w].find((x) => x.h === gm[0] && x.a === gm[1]);
+    const r = L.results[w] && L.results[w].find((x) => x.h === gm[0] && x.a === gm[1]);
     let result = null;
     if (r) { const mine = isHome ? r.hg : r.ag, theirs = isHome ? r.ag : r.hg; result = { mine, theirs, outcome: mine > theirs ? 'W' : mine < theirs ? 'L' : 'D' }; }
     return { isHome, opponent: teamById(isHome ? gm[1] : gm[0]), result };
   });
+  const movers = career.movers();
   return { club, clubName: club.name, season: D.season, week: D.week, position: pos, row: table[pos - 1], table, next, fixtures,
+    div: career.div, divName: career.divName, tables: { 1: career.sortedTable(1), 2: career.sortedTable(2) }, upDown: UP_DOWN,
+    goingUp: movers.up.includes(D.club), goingDown: movers.down.includes(D.club), last: D.history[D.history.length - 1] || null,
     posName: positionById(D.player.pos).name, overall: overall(D.player), points: D.player.points, attrs: D.player.attrs, stats: D.seasonStats };
 }
 function matchLine() {
@@ -930,4 +933,4 @@ window.__venue = (id) => { const t = teamById(id); loadMap('stadium', false, { t
 window.__sim = (secs) => { for (let t = 0; t < secs; t += 1 / 60) { G.time += 1 / 60; headInfo(); physics(1 / 60, true); } };
 window.__view = (x, z, yaw, pitch, h) => { G.viewH = h; setPlayer(x, z, yaw); desk.pitch = pitch; ball.place(x + -Math.sin(yaw) * 2, z + -Math.cos(yaw) * 2); };
 window.__vr = { get input() { return input; }, step: (dt) => stepVR(dt), rig };
-window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, menu, camera, renderer, scene };
+window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, menu, camera, renderer, scene };
