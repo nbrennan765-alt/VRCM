@@ -2,9 +2,15 @@
 // news.js — the version number and "What's new" for players.
 // Add the newest update at the TOP. Plain words, no code.
 // ============================================================
-export const VERSION = '0.4';
+export const VERSION = '0.5';
 
 export const NEWS = [
+  {
+    title: 'Version 0.5',
+    items: [
+      'CROWD SOUND: back to the old soft rumble, like wind far away, and very quiet · it swells a little when someone scores · no more recorded cheers, chants or boos (the goal horn stays) · Settings › Crowd still turns it off',
+    ],
+  },
   {
     title: 'Version 0.4',
     items: [

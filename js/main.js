@@ -20,7 +20,6 @@ import { Legs } from './legs.js';
 import { arenaCollide } from './arena.js';
 import { Online, REGIONS, MODES, defaultRegion } from './online.js';
 import { Gloves } from './gloves.js';
-import { makeCrowdBuffer, makeCheerBuffer } from './crowd.js';
 import { checkName } from './names.js';
 import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, BUNDLES, PAYMENTS_ON, localCurrency, bootDesignById } from './shop.js';
 import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } from './ids.js';
@@ -1163,9 +1162,10 @@ function makeSound() {
     const g = ac.createGain(); g.gain.value = gain;
     src.connect(f).connect(g).connect(ac.destination); src.start();
   };
-  // ---- crowd: recorded-style crowd sounds in /audio (made by tools/make_crowd_audio.py) ----
-  let crowdGain = null, crowdLevel = 0, crowdSrc = null;
-  const CV = 0.5;    // overall crowd volume (0.3: quieter again — background, never loud)
+  // ---- crowd (0.5): back to the soft, very quiet "wind" rumble of a far-off crowd ----
+  // (no more recorded chatter, cheers, chants or boos — the user wanted the old sound back)
+  let crowdGain = null, crowdLevel = 0;
+  const BASE = 0.06, SWELL = 0.15;   // normal level · a goal swells it a little
   const bufs = {}, loading = {};
   const AUDIO = 'audio/';
   const load = (name) => {
@@ -1179,68 +1179,56 @@ function makeSound() {
   const crowdOn = () => api.enabled && api.crowdEnabled && crowdLevel > 0;
   const startCrowd = () => {
     if (!ac || crowdGain) return;
+    // 8 s of brown noise per ear (left and right different, so it feels wide), with the end
+    // faded into the start so the loop never clicks, then muffled = soft wind / distant murmur
+    const sec = 8, len = ac.sampleRate * sec, fade = ac.sampleRate * 1, buf = ac.createBuffer(2, len, ac.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch), raw = new Float32Array(len + fade);
+      let last = 0;
+      for (let i = 0; i < raw.length; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; raw[i] = last * 3.5; }
+      for (let i = 0; i < len; i++) d[i] = raw[i];
+      for (let i = 0; i < fade; i++) { const k = i / fade; d[i] = raw[i] * k + raw[len + i] * (1 - k); }
+    }
+    const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
+    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 450;
+    // a very slow rise and fall, like wind
+    const breathe = ac.createGain(); breathe.gain.value = 1;
+    const lfo = ac.createOscillator(), depth = ac.createGain(); lfo.frequency.value = 0.07; depth.gain.value = 0.22;
+    lfo.connect(depth).connect(breathe.gain); lfo.start();
     crowdGain = ac.createGain(); crowdGain.gain.value = 0;
-    crowdGain.connect(ac.destination);
-    const play = (buf) => {
-      if (crowdSrc) try { crowdSrc.stop(); } catch (e) { /* ignore */ }
-      crowdSrc = ac.createBufferSource(); crowdSrc.buffer = buf; crowdSrc.loop = true;
-      // skip the tiny silent bits an MP3 has at each end so the loop never "blips"
-      if (buf.duration > 2) { crowdSrc.loopStart = 0.06; crowdSrc.loopEnd = buf.duration - 0.06; }
-      crowdSrc.connect(crowdGain); crowdSrc.start();
-    };
-    // real chatter file; if it can't load, fall back to the built-in synthetic crowd
-    load('crowd_loop').then((b) => play(b || makeCrowdBuffer(ac)));
-    load('cheer'); load('chant_1');
+    src.connect(f).connect(breathe).connect(crowdGain).connect(ac.destination); src.start();
   };
   const playOnce = (buf, gain) => {
     const s2 = ac.createBufferSource(); s2.buffer = buf;
     const g = ac.createGain(); g.gain.value = gain;
     s2.connect(g).connect(ac.destination); s2.start();
   };
-  let chantT = 12;
   const api = {
     enabled: true,
     crowdEnabled: true,          // Settings › Crowd noise
-    chantTeams: () => [],        // [main club id, other club id] — set by the game
+    chantTeams: () => [],        // (not used any more)
     // warm up the sounds (used by the loading screen); resolves when done
-    preload(extra = []) { return Promise.all(['crowd_loop', 'cheer', 'chant_1', 'chant_2', 'chant_3', 'goal_horn', 'boo', ...extra].map(load)); },
+    preload(extra = []) { return Promise.all(['goal_horn', ...extra].map(load)); },
     crowd(level) { // 0 = silent, 1 = full stadium
       crowdLevel = level || 0;
       if (!ac) return;
       startCrowd();
-      crowdGain.gain.setTargetAtTime(crowdOn() ? crowdLevel * 0.5 * CV : 0, ac.currentTime, 0.5);
+      crowdGain.gain.setTargetAtTime(crowdOn() ? crowdLevel * BASE : 0, ac.currentTime, 0.5);
     },
-    // every 15–35 s the fans sing a chant (wordless "oh-oh-oh" songs) or clap along with a drum.
-    // (0.2: no more robot voices saying words — every crowd sound is made of hundreds of
-    //  synthesised voices, see tools/crowd.c)
-    update(dt) {
-      if (!ac || !crowdOn()) return;
-      chantT -= dt;
-      if (chantT > 0) return;
-      chantT = 15 + Math.random() * 20;
-      const name = 'chant_' + (1 + Math.floor(Math.random() * 3)), vol = 0.5 * CV;
-      load(name).then((b) => { if (b && crowdOn()) playOnce(b, vol * crowdLevel); });
-    },
+    update() { /* no chants any more */ },
+    // a goal: the rumble swells a little, then settles back down
     roar() {
       if (!ac || !crowdGain || !crowdOn()) return;
       const g = crowdGain.gain, now = ac.currentTime;
-      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * 0.72 * CV, now, 0.15); g.setTargetAtTime(crowdLevel * 0.5 * CV, now + 3, 1.2);
-      // and a big "YEAH! GOAL!"
-      load('cheer').then((b) => { if (b) playOnce(b, crowdLevel * 0.8 * CV); else playOnce(makeCheerBuffer(ac), crowdLevel * 0.45 * CV); });
-      chantT = Math.max(chantT, 6) ; // fans chant again soon after
+      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * SWELL, now, 0.2); g.setTargetAtTime(crowdLevel * BASE, now + 2.5, 1.2);
     },
-    // away fans score: their end cheers (smaller, further away) and the home crowd goes quiet
+    // the away team scores: the home crowd goes quieter for a bit
     awayRoar() {
       if (!ac || !crowdGain || !crowdOn()) return;
       const g = crowdGain.gain, now = ac.currentTime;
-      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * 0.2 * CV, now, 0.4); g.setTargetAtTime(crowdLevel * 0.5 * CV, now + 6, 2);
-      load('cheer').then((b) => { if (b) playOnce(b, crowdLevel * 0.42 * CV); });
+      g.cancelScheduledValues(now); g.setTargetAtTime(crowdLevel * BASE * 0.45, now, 0.4); g.setTargetAtTime(crowdLevel * BASE, now + 6, 2);
     },
-    // home team scores: the away end groans "boooo" (audio/boo.mp3, tools/make_boo.py)
-    boo() {
-      if (!ac || !crowdOn()) return;
-      setTimeout(() => load('boo').then((b) => { if (b) playOnce(b, crowdLevel * 0.38 * CV); }), 500);
-    },
+    boo() { /* no boos any more */ },
     tick() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1400; g.gain.setValueAtTime(0.08, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.06); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.07); },
     unlock() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) { ac = null; } },
     get ctx() { return ac; },
@@ -1262,7 +1250,7 @@ function makeSound() {
         o.start(t0 + a); lfo.start(t0 + a); o.stop(t0 + a + d + 0.02); lfo.stop(t0 + a + d + 0.02);
       }
     },
-    cheer() { /* the goal roar is played by roar() (real crowd "YEAAAH") */ },
+    cheer() { /* (no recorded cheer any more — roar() swells the rumble) */ },
     // GOAL: the ball rippling the net, then the stadium goal horn (audio/goal_horn.mp3, tools/make_goal_horn.py)
     goal(horn = true) {
       if (!ac || !api.enabled) return;
