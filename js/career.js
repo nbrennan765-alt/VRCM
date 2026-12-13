@@ -9,6 +9,34 @@
 // ============================================================
 import { TEAMS, teamById, DIVISIONS } from './teams.js';
 
+// ---------- made-up squads for the other clubs (for the news: same names all season) ----------
+const FIRST = ['Alfie', 'Ben', 'Callum', 'Danny', 'Eli', 'Finn', 'George', 'Harvey', 'Isaac', 'Jake', 'Kai', 'Leon', 'Mason', 'Owen', 'Piers', 'Reece',
+  'Sam', 'Theo', 'Tyler', 'Vinnie', 'Will', 'Zak', 'Ashton', 'Billy', 'Ellis', 'Frankie', 'Gabe', 'Joel', 'Kieran', 'Luca', 'Noah', 'Oscar', 'Sonny',
+  'Toby', 'Ryan', 'Jordan', 'Liam', 'Mateo', 'Rafael', 'Kofi', 'Tomas', 'Yusuf', 'Andre', 'Felix', 'Hugo', 'Niko', 'Sami', 'Dario'];
+const LAST = ['Ashdown', 'Barlow', 'Cartwright', 'Fairley', 'Hollis', 'Ingram', 'Jessop', 'Kettle', 'Lowther', 'Marsden', 'Norcross', 'Oakes', 'Pennock',
+  'Quigley', 'Radcliffe', 'Sefton', 'Thorne', 'Underwood', 'Vickers', 'Whitlock', 'Yardley', 'Brindle', 'Calder', 'Dunford', 'Elwood', 'Foxley', 'Gresham',
+  'Hadley', 'Kinsella', 'Mabbott', 'Nuttall', 'Okafor', 'Pires', 'Ruskin', 'Sowerby', 'Tolland', 'Varga', 'Wexford', 'Adeyemi', 'Bastos', 'Castell',
+  'Danjuma', 'Eriksen-Moss', 'Ferro', 'Haldane', 'Iwobi-Lane', 'Janssen', 'Kowal', 'Lindqvist', 'Moreau', 'Novak', 'Ortega', 'Petrov', 'Rinaldi', 'Silva-Hart', 'Tanaka', 'Uddin', 'Vela'];
+const SQUADS = new Map();
+function hashS(str) { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; }
+export function squadOf(id) {
+  if (SQUADS.has(id)) return SQUADS.get(id);
+  const used = new Set(), sq = [];
+  for (let slot = 0; slot < 11; slot++) {
+    let k = 0, nm;
+    do { const h = hashS(id + ':' + slot + ':' + k++); nm = `${FIRST[h % FIRST.length]} ${LAST[(h >>> 8) % LAST.length]}`; } while (used.has(nm) && k < 20);
+    used.add(nm);
+    sq.push({ name: nm, line: slot === 0 ? 'GK' : slot <= 4 ? 'DEF' : slot <= 7 ? 'MID' : 'FWD', w: slot === 0 ? 0 : slot <= 4 ? 0.5 : slot <= 7 ? 1.4 : slot === 9 ? 3.4 : 2.2 });
+  }
+  SQUADS.set(id, sq); return sq;
+}
+function pickScorer(id) {
+  const sq = squadOf(id), tot = sq.reduce((a, p) => a + p.w, 0);
+  let r = Math.random() * tot;
+  for (const p of sq) { r -= p.w; if (r <= 0) return p; }
+  return sq[9];
+}
+
 export const UP_DOWN = 3; // clubs promoted / relegated each season
 
 const KEY = 'vrcm.career.v1';
@@ -198,10 +226,86 @@ export class Career {
     const S = D.seasonStats;
     S.apps++; S.goals += perf.goals; S.assists += perf.assists; S.ratingSum += perf.rating; if (clean) S.cleanSheets++;
     D.careerStats.apps++; D.careerStats.goals += perf.goals; D.careerStats.assists += perf.assists;
+    try { this.makeNews(fx, hg, ag, perf); } catch (e) { console.warn('news', e); }   // FC News for this gameweek
     D.week++;
     if (D.week === 2 && !D.cup) this.drawCup();
     this.save();
     return { outcome, earned, mine, theirs, clean, results };
+  }
+
+  // ---------- FC NEWS: star players, upsets, the title race ----------
+  makeNews(fx, hg, ag, perf) {
+    const D = this.data, gw = D.week + 1, myDiv = this.div, S = D.strengths;
+    D.scorers = D.scorers || {};
+    const name = (id) => teamById(id).name;
+    const big = (id, div) => S[id] >= 80 || this.sortedTable(div).slice(0, 4).some((r) => r.team.id === id);
+    const stories = [];
+    // who scored in every other league game this week (made-up squads, the same names all season)
+    const scored = [], lates = [];
+    for (const div of [1, 2]) for (const r of (this.league(div).results[D.week] || [])) {
+      for (const side of ['h', 'a']) {
+        const id = r[side], n = side === 'h' ? r.hg : r.ag;
+        if (id === D.club || !n) continue;
+        const goals = new Map();
+        for (let i = 0; i < n; i++) { const p = pickScorer(id); goals.set(p.name, (goals.get(p.name) || 0) + 1); }
+        for (const [who, g] of goals) {
+          scored.push({ who, id, g, r, div });
+          if (div === myDiv) D.scorers[id + '|' + who] = (D.scorers[id + '|' + who] || 0) + g;
+        }
+        const won = side === 'h' ? r.hg - r.ag === 1 : r.ag - r.hg === 1;
+        if (won && Math.random() < 0.3) lates.push({ who: [...goals.keys()].pop(), id, r, div, min: 86 + Math.floor(Math.random() * 8) });
+      }
+    }
+    const score = (r) => `${name(r.h)} ${r.hg}–${r.ag} ${name(r.a)}`;
+    // 1) TITLE RACE — pinned to the top when it's close
+    const left = 38 - gw;
+    for (const div of myDiv === 1 ? [1] : [2, 1]) {
+      const T = this.sortedTable(div);
+      if (T.length < 2 || gw < 5) continue;
+      const gap = T[0].pts - T[1].pts;
+      if (!(gap <= 3 || (gap <= 6 && left >= 8))) continue;
+      const res = (id) => { const r = (this.league(div).results[D.week] || []).find((x) => x.h === id || x.a === id); if (!r) return ''; const me = r.h === id, f = me ? r.hg : r.ag, a = me ? r.ag : r.hg; return `${f > a ? 'won' : f < a ? 'lost' : 'drew'} ${f}–${a}`; };
+      const lead = gap === 0 ? `${T[0].team.name} and ${T[1].team.name} are level on ${T[0].pts} points` : `${T[0].team.name} (${T[0].pts}) lead ${T[1].team.name} (${T[1].pts}) by ${gap} point${gap === 1 ? '' : 's'}`;
+      stories.push({ kind: 'title', head: div === 1 ? 'TITLE RACE' : 'CHAMPIONSHIP RACE', teams: [T[0].team.id, T[1].team.id],
+        text: `${lead}${left > 0 ? ` with ${left} game${left === 1 ? '' : 's'} left` : ' — it goes down to the final day'}. This week: ${T[0].team.short} ${res(T[0].team.id)}, ${T[1].team.short} ${res(T[1].team.id)}.` });
+    }
+    // 2) YOUR MATCH
+    const mine = fx.isHome ? hg : ag, theirs = fx.isHome ? ag : hg, opp = fx.isHome ? fx.away : fx.home;
+    const youBit = perf.goals >= 3 ? `You scored a HAT-TRICK!` : perf.goals === 2 ? 'You scored twice.' : perf.goals === 1 ? 'You scored.' : perf.assists ? `You set up ${perf.assists === 1 ? 'a goal' : perf.assists + ' goals'}.` : `Your rating: ${perf.rating.toFixed(1)}.`;
+    stories.push({ kind: perf.goals >= 2 ? 'star' : 'you', head: perf.goals >= 3 ? 'HAT-TRICK HERO: YOU' : perf.goals === 2 ? 'STAR MAN: YOU' : 'YOUR MATCH', teams: [D.club, opp],
+      text: `${name(fx.home)} ${hg}–${ag} ${name(fx.away)} · ${mine > theirs ? 'a win' : mine < theirs ? 'a defeat' : 'a draw'}. ${youBit}` });
+    // 3) STAR PLAYERS of the gameweek (braces and hat-tricks; your division first)
+    scored.sort((a, b) => b.g - a.g || (a.div === myDiv ? -1 : 1) || S[b.id] - S[a.id]);
+    const stars = scored.filter((x) => x.g >= 2).slice(0, 2);
+    if (!stars.length && lates.length) {
+      const l = lates.sort((a, b) => (a.div === myDiv ? -1 : 1))[0];
+      stories.push({ kind: 'star', head: 'LATE WINNER', teams: [l.id], text: `${l.who} won it for ${name(l.id)} in the ${l.min}th minute! ${score(l.r)}.` });
+    }
+    for (const x of stars) stories.push({ kind: 'star', head: x.g >= 3 ? `HAT-TRICK: ${x.who.toUpperCase()}` : `STAR MAN: ${x.who.toUpperCase()}`, teams: [x.id],
+      text: `${x.who} scored ${x.g >= 3 ? x.g === 3 ? 'a hat-trick' : x.g + ' goals' : 'twice'} for ${name(x.id)}. ${score(x.r)}.` });
+    // 4) UPSETS in big matches (league and cup): a much weaker side beats a big club
+    const ups = [];
+    for (const div of [1, 2]) for (const r of (this.league(div).results[D.week] || [])) {
+      if (r.hg === r.ag || r.h === D.club || r.a === D.club) continue;   // (your own game is already the 'your match' story)
+      const w = r.hg > r.ag ? r.h : r.a, l = r.hg > r.ag ? r.a : r.h;
+      if (S[l] - S[w] >= 6 && big(l, div)) ups.push({ w, l, r, gap: S[l] - S[w] + (r.h === l ? 2 : 0), cup: false });
+    }
+    const CR = D.cup && D.cup.rounds.find((R) => R.done && R.week === gw);
+    if (CR) for (const t of CR.ties) {
+      const w = t.winner, l = w === t.h ? t.a : t.h;
+      if (S[l] - S[w] >= 5) ups.push({ w, l, r: t, gap: S[l] - S[w] + 3, cup: CR.name });
+    }
+    ups.sort((a, b) => b.gap - a.gap);
+    for (const u of ups.slice(0, 2)) stories.push({ kind: 'upset', head: u.cup ? `FC CUP SHOCK!` : 'SHOCK RESULT!', teams: [u.w, u.l],
+      text: `${name(u.w)} beat ${name(u.l)}${u.cup ? ` in the ${u.cup}` : ''}: ${score(u.r)}${u.r.pens ? ` (${u.r.pens[0]}–${u.r.pens[1]} on pens)` : ''}.` });
+    // 5) GOLDEN BOOT (your division) — you're in it too
+    const boot = Object.entries(D.scorers).map(([k, g]) => { const [id, who] = k.split('|'); return { id, who, g }; })
+      .filter((x) => D.divs[x.id] === myDiv);
+    boot.push({ id: D.club, who: 'You', g: D.seasonStats.goals });
+    boot.sort((a, b) => b.g - a.g);
+    if (boot[0] && boot[0].g >= 3) stories.push({ kind: 'boot', head: 'GOLDEN BOOT', teams: [boot[0].id],
+      text: `${boot[0].who === 'You' ? 'YOU lead' : `${boot[0].who} (${name(boot[0].id)}) leads`} the scoring charts with ${boot[0].g} goals${boot[1] ? `, ahead of ${boot[1].who === 'You' ? 'you' : boot[1].who} on ${boot[1].g}` : ''}.` });
+    D.news = { season: D.season, gw, stories: stories.slice(0, 6), seen: false };
   }
 
   // ---------- FC Cup ----------
@@ -325,6 +429,7 @@ export class Career {
     D.season++; D.week = 0;
     D.leagues = { 1: newLeague(ids(1)), 2: newLeague(ids(2)) };
     D.seasonStats = { apps: 0, goals: 0, assists: 0, ratingSum: 0, cleanSheets: 0 };
+    D.scorers = {}; D.news = null;   // new season: fresh Golden Boot race and news
     this.save();
     return { pos, champions, promoted, relegated, up, down };
   }

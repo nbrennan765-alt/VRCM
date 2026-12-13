@@ -16,6 +16,7 @@ export const NEWS = [
       'LEGS like VRFS / Kickoff: the whole lower leg (ankle to knee) instead of a short sock, a flat top, feet a bit wider apart and resting where you can see them',
       'Removed the Boot height + Overhead reach settings and the X + stick boot trims: everyone gets the same legs (Recalibrate still there)',
       'Hands over your head = boots well over your head (they no longer stop in front of your face), and the legs always hang back toward you like VRFS',
+      'FC NEWS in career mode (button on the career screen): the star players of the gameweek (hat-tricks, braces, late winners), shock results in big matches and the FC Cup, the Golden Boot race — and when the title race is close the top two teams are always on the news',
       'PENALTY SHOOTOUTS: a cup tie level after 90 minutes now goes to a real shootout · YOU take all of our penalties (walk up and shoot) · if you are our keeper you also go in goal to save theirs · 5 each, then sudden death',
       'AI STAMINA: AI players can only sprint flat out for 10 seconds, then they have to slow to a jog for a few seconds to get their breath back',
       'NEW BADGES: every club has a brand-new badge — club name across the top (or round the ring), a glowing outline, its own symbol and founding year · a gold crown for the 5-star clubs, two stars for the 4-star clubs',

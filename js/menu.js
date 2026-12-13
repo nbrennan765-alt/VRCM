@@ -563,8 +563,11 @@ export class Menu {
         btn(`Start season ${C.season + 1}`, 56, 356, 440, 100, () => A.newSeason(), { primary: true, sub: C.goingUp ? 'in the Premier Division' : C.goingDown ? 'in the Championship' : '' });
       }
       btn('League table', CW - 56 - 440, 356, 440, 100, () => { this.tableDiv = C.div; this.go('table'); }, { sub: `${ord(C.position)} · ${C.row.pts} pts` });
-      btn('Upgrade stats', 56, 470, 440, 100, () => this.go('upgrade'), { sub: `${C.points} point${C.points === 1 ? '' : 's'} to spend` });
-      btn('Fixtures & results', CW - 56 - 440, 470, 440, 100, () => { this.page = Math.floor(Math.min(37, C.week) / 10); this.go('fixtures'); }, { sub: `${C.stats.goals} goals · ${C.stats.assists} assists` });
+      btn('Upgrade stats', 56, 470, 290, 100, () => this.go('upgrade'), { sub: `${C.points} point${C.points === 1 ? '' : 's'} to spend`, size: 32 });
+      // FC NEWS: star players, upsets, the title race
+      btn(C.news && !C.news.seen ? 'FC News ●' : 'FC News', 362, 470, 300, 100, () => { A.readNews?.(); this.go('cnews'); },
+        { sub: C.news ? (C.news.stories.some((x) => x.kind === 'title') ? 'Title race · upsets · stars' : `Gameweek ${C.news.gw} · ${C.news.stories.length} stories`) : 'After your first match', selected: !!(C.news && !C.news.seen), size: 32 });
+      btn('Fixtures', 678, 470, 290, 100, () => { this.page = Math.floor(Math.min(37, C.week) / 10); this.go('fixtures'); }, { sub: `results · ${C.stats.goals} goals · ${C.stats.assists} assists`, size: 32 });
       backTo('main');
       btn(`Difficulty: ${C.levels[C.difficulty].name}`, 272, CH - 104, 290, 72, () => {
         const order = ['beginner', 'intermediate', 'expert'];
@@ -572,6 +575,29 @@ export class Menu {
       }, { size: 22 });
       btn(C.inCup ? 'FC Cup ★' : 'FC Cup', 578, CH - 104, 180, 72, () => { this.cupRound = C.cup ? C.cup.round : 0; this.go('cup'); }, { size: 24, selected: !!C.cupTie });
       btn('New career', CW - 56 - 190, CH - 104, 190, 72, () => this.go('resetconfirm'), { size: 22 });
+    }
+    // ---------- FC NEWS (career) ----------
+    if (this.screen === 'cnews' && C) {
+      const N = C.news;
+      text('FC NEWS', 56, 52, 40, '#fff', 'left', '900');
+      text(N ? `Gameweek ${N.gw} · Season ${C.season}` : 'No news yet', 250, 52, 24, '#93c5fd', 'left', '600');
+      const COL = { title: '#facc15', you: '#93c5fd', star: '#86efac', upset: '#fca5a5', boot: '#fdba74' };
+      const BG = { title: 'rgba(250,204,21,0.16)', upset: 'rgba(239,68,68,0.13)', star: 'rgba(34,197,94,0.11)' };
+      if (!N) text('Play a match and the news will tell you about the star players, shock results and the title race.', 56, 140, 24, '#cbd5e1');
+      (N ? N.stories : []).forEach((st, i) => {
+        const y = 80 + i * 86, h = 80;
+        g.fillStyle = BG[st.kind] || 'rgba(255,255,255,0.07)'; round(g, 40, y, CW - 80, h, 14); g.fill();
+        // badges: one or two clubs
+        const ids = st.teams.slice(0, 2);
+        ids.forEach((id, k) => { const t = teamById(id); if (t) badge(t, 52 + k * 40, y + 10 + (ids.length > 1 ? (k ? 14 : -4) : 4), ids.length > 1 ? 46 : 60); });
+        text(st.head, 150, y + 24, 22, COL[st.kind] || '#fff', 'left', '900');
+        // the story, over up to two lines
+        g.font = '600 19px sans-serif';
+        const words = st.text.split(' '), lines = [''];
+        for (const w of words) { const t = lines[lines.length - 1] ? lines[lines.length - 1] + ' ' + w : w; if (g.measureText(t).width > CW - 210 && lines.length < 2) lines.push(w); else lines[lines.length - 1] = t; }
+        lines.forEach((ln, k) => textFit(ln, 150, y + 47 + k * 21, CW - 200, 19, '#e2e8f0', 'left', '600'));
+      });
+      backTo('hub');
     }
     if (this.screen === 'resetconfirm') {
       title('Start a new career?', 'Your current career will be deleted');

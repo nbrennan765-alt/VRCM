@@ -284,6 +284,7 @@ const menu = new Menu(scene, {
   startCareer: (clubId) => { career.start(G.newPos || 'ST', clubId, G.newLevel || 'intermediate'); menu.go('hub'); },
   pickLevel: (lv) => { G.newLevel = lv; },
   setDifficulty: (lv) => { career.setDifficulty(lv); },
+  readNews: () => { if (career.data.news && !career.data.news.seen) { career.data.news.seen = true; career.save(); } },
   resetCareer: () => { career.reset(); menu.go('newlevel'); },
   playMatch: () => { if (online.active || online.phase === 'searching') online.leave(true); startMatch(); },
   resume: () => menu.close(),
@@ -603,7 +604,8 @@ function careerSummary() {
     div: career.div, divName: career.divName, tables: { 1: career.sortedTable(1), 2: career.sortedTable(2) }, upDown: UP_DOWN,
     goingUp: movers.up.includes(D.club), goingDown: movers.down.includes(D.club), last: D.history[D.history.length - 1] || null,
     cupTie: career.cupTie(), cup: D.cup, inCup: career.inCup, difficulty: D.difficulty || 'expert', levels: DIFFICULTY,
-    posName: positionById(D.player.pos).name, overall: overall(D.player), points: D.player.points, attrs: D.player.attrs, stats: D.seasonStats };
+    posName: positionById(D.player.pos).name, overall: overall(D.player), points: D.player.points, attrs: D.player.attrs, stats: D.seasonStats,
+    news: D.news && D.news.season === D.season ? D.news : null };
 }
 function matchLine() {
   const m = G.match, c = career.club, o = m.opponent;
