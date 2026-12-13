@@ -640,6 +640,13 @@ function startMatch() {
     onWhistle: (k) => sound.whistle(k !== 'foul' && k !== 'offside'),   // fouls/offside: a short whistle
     // your penalty: you're put behind the ball, facing the goal
     onPenalty: (team, spot, youTake) => { if (youTake) { setPlayer(spot.x - 2.2, spot.z, -Math.PI / 2); loco.stop(); flash('Your penalty! Walk up and shoot', '#fde047', 3); } },
+    // you were fouled: it's YOUR free kick — stand behind the ball, facing their goal
+    onFreeKick: (team, spot, youTake) => {
+      if (!youTake) return;
+      const gx = CONFIG.pitch.length / 2 - spot.x, gz = -spot.z, gl = Math.hypot(gx, gz) || 1;
+      setPlayer(spot.x - (gx / gl) * 2, spot.z - (gz / gl) * 2, Math.atan2(-gx, -gz)); loco.stop();
+      flash('You were fouled · your free kick!', '#fde047', 3);
+    },
     // every kick-off (start, after a goal, second half): you go back to your position
     onKickoff: (team) => { if (G.match) userToKickoff(team); },
     onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7),

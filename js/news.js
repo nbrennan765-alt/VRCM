@@ -16,6 +16,8 @@ export const NEWS = [
       'LEGS like VRFS / Kickoff: the whole lower leg (ankle to knee) instead of a short sock, a flat top, feet a bit wider apart and resting where you can see them',
       'Removed the Boot height + Overhead reach settings and the X + stick boot trims: everyone gets the same legs (Recalibrate still there)',
       'Hands over your head = boots well over your head (they no longer stop in front of your face), and the legs always hang back toward you like VRFS',
+      'SKILL MOVE: drag the ball from one foot to the other (side to side) when a defender comes in · he can go the WRONG way · works every time on Beginner, 3 in 4 on Intermediate, 1 in 2 on Expert',
+      'FREE KICKS: if YOU get fouled it is YOUR free kick (or penalty) — you are put behind the ball facing goal · if an AI gets fouled, that AI gets up and takes it',
       'MARKING: when the other team has the ball, their defenders and midfielders each pick up a man (you first, if you are in a dangerous spot) and stay goal-side · good teams mark tight and react fast, weaker teams leave gaps and are slow to get across',
       'AWAY FANS in career matches: the visiting club gets its own end (their colours + an AWAY FANS banner) · they jump with arms up and light flares when THEIR team scores · hands on heads, arms out and a big groan when the home team scores',
     ],
