@@ -70,7 +70,7 @@ export class Ball {
 
   place(x, z, y = this.r) {
     this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.spin.set(0, 0, 0);
-    this.prevPos.copy(this.pos); this.lineState = 0;
+    this.prevPos.copy(this.pos); this.lineState = 0; this.rollT = 0; this.lastHs = 0;
   }
 
   // ±1 if the ball is fully over a goal line AND it crossed between the posts, else 0
@@ -122,6 +122,7 @@ export class Ball {
 
     // --- ground contact ---
     this.onGround = false;
+    if (this.pos.y > r + 0.02) { this.rollT = 0; this.lastHs = 0; }   // in the air: the roll starts when it lands
     if (this.pos.y <= r) {
       this.pos.y = r;
       if (v.y < -0.6) {
@@ -137,12 +138,19 @@ export class Ball {
         this.groundFriction(Math.min(1, 14 * dt));
         // rolling resistance + grass drag
         const hs = Math.hypot(v.x, v.z);
+        // how long it has been rolling: a kick (speed jumps up) starts a fresh roll
+        if (hs > (this.lastHs || 0) + 0.4) this.rollT = 0;
+        this.rollT = (this.rollT || 0) + dt;
+        // after 3 s of rolling the grass slows it more (fades in over 1 s) — not too much
+        const late = Math.min(1, Math.max(0, this.rollT - (B.rollSlowAfter ?? 3)));
+        const rr = B.rollingResistance + late * (B.rollSlowResist ?? 0.5), gd = B.grassDrag + late * (B.rollSlowDrag ?? 0.45);
         if (hs > 0) {
           // just after a dribble touch the ball "sits down" a bit more, so it stays near your feet
           const grip = this.dribbleT > 0 ? 1.1 : 0;
-          const ns = Math.max(0, hs - B.rollingResistance * dt) * Math.exp(-(B.grassDrag + grip) * dt);
+          const ns = Math.max(0, hs - rr * dt) * Math.exp(-(gd + grip) * dt);
           v.x *= ns / hs; v.z *= ns / hs;
         }
+        this.lastHs = Math.hypot(v.x, v.z);
         if (hs < 0.03) { v.x = v.z = 0; w.multiplyScalar(Math.exp(-6 * dt)); }
       }
     }

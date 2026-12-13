@@ -35,6 +35,9 @@ export const CONFIG = {
     grassMu: 0.45,           // grass grip during a bounce
     rollingResistance: 0.3,  // m/s² slowing a rolling ball (passes roll further)
     grassDrag: 0.16,         // extra slowing per second on grass
+    rollSlowAfter: 3,        // after rolling this many seconds the grass starts slowing it more…
+    rollSlowDrag: 0.45,      // …extra slowing per second (fades in over 1 s)…
+    rollSlowResist: 0.5,     // …and extra m/s² — so long rolls die away instead of going forever
     maxSpeed: 36,            // hard cap (≈130 km/h)
   },
 

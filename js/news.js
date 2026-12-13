@@ -16,6 +16,7 @@ export const NEWS = [
       'LEGS like VRFS / Kickoff: the whole lower leg (ankle to knee) instead of a short sock, a flat top, feet a bit wider apart and resting where you can see them',
       'Removed the Boot height + Overhead reach settings and the X + stick boot trims: everyone gets the same legs (Recalibrate still there)',
       'Hands over your head = boots well over your head (they no longer stop in front of your face), and the legs always hang back toward you like VRFS',
+      'BALL ROLL: a rolling ball is the same as before for the first 3 seconds, then the grass slows it more, so long rolls die away instead of going on forever',
       'STADIUMS: 5 stars = Manchester Red, Manchester Blue and Mersey Athletic (three tiers, giant screens) · 4 stars = the other big Prem clubs (two tiers) · 3 stars = the rest of the Prem, now all proper bowls with a roof · Championship grounds unchanged',
       'FIX: the game no longer lags when you look at the big screens (they were being redrawn every frame) · the screens now show GOAL! and the team name for a few seconds after a goal',
       'SKILL MOVE: drag the ball from one foot to the other (side to side) when a defender comes in · he can go the WRONG way · works every time on Beginner, 3 in 4 on Intermediate, 1 in 2 on Expert',
