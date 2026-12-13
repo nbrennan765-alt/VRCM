@@ -63,3 +63,6 @@ details li { margin-bottom: 4px; }
 a.discord { display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 10px;
   background: #5865f2; color: #fff; text-decoration: none; font: 700 20px/1 "Barlow Condensed", sans-serif; letter-spacing: 0.02em; }
 a.discord:active { filter: brightness(0.9); }
+
+.legal { margin: 14px 0 0; text-align: center; font-size: 14px; }
+.legal a { color: #94a3b8; }
