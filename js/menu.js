@@ -568,7 +568,7 @@ export class Menu {
         textFit(plays(N.isHome ? N.opponent : C.club), CW - nx - 146, ny + 122, 270, 18, '#93c5fd', 'right', '600');
         text('v', CW / 2, ny + 92, 34, '#facc15', 'center', '900');
         badge(away, CW - nx - 134, ny + 40, 104); text(away.name, CW - nx - 146, ny + 92, 26, '#fff', 'right', '800');
-        btn('Play match', 56, 356, 440, 100, () => A.playMatch(), { primary: true, sub: `3 min halves · 11 v 11 · A = call for the ball` });
+        btn('Play match', 56, 356, 440, 100, () => A.playMatch(), { primary: true, sub: C.big ? `${C.big.label} · 10 s team training first` : `3 min halves · 11 v 11 · A = call for the ball` });
       } else {
         g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 186, CW - 112, 150, 18); g.fill();
         const head = C.position === 1 ? (C.div === 1 ? 'CHAMPIONS!' : 'CHAMPIONS — PROMOTED!') : C.goingUp ? `PROMOTED! You finished ${ord(C.position)}` : C.goingDown ? `Relegated — you finished ${ord(C.position)}` : `Season over — you finished ${ord(C.position)}`;

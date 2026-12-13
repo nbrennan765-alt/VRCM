@@ -613,13 +613,127 @@ function careerSummary() {
     goingUp: movers.up.includes(D.club), goingDown: movers.down.includes(D.club), last: D.history[D.history.length - 1] || null,
     cupTie: career.cupTie(), cup: D.cup, inCup: career.inCup, difficulty: D.difficulty || 'expert', levels: DIFFICULTY,
     posName: positionById(D.player.pos).name, overall: overall(D.player), points: D.player.points, attrs: D.player.attrs, stats: D.seasonStats,
-    news: D.news && D.news.season === D.season ? D.news : null };
+    news: D.news && D.news.season === D.season ? D.news : null, big: bigGame() };
 }
 function matchLine() {
   const m = G.match, c = career.club, o = m.opponent;
   return `${m.cup ? 'FC Cup · ' : ''}${c.short} ${m.score[0]} – ${m.score[1]} ${o.short} · ${m.minute || 0}'`;
 }
+// ---------- TEAM TRAINING before big games (0.5) ----------
+// Cup ties, derbies, title deciders and games against the top sides start with 10 seconds of
+// shooting practice at the match stadium: ball on a spot 18 m out, your own keeper in goal,
+// a new ball after every shot. Then the whistle goes and the match kicks off.
+const cityOf = (t) => (/London/.test(t.name) ? 'London' : t.name.split(' ')[0]);
+function bigGame() {
+  const cupTie = career.cupTie(), fx = cupTie || career.nextFixture();
+  if (!fx) return null;
+  const opp = fx.opponent, club = career.club, D = career.data;
+  if (cupTie) return { kind: 'cup', label: cupTie.final ? 'FC Cup final' : 'FC Cup tie' };
+  if (cityOf(opp) === cityOf(club)) return { kind: 'derby', label: 'Derby day' };
+  const T = career.sortedTable(), pos = (id) => T.findIndex((r) => r.team.id === id) + 1;
+  if (D.week >= 4 && pos(opp.id) <= 2 && pos(club.id) <= 2) return { kind: 'title', label: 'Title decider' };
+  if ((D.week >= 4 && pos(opp.id) <= 4) || (D.strengths[opp.id] || 0) >= 80) return { kind: 'top', label: `Big game v ${opp.name}` };
+  return null;
+}
 function startMatch() {
+  if (!G.training) { const big = bigGame(); if (big) { startTraining(big); return; } }
+  beginMatch();
+}
+function startTraining(big) {
+  const cupTie = career.cupTie(), fx = cupTie || career.nextFixture(); if (!fx) return;
+  const club = career.club, opp = fx.opponent, half = CONFIG.pitch.length / 2;
+  const homeTeam = cupTie && cupTie.final ? teamById('mblue') : fx.isHome ? club : opp;
+  G.weAreHome = !!fx.isHome;
+  loadMap('stadium', false, { team: homeTeam, tier: venueTier(homeTeam), away: fx.isHome ? opp : club, awayEnd: fx.isHome ? 1 : -1 });
+  CONFIG.role = 'outfield';   // everyone shoots in training (keepers too)
+  // your own keeper in goal
+  const kit = homeKit(club);
+  const keeper = buildPlayer(kitMats({ shirt: '#22c55e', shorts: '#111827', trim: '#14532d', second: '#16a34a', pattern: 'pin', badge: kit.badge }), 0, true);
+  keeper.position.set(half - 0.7, 0, 0); keeper.rotation.y = -Math.PI / 2; scene.add(keeper);
+  const spot = new THREE.Vector3(half - 18, ball.r, 0);
+  G.training = { big, phase: 'ready', t: 2.5, left: 10, goals: 0, shots: 0, spot, keeper, kz: 0, kv: 0, dive: 0, shot: null, resetT: 0,
+    save: { beginner: 0.12, intermediate: 0.28, expert: 0.5 }[career.data.difficulty] ?? 0.4 };   // how often your keeper saves
+  trainingBall();
+  G.fulltime = null; menu.close(); sound.crowd(0.6); loco.stop();
+  world.screen.show('TRAINING', big.label.toUpperCase().slice(0, 18));
+  flash(`${big.label}! TEAM TRAINING · 10 seconds of shooting`, '#fde047', 3);
+}
+function trainingBall() {
+  const T = G.training; if (!T) return;
+  setPlayer(T.spot.x - 0.75, T.spot.z, -Math.PI / 2);   // facing the goal, ball just in front
+  ball.place(T.spot.x, T.spot.z); ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);
+  T.shot = null; T.resetT = 0; T.dive = 0;
+}
+function trainingLine() {
+  const T = G.training;
+  if (T.phase === 'ready') return `${T.big.label} · TEAM TRAINING · get ready…`;
+  if (T.phase === 'go') return `TRAINING ${Math.ceil(T.left)}s · ${T.goals} goal${T.goals === 1 ? '' : 's'} · shoot!`;
+  return `Training done · ${T.goals} goal${T.goals === 1 ? '' : 's'} · kick-off soon`;
+}
+function trainingStep(dt) {
+  const T = G.training, half = CONFIG.pitch.length / 2, K = T.keeper, b = ball.pos, v = ball.vel;
+  T.t -= dt;
+  if (T.phase === 'ready' && T.t <= 0) { T.phase = 'go'; sound.whistle(false); flash('GO! Shoot!', '#86efac', 1.5); }
+  if (T.phase === 'go') {
+    T.left -= dt;
+    if (T.left <= 0) {
+      T.phase = 'done'; T.t = 3; sound.whistle(true);
+      flash(`Training done · ${T.goals} goal${T.goals === 1 ? '' : 's'} from ${T.shots} shot${T.shots === 1 ? '' : 's'}`, '#fde047', 3);
+      world.screen.show(`${T.goals} GOAL${T.goals === 1 ? '' : 'S'}`, 'TRAINING DONE');
+    }
+  }
+  if (T.phase === 'done' && T.t <= 0) {
+    scene.remove(K); G.training = null;
+    beginMatch();
+    return;
+  }
+  // the shot: a kick that sends the ball off the spot
+  const sp = v.length();
+  if (!T.shot && T.phase !== 'done' && sp > 5 && b.distanceTo(T.spot) > 0.6) {
+    if (T.phase === 'go') T.shots++;
+    T.shot = { t: 0, saveRoll: Math.random() < T.save, saved: false, counted: T.phase === 'go' };
+  }
+  if (T.shot) {
+    T.shot.t += dt;
+    const S = T.shot;
+    if (ball.goalSide() === 1 && !S.done) {
+      S.done = true; T.resetT = 1.0;
+      if (S.counted) { T.goals++; flash(`GOAL! ${T.goals}`, '#fde047', 1); sound.goal(false); }
+    } else if (!S.done) {
+      // the keeper: gets across to the ball's line and dives if it's within reach
+      if (v.x > 2) {
+        const tHit = (half - 0.7 - b.x) / v.x;
+        if (tHit > 0 && tHit < 1.5) {
+          const zHit = b.z + v.z * tHit;
+          T.kv = THREE.MathUtils.clamp((zHit - T.kz) * 6, -6.5, 6.5);
+          const yHit = b.y + v.y * tHit - 4.9 * tHit * tHit;
+          if (tHit < 0.32 && !T.dive && Math.abs(zHit - T.kz) > 0.5) T.dive = Math.sign(zHit - T.kz);
+          // close enough to get a hand to it?
+          if (b.x > half - 1.6 && Math.abs(b.z - T.kz) < 1.45 && b.y < 2.2 && yHit < 2.4 && S.saveRoll && !S.saved) {
+            S.saved = true; S.done = true; T.resetT = 1.2;
+            v.set(-Math.abs(v.x) * 0.25, 2.5 + Math.random() * 2, (Math.random() - 0.5) * 6 + T.kv * 0.3);
+            if (S.counted) flash('Saved!', '#fca5a5', 1);
+          }
+        }
+      }
+      // missed, slowed down, or wandered off: next ball
+      if (b.x > half + 0.4 || Math.abs(b.z) > CONFIG.pitch.width / 2 || (S.t > 1 && sp < 0.6) || S.t > 3.2) { S.done = true; T.resetT = 0.5; }
+    }
+    if (S.done) { T.resetT -= dt; if (T.resetT <= 0 && T.phase !== 'done') trainingBall(); }
+  } else if (b.distanceTo(T.spot) > 3) trainingBall();   // dribbled off: back to the spot
+  // keeper movement + a simple dive
+  if (!T.shot || T.shot.done) T.kv = THREE.MathUtils.clamp((0 - T.kz) * 2, -2, 2);
+  T.kz = THREE.MathUtils.clamp(T.kz + T.kv * dt, -3.4, 3.4);
+  const { legs, arms } = K.userData;
+  T.ph = (T.ph || 0) + Math.abs(T.kv) * dt * 3;
+  const step = Math.min(1, Math.abs(T.kv) / 4) * 0.5;
+  legs[0].hip.rotation.x = Math.sin(T.ph) * step; legs[1].hip.rotation.x = -Math.sin(T.ph) * step;
+  const diving = T.dive && T.shot && T.shot.t < 1.4;
+  K.rotation.x = THREE.MathUtils.lerp(K.rotation.x, diving ? -T.dive * 1.0 : 0, dt * 7);   // lean sideways (the keeper faces -x)
+  arms[0].rotation.x = arms[1].rotation.x = THREE.MathUtils.lerp(arms[0].rotation.x, diving ? -2.8 : -0.6, dt * 8);
+  K.position.set(half - 0.7, diving ? 0.25 : 0, T.kz);
+}
+function beginMatch() {
   // an FC Cup tie this gameweek comes first, then the league game
   const cupTie = career.cupTie();
   const fx = cupTie || career.nextFixture(); if (!fx) return;
@@ -1027,7 +1141,8 @@ function physics(dt, withFeet) {
     else { ball.collideNets(); boards(); }
   }
   if (gloves.held) gloves.carry(ball);
-  if (!G.match && !world.arena && !online.active) rules(dt);   // online practice on a big map: the ball's owner handles goals
+  if (G.training) trainingStep(dt);
+  else if (!G.match && !world.arena && !online.active) rules(dt);   // online practice on a big map: the ball's owner handles goals
 }
 
 function onTouch(speed, power) {
@@ -1142,6 +1257,7 @@ function hudUpdate(dt, { carry, isKeeper, inBox }) {
     carrying: carry, ballSprint: loco.ballSprint, inBox, dashCool: loco.dashCool,
     lastKick: G.lastKick, calibProgress: calib.progress || 0, message, messageColor: color,
     hint: online.active ? online.hudLine()
+      : G.training ? trainingLine()
       : G.match ? `${matchLine()} · ${G.match.lastTouch.team === 0 && G.match.isOffside(0, { pos: headWorld }) ? 'YOU ARE OFFSIDE · step back' : 'A: call for ball'}`
       : G.mode === 'desktop'
       ? (isKeeper ? 'Q / DASH in your box · KICK near the ball' : 'Hold KICK near the ball · look up to lift it')

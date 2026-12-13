@@ -8,6 +8,8 @@ export const NEWS = [
   {
     title: 'Version 0.5',
     items: [
+      'TEAM TRAINING before big games (FC Cup ties, derbies, title deciders and games against the top sides): 10 seconds of shooting at the match stadium against your own keeper · a new ball after every shot · then the whistle goes and the match kicks off · the Play button tells you when it is a big game',
+      'EASIER DIFFICULTY: Beginner is a LOT easier (the other team is slower, sloppier, hardly tackles, tires after 6 s of sprinting and their keeper saves less) · Intermediate is a bit easier (tires after 8 s) · Expert is the same',
       'CROWD SOUND: back to the old soft rumble, like wind far away, and very quiet · it swells a little when someone scores · no more recorded cheers, chants or boos (the goal horn stays) · Settings › Crowd still turns it off',
     ],
   },

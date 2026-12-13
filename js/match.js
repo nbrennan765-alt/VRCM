@@ -24,15 +24,16 @@ export const FORMATION = [
 //   speed: running speed ×   error: passing/shooting inaccuracy ×   shoot: how often they shoot ×
 //   tackle: winning tackles ×   save: keeper save chance +   think: extra hesitation (s)   floor/cap: team strength
 export const DIFFICULTY = {
+  // 0.5: Beginner made a LOT easier, Intermediate a bit easier (Expert unchanged)
   beginner: {
-    name: 'Beginner', desc: 'The other team is bad at everything; your team is OK',
-    theirs: { speed: 0.78, error: 2.6, shoot: 0.45, tackle: 0.45, save: -0.22, think: 0.45, cap: 58, shift: -8, feint: 1 },
-    mine: { speed: 1, error: 1, shoot: 1, tackle: 1, save: 0, think: 0, floor: 74 },
+    name: 'Beginner', desc: 'The other team is slow, sloppy and tires quickly; your team is good',
+    theirs: { speed: 0.68, error: 3.6, shoot: 0.3, tackle: 0.28, save: -0.32, think: 0.75, cap: 52, shift: -12, feint: 1, sprint: 6 },
+    mine: { speed: 1.05, error: 0.85, shoot: 1.1, tackle: 1.1, save: 0.05, think: 0, floor: 78 },
   },
   intermediate: {
-    name: 'Intermediate', desc: 'Decent AI. A weak team against a strong team gets cooked',
-    theirs: { speed: 0.88, error: 1.8, shoot: 0.7, tackle: 0.7, save: -0.1, think: 0.22, shift: -5, feint: 0.75 },
-    mine: { speed: 0.95, error: 1.3, shoot: 0.9, tackle: 0.85, save: -0.04, think: 0.1, shift: -4 },
+    name: 'Intermediate', desc: 'Decent AI, but beatable. A weak team against a strong team still struggles',
+    theirs: { speed: 0.84, error: 2.1, shoot: 0.6, tackle: 0.6, save: -0.14, think: 0.3, shift: -7, feint: 0.75, sprint: 8 },
+    mine: { speed: 1, error: 1.1, shoot: 1, tackle: 0.95, save: 0, think: 0.05, shift: -1 },
   },
   expert: {
     name: 'Expert', desc: 'Sharp, quick AI that punishes mistakes (the hardest)',
@@ -342,7 +343,7 @@ export class Match {
     this.markQ = [0, 1].map((team) => {
       const ps = this.players.filter((q) => q.team === team);
       const sk = ps.reduce((a, q) => a + q.skill, 0) / Math.max(1, ps.length);
-      return clamp((sk - 52) / 38, 0.1, 1) * clamp(ps[0] ? ps[0].ai.tackle : 1, 0.45, 1.1);
+      return clamp((sk - 52) / 38, 0.1, 1) * clamp(ps[0] ? ps[0].ai.tackle : 1, 0.25, 1.1);
     });
     this.marks = [new Map(), new Map()];   // defender → the attacker he marks
     this.markT = [0, 0];
@@ -943,8 +944,9 @@ export class Match {
       p.sprint = p.sprint || 0;
       if (p.tired) maxSp = Math.min(maxSp, p.speed * 0.62);
       const sp = Math.hypot(p.vel.x, p.vel.z);
-      if (!p.tired && sp > p.speed * 0.85) { p.sprint += dt; if (p.sprint >= SPRINT_MAX) { p.tired = true; p.sprint = SPRINT_MAX; } }
-      else { p.sprint = Math.max(0, p.sprint - dt); if (p.tired && p.sprint <= SPRINT_MAX - 6) p.tired = false; }
+      const max = p.ai.sprint || SPRINT_MAX;   // (Beginner/Intermediate opponents tire sooner)
+      if (!p.tired && sp > p.speed * 0.85) { p.sprint += dt; if (p.sprint >= max) { p.tired = true; p.sprint = max; } }
+      else { p.sprint = Math.max(0, p.sprint - dt); if (p.tired && p.sprint <= max - 6) p.tired = false; }
     }
     const dx = target.x - p.pos.x, dz = target.z - p.pos.z, d = Math.hypot(dx, dz);
     const want = d < 0.3 ? 0 : Math.min(maxSp, d * 2.2);
