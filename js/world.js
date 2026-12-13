@@ -1613,7 +1613,9 @@ function buildScreen(group, x, y, width, text, sub, onPoles = false) {
   }
   grp.position.set(x, y, 0); grp.rotation.y = -Math.PI / 2;
   group.add(grp);
-  return { group: grp, show: (t, s) => draw(t, s ?? '') };
+  // only redraw when the words change (re-sending the picture every frame made the game lag when you looked at it)
+  let lastT = text, lastS = sub ?? '';
+  return { group: grp, show: (t, s) => { s = s ?? ''; if (t === lastT && s === lastS) return; lastT = t; lastS = s; draw(t, s); } };
 }
 
 // Goals: posts, crossbar, fine white net. Returns ball colliders.

@@ -636,7 +636,10 @@ function startMatch() {
     scene, kits, userSlot: pos.slot, minutes: 6, ai: DIFFICULTY[D.difficulty || 'expert'],
     styles: [{ style: club.style, trait: club.trait, id: club.id }, { style: opp.style, trait: opp.trait, id: opp.id }],   // each club plays its own way
     strengths: [levelStrength(D.strengths[club.id], DIFFICULTY[D.difficulty || 'expert'].mine), levelStrength(D.strengths[opp.id], DIFFICULTY[D.difficulty || 'expert'].theirs)],
-    onGoal: (team, sc, late) => goalFx(team === 0 ? 1 : -1, late, (team === 0) === G.weAreHome ? 'home' : 'away'),
+    onGoal: (team, sc, late) => {
+      goalFx(team === 0 ? 1 : -1, late, (team === 0) === G.weAreHome ? 'home' : 'away');
+      world.screen.show('GOAL!', (team === 0 ? career.club : G.match.opponent).name.toUpperCase().slice(0, 16)); G.screenHoldT = 5;
+    },
     onWhistle: (k) => sound.whistle(k !== 'foul' && k !== 'offside'),   // fouls/offside: a short whistle
     // your penalty: you're put behind the ball, facing the goal
     onPenalty: (team, spot, youTake) => { if (youTake) { setPlayer(spot.x - 2.2, spot.z, -Math.PI / 2); loco.stop(); flash('Your penalty! Walk up and shoot', '#fde047', 3); } },
@@ -720,7 +723,9 @@ function matchStep(dt) {
   if (!G.match) return;
   userObj.pos.set(headWorld.x, 0, headWorld.z); userObj.vel.copy(rigVel);
   G.match.update(dt, ball, userObj, G.time);
-  world.screen.show(`${G.match.score[0]} – ${G.match.score[1]}`, `${career.club.short} v ${G.match.opponent.short} · ${G.match.minute || 0}'`);
+  // the big screens: GOAL! for a few seconds, then the score (only redrawn when it changes)
+  if (G.screenHoldT > 0) G.screenHoldT -= dt;
+  else world.screen.show(`${G.match.score[0]} – ${G.match.score[1]}`, `${career.club.short} v ${G.match.opponent.short} · ${G.match.minute || 0}'`);
   if (G.match.msgT > 0 && G.match.message) flash(G.match.message, '#fde047', 0.3);
   if (G.match.finished) endMatch();
 }
