@@ -18,6 +18,7 @@ export const NEWS = [
       'Hands over your head = boots well over your head (they no longer stop in front of your face), and the legs always hang back toward you like VRFS',
       'PENALTY SHOOTOUTS: a cup tie level after 90 minutes now goes to a real shootout · YOU take all of our penalties (walk up and shoot) · if you are our keeper you also go in goal to save theirs · 5 each, then sudden death',
       'AI STAMINA: AI players can only sprint flat out for 10 seconds, then they have to slow to a jog for a few seconds to get their breath back',
+      'NEW BADGES: every club has a brand-new badge — club name across the top (or round the ring), a glowing outline, its own symbol and founding year · a gold crown for the 5-star clubs, two stars for the 4-star clubs',
       'NEW KITS: every club has its own design (stripes, hoops, halves, sashes, chest bands, contrast sleeves…) with a coloured collar and cuffs, the club badge on the chest, outlined numbers, striped shorts and socks',
       'BALL ROLL: a rolling ball is the same as before for the first 3 seconds, then the grass slows it more, so long rolls die away instead of going on forever',
       'STADIUMS: 5 stars = Manchester Red, Manchester Blue and Mersey Athletic (three tiers, giant screens) · 4 stars = the other big Prem clubs (two tiers) · 3 stars = the rest of the Prem, now all proper bowls with a roof · Championship grounds unchanged',
