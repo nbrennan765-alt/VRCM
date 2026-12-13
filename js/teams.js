@@ -10,7 +10,7 @@ import * as THREE from 'three';
 const PREM = [
   { id: 'mred', name: 'Manchester Red FC', short: 'MRD', c1: '#d01c2a', c2: '#ffffff', alt: '#111827', strength: 89, shape: 'shield', mark: 'star3', venue: 'elite', ground: 'Red Park' },
   { id: 'mblue', name: 'Manchester Blue FC', short: 'MBL', c1: '#6cabdd', c2: '#ffffff', alt: '#1f2937', strength: 90, shape: 'round', mark: 'ring', venue: 'elite', ground: 'Blue City Arena' },
-  { id: 'mersa', name: 'Mersey Athletic', short: 'MER', c1: '#c8102e', c2: '#ffffff', alt: '#e5e7eb', strength: 87, shape: 'shield', mark: 'flame' },
+  { id: 'mersa', name: 'Mersey Athletic', short: 'MER', c1: '#c8102e', c2: '#ffffff', alt: '#e5e7eb', strength: 87, shape: 'shield', mark: 'flame', venue: 'elite' },
   { id: 'nlon', name: 'North London FC', short: 'NLN', c1: '#ef0107', c2: '#ffffff', alt: '#0f3d7a', strength: 87, shape: 'shield', mark: 'chevron' },
   { id: 'wlon', name: 'West London FC', short: 'WLN', c1: '#034694', c2: '#ffffff', alt: '#f8fafc', strength: 82, shape: 'round', mark: 'crown' },
   { id: 'lhot', name: 'London Hotspur FC', short: 'LHS', c1: '#ffffff', c2: '#132257', alt: '#132257', strength: 81, shape: 'shield', mark: 'ball' },
@@ -96,17 +96,18 @@ export const PREM_TEAMS = TEAMS.filter((t) => t.div === 1);
 export const CHAMP_TEAMS = TEAMS.filter((t) => t.div === 2);
 
 
-// Home ground size from how big the club is (Manchester Red + Blue have the best two)
+// Home ground size from how big the club is (Manchester Red, Manchester Blue + Mersey Athletic have the best three)
 export function venueTier(t) {
   if (t.venue) return t.venue;
   // Championship: best grounds = smallest Prem ones, then in-between ones, then little ones
   if (t.div === 2) return t.strength >= 71 ? 'small' : t.strength >= 68 ? 'compact' : 'tiny';
-  return t.strength >= 80 ? 'big' : t.strength >= 74 ? 'mid' : 'small';
+  // Prem: the big clubs get two tiers (4 stars), everyone else a good one-tier bowl with a roof (3 stars)
+  return t.strength >= 80 ? 'big' : 'mid';
 }
 
-// Stadium rating out of 5 stars. Prem grounds are 3–5 stars (lowest Prem side = 3),
-// Championship grounds are 1–2 stars (highest Championship side = 2).
-const STARS = { 1: { elite: 5, big: 4.5, mid: 4, small: 3 }, 2: { small: 2, compact: 1.5, tiny: 1 } };
+// Stadium rating out of 5 stars. Prem: 5 = Man Red, Man Blue, Mersey Athletic · 4 = the other big
+// clubs · 3 = the rest of the Prem. Championship grounds are 1–2 stars.
+const STARS = { 1: { elite: 5, big: 4, mid: 3, small: 3 }, 2: { small: 2, compact: 1.5, tiny: 1 } };
 export function stadiumStars(t) { return (STARS[t.div] || STARS[1])[venueTier(t)] || (t.div === 2 ? 1 : 3); }
 
 export const teamById = (id) => TEAMS.find((t) => t.id === id);

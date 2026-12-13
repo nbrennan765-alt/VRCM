@@ -156,7 +156,7 @@ function stadium(scene, ctx) {
 // venue = { team, tier: 'elite' | 'big' | 'mid' | 'small' }
 // Seats are painted in the club colour, the club name runs
 // round the stand, and bigger clubs get bigger stadiums.
-// Manchester Red + Manchester Blue ('elite') are the nicest.
+// Manchester Red, Manchester Blue + Mersey Athletic ('elite') are the nicest (5 stars).
 // ============================================================
 function hashStr(str) { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; }
 function mix(hex, other, f) { return '#' + new THREE.Color(hex).lerp(new THREE.Color(other), f).getHexString(); }
@@ -206,7 +206,7 @@ function homeGround(scene, ctx, venue) {
     night();
     buildPitch(g, { c1: stripes[0], c2: stripes[1], apron: 0x236c1b, apronSize: 200 });
     buildBoards(g, ads);
-    const bowl = { A: L / 2 + 12, B: W / 2 + 12, N: 7 };
+    const bowl = { A: L / 2 + 12, B: W / 2 + 12, N: team.id === 'mersa' ? 5 : 7 };   // Mersey's bowl is rounder
     ctx.crowd = 1; ctx.flare = { x: L / 2 + 12.8, y: 2.1 };
     g.add(loft(bowl, [[0, 0], [0, 1.6]], teamDark));
     crowdTiers(g, ctx, bowl, 0.3, 1.6, 15, 9.5, 17, { ...crowdOpts, floor: 0x24262d, awayHere: true });
