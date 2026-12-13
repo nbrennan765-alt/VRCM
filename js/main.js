@@ -284,6 +284,14 @@ const menu = new Menu(scene, {
   startCareer: (clubId) => { career.start(G.newPos || 'ST', clubId, G.newLevel || 'intermediate'); menu.go('hub'); },
   pickLevel: (lv) => { G.newLevel = lv; },
   setDifficulty: (lv) => { career.setDifficulty(lv); },
+  // DISCORD: leave VR (if needed) and open the invite in the browser
+  openDiscord: () => {
+    const url = 'https://discord.gg/cMqgFvrmb';
+    const s = renderer.xr.getSession && renderer.xr.getSession();
+    const w = window.open(url, '_blank', 'noopener');
+    if (s) s.end().catch(() => {});
+    if (!w) flash('Type discord.gg/cMqgFvrmb into your browser', '#fde047', 4);
+  },
   readNews: () => { if (career.data.news && !career.data.news.seen) { career.data.news.seen = true; career.save(); } },
   resetCareer: () => { career.reset(); menu.go('newlevel'); },
   playMatch: () => { if (online.active || online.phase === 'searching') online.leave(true); startMatch(); },

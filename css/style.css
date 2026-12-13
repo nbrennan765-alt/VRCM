@@ -58,3 +58,8 @@ details li { margin-bottom: 4px; }
 .maps .xmas { color: #fca5a5; }
 
 .lead { margin: 0 0 16px; color: #dbe7df; font-size: 15px; }
+
+/* Discord invite button (website) */
+a.discord { display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 10px;
+  background: #5865f2; color: #fff; text-decoration: none; font: 700 20px/1 "Barlow Condensed", sans-serif; letter-spacing: 0.02em; }
+a.discord:active { filter: brightness(0.9); }

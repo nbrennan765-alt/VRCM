@@ -379,9 +379,23 @@ export class Menu {
         .forEach(([l, ic, fn], i) => btn(l, 56 + i * (tw + 12), 394, tw, 104, fn, { icon: ic, tile: true, iconSize: 36 }));
       btn('Settings', 56, 510, tw, 90, () => this.go('settings'), { icon: 'gear', tile: true, iconSize: 30, size: 22 });
       btn("What's new", 56 + tw + 12, 510, tw, 90, () => this.go('news'), { icon: 'star', tile: true, iconSize: 30, size: 22 });
-      btn(st.inVR ? 'Exit VR' : 'Exit test mode', 56 + 2 * (tw + 12), 510, tw * 2 + 12, 90, () => A.exit(), { icon: 'exit', size: 28, sub: 'Back to the start screen' });
+      btn('Discord', 56 + 2 * (tw + 12), 510, tw, 90, () => this.go('discord'), { icon: 'people', tile: true, iconSize: 30, size: 22 });
+      btn(st.inVR ? 'Exit VR' : 'Exit test mode', 56 + 3 * (tw + 12), 510, tw, 90, () => A.exit(), { icon: 'exit', tile: true, iconSize: 30, size: 22 });
       g.fillStyle = '#93c5fd'; g.font = '22px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
       g.fillText(st.inVR ? 'Point with a controller and pull the trigger · Hold Y to open this menu' : 'Tap a button · Menu button opens this again', CW / 2, CH - 46);
+    }
+
+    // ---------- Discord ----------
+    if (this.screen === 'discord') {
+      title('Join our Discord', 'The VRCM community server');
+      text('Chat with other VRCM players, find people to play online with,', 58, 210, 26, '#e0e7ff');
+      text('report bugs and see what is coming next.', 58, 244, 26, '#e0e7ff');
+      g.fillStyle = 'rgba(88,101,242,0.25)'; round(g, 56, 286, CW - 112, 120, 18); g.fill();
+      text('discord.gg/cMqgFvrmb', CW / 2, 348, 52, '#fff', 'center', '900');
+      btn('Open the link', 56, 426, 440, 100, () => A.openDiscord?.(), { primary: true, sub: st.inVR ? 'This leaves VR and opens the browser' : 'Opens in a new tab' });
+      text('Or type the link into', 528, 464, 22, '#93c5fd', 'left', '600');
+      text('the Discord app on your phone.', 528, 494, 22, '#93c5fd', 'left', '600');
+      backTo('main');
     }
 
     // ---------- online (0.2) ----------
