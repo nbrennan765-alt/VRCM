@@ -97,7 +97,7 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     arena: ctx.arena || null, flare: ctx.flare || null,
     hasAway: !!ctx.away,
     // where the away fans light their flares (west end, or the small side stand)
-    awayFlare: ctx.awayFlareAt ? { at: ctx.awayFlareAt } : ctx.away ? (ctx.awayFlare || ctx.flare) : null,
+    awayFlare: ctx.away && ctx.awayFlareAt ? { at: ctx.awayFlareAt, along: ctx.awayAlong || new THREE.Vector3(1, 0, 0) } : ctx.away ? (ctx.awayFlare || ctx.flare) : null,
     // who: 'home' (home team scored: home fans jump, away fans upset), 'away' (away fans go wild,
     // home fans go quiet) or nothing (free play: everyone cheers)
     celebrate: (who) => {
@@ -184,6 +184,8 @@ function homeGround(scene, ctx, venue) {
   // career match: the visiting club's fans get their own end (they react to goals — world.celebrate)
   ctx.awayKit = venue.away ? { c1: venue.away.c1 === team.c1 ? venue.away.c2 : venue.away.c1, c2: venue.away.c2 } : null;
   ctx.awayTeam = venue.away || null;
+  // which end the away fans go: behind the goal the AWAY team defends (+1 = east/+x, -1 = west/-x)
+  ctx.awayEnd = venue.awayEnd === 1 ? 1 : -1;
   const seat = mix(team.c1, '#000000', team.c1 === '#ffffff' ? 0.15 : 0.35);
   const fill = tier === 'elite' ? 0.97 : tier === 'big' ? 0.93 : tier === 'mid' ? 0.88 : 0.7;
   const crowdOpts = { fill, seat };
@@ -292,9 +294,10 @@ function homeGround(scene, ctx, venue) {
       // grass banks behind the goals — a proper small-town ground
       ctx.crowd = 0.3;
       straightStand(g, 36, 0, -(W / 2 + 6), 0, { ...crowdOpts, fill: 0.55 }, { rows: 4, roof: true, color: main, ctx });
-      straightStand(g, 24, 0, W / 2 + 6, Math.PI, { ...terrace, fill: 0.35, awayHere: true }, { rows: 3, roof: (hsh & 2) === 0, color: 0x374151, ctx });
-      ctx.awayFlareAt = new THREE.Vector3(0, 2.2, W / 2 + 8);
-      if (venue.away) awayBanner(g, venue.away, 16, new THREE.Vector3(0, 0.5, W / 2 + 5.75), 0);
+      const ax = venue.away ? ctx.awayEnd * 30 : 0;   // the little stand sits on the away team's half
+      straightStand(g, 24, ax, W / 2 + 6, Math.PI, { ...terrace, fill: 0.35, awayHere: true }, { rows: 3, roof: (hsh & 2) === 0, color: 0x374151, ctx });
+      ctx.awayFlareAt = new THREE.Vector3(ax, 2.2, W / 2 + 8); ctx.awayAlong = new THREE.Vector3(1, 0, 0);
+      if (venue.away) awayBanner(g, venue.away, 16, new THREE.Vector3(ax, 0.5, W / 2 + 5.75), 0);
       for (const sx of [-1, 1]) {
         const bank = new THREE.Mesh(new THREE.BoxGeometry(6, 1.2, W * 0.7), new THREE.MeshLambertMaterial({ color: 0x3f7f2c }));
         bank.position.set(sx * (L / 2 + 9), 0.4, 0); bank.rotation.z = sx * 0.12; g.add(bank);
@@ -305,16 +308,20 @@ function homeGround(scene, ctx, venue) {
       ctx.crowd = 0.35;
       straightStand(g, 46, 0, -(W / 2 + 6), 0, crowdOpts, { rows: 6, roof: true, color: main, ctx });
       straightStand(g, 32, 0, W / 2 + 6, Math.PI, crowdOpts, { rows: 4, roof: true, color: 0x1f2937, ctx });
-      straightStand(g, 24, -(L / 2 + 7), 0, Math.PI / 2, { ...terrace, awayHere: true }, { rows: 4, roof: true, color: 0x4b5563, ctx });
-      if (venue.away) awayBanner(g, venue.away, 16, new THREE.Vector3(-(L / 2 + 6.75), 0.5, 0), Math.PI / 2);
+      const sx = ctx.awayEnd;   // the covered end = the away end
+      straightStand(g, 24, sx * (L / 2 + 7), 0, -sx * Math.PI / 2, { ...terrace, awayHere: true }, { rows: 4, roof: true, color: 0x4b5563, ctx });
+      if (venue.away) awayBanner(g, venue.away, 16, new THREE.Vector3(sx * (L / 2 + 6.75), 0.5, 0), -sx * Math.PI / 2);
+      ctx.awayFlareAt = new THREE.Vector3(sx * (L / 2 + 7.6), 1.6, 0); ctx.awayAlong = new THREE.Vector3(0, 0, 1);
       const bank = new THREE.Mesh(new THREE.BoxGeometry(6, 1.2, W * 0.7), new THREE.MeshLambertMaterial({ color: 0x3f7f2c }));
-      bank.position.set(L / 2 + 9, 0.4, 0); bank.rotation.z = 0.12; g.add(bank);
+      bank.position.set(-sx * (L / 2 + 9), 0.4, 0); bank.rotation.z = -sx * 0.12; g.add(bank);
     } else {
       straightStand(g, 54, 0, -(W / 2 + 6), 0, crowdOpts, { rows: 7, roof: true, color: main, ctx });
       straightStand(g, 36, 0, W / 2 + 6, Math.PI, crowdOpts, { rows: 5, roof: (hsh & 2) === 0, color: 0x1f2937, ctx });
-      straightStand(g, 26, -(L / 2 + 7), 0, Math.PI / 2, { ...terrace, awayHere: true }, { rows: 4, roof: false, color: 0x4b5563, ctx });
-      if (venue.away) awayBanner(g, venue.away, 16, new THREE.Vector3(-(L / 2 + 6.75), 0.5, 0), Math.PI / 2);
-      straightStand(g, 26, L / 2 + 7, 0, -Math.PI / 2, terrace, { rows: 4, roof: false, color: 0x4b5563, ctx });
+      const sx = ctx.awayEnd;
+      straightStand(g, 26, sx * (L / 2 + 7), 0, -sx * Math.PI / 2, { ...terrace, awayHere: true }, { rows: 4, roof: false, color: 0x4b5563, ctx });
+      if (venue.away) awayBanner(g, venue.away, 16, new THREE.Vector3(sx * (L / 2 + 6.75), 0.5, 0), -sx * Math.PI / 2);
+      ctx.awayFlareAt = new THREE.Vector3(sx * (L / 2 + 7.6), 1.6, 0); ctx.awayAlong = new THREE.Vector3(0, 0, 1);
+      straightStand(g, 26, -sx * (L / 2 + 7), 0, sx * Math.PI / 2, terrace, { rows: 4, roof: false, color: 0x4b5563, ctx });
     }
     clubhouse(g, -(L / 2 + 16), -(W / 2 + 18), Math.PI / 4);
     for (let i = 0; i < 30; i++) {
@@ -1363,12 +1370,15 @@ function crowdTiers(group, ctx, bowl, o0, h0, o1, h1, rows, opts = {}) {
   const strips = [0, 1, 2, 3].map(() => crowdStrip(opts));
   ctx.crowdTex.push(...strips);
   const mats = strips.map((t) => new THREE.MeshLambertMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide }));
-  // AWAY END (career matches): a block of the lower tier behind the west goal in the away club's colours
-  const A = ctx.awayKit && opts.awayHere ? { t0: Math.PI - 0.34, t1: Math.PI + 0.34, mats: awayMats(ctx, opts, 4) } : null;
+  // AWAY END (career matches): a block of the lower tier behind the goal the away team defends,
+  // in the away club's colours (t = π is the west end, t = 0 the east end)
+  const tc = ctx.awayEnd === 1 ? 0 : Math.PI;
+  const A = ctx.awayKit && opts.awayHere ? { t0: tc - 0.34, t1: tc + 0.34, mats: awayMats(ctx, opts, 4) } : null;
   if (A) {
-    const p = ringPoint(bowl, Math.PI, o0 + 2); ctx.awayFlare = { x: Math.abs(p[0]), y: h0 + 1.2 };
-    const f = ringPoint(bowl, Math.PI, -0.15);
-    if (ctx.awayTeam) awayBanner(group, ctx.awayTeam, 18, new THREE.Vector3(f[0], 0.8, 0), Math.PI / 2);
+    const p = ringPoint(bowl, tc, o0 + 2);
+    ctx.awayFlareAt = new THREE.Vector3(p[0], h0 + 1.2, 0); ctx.awayAlong = new THREE.Vector3(0, 0, 1);
+    const f = ringPoint(bowl, tc, -0.15);
+    if (ctx.awayTeam) awayBanner(group, ctx.awayTeam, 18, new THREE.Vector3(f[0], 0.8, 0), tc === 0 ? -Math.PI / 2 : Math.PI / 2);
   }
   const prof = [];
   let perim = 0, prev = ringPoint(bowl, 0, o0);

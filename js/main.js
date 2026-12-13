@@ -621,7 +621,8 @@ function startMatch() {
   // the visiting club brings its own fans (they have their own end and react to goals)
   const awayTeam = fx.isHome ? opp : club;
   G.weAreHome = !!fx.isHome;
-  loadMap('stadium', false, { team: homeTeam, tier: venueTier(homeTeam), away: awayTeam });
+  // away fans sit behind the goal the AWAY team defends (your team always attacks +x)
+  loadMap('stadium', false, { team: homeTeam, tier: venueTier(homeTeam), away: awayTeam, awayEnd: fx.isHome ? 1 : -1 });
   // your career stats drive how you play
   savedRatings = { ...CONFIG.ratings, touchGain: CONFIG.feet.touchGain, radius: CONFIG.feet.radius, dash: CONFIG.move.dashBoost };
   Object.assign(CONFIG.ratings, D.player.attrs);
@@ -684,7 +685,7 @@ function goalFx(side, late = false, who = null) {
     // the AWAY end goes wild (and lights its flares); the home crowd goes quiet
     sound.awayRoar();
     const A = world.awayFlare;
-    if (A && A.at) flares.burstAt(A.at, new THREE.Vector3(1, 0, 0), 16, late ? 8 : 5, late ? 12 : 9);
+    if (A && A.at) flares.burstAt(A.at, A.along || new THREE.Vector3(1, 0, 0), 16, late ? 8 : 5, late ? 12 : 9);
     else if (A) flares.burstAt(new THREE.Vector3(-A.x, A.y, 0), new THREE.Vector3(0, 0, 1), 16, late ? 8 : 5, late ? 12 : 9);
     return;
   }
@@ -1250,7 +1251,7 @@ function makeSound() {
 // expose for debugging in the browser console
 // debug helpers (used for screenshots)
 window.__setMap = (id) => { loadMap(id); placeForRole(); };
-window.__venue = (id) => { const t = teamById(id); loadMap('stadium', false, { team: t, tier: venueTier(t) }); placeForRole(); };
+window.__venue = (id, awayId, awayEnd) => { const t = teamById(id); loadMap('stadium', false, { team: t, tier: venueTier(t), away: awayId ? teamById(awayId) : undefined, awayEnd }); placeForRole(); };
 window.__world = () => world;
 window.__cupSim = (h, a, st) => simulateCup(h, a, st);
 window.__sim = (secs) => { for (let t = 0; t < secs; t += 1 / 60) { G.time += 1 / 60; headInfo(); physics(1 / 60, true); } };
