@@ -536,8 +536,9 @@ placeForRole();
 
 // ---------- main loop ----------
 const clock = new THREE.Clock();
-renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 1 / 30);
+renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 1 / 30)));
+// one whole game frame (also used by the test/trailer tools with a fixed dt and their own camera)
+function frame(dt, cam = camera, draw = true) {
   G.time += dt;
   updateLoading(dt);
   if (G.mode === 'vr') stepVR(dt);
@@ -557,7 +558,7 @@ renderer.setAnimationLoop(() => {
   if (menu.isOpen && menu.screen === 'voice') { G.voiceRedraw = (G.voiceRedraw || 0) - dt; if (G.voiceRedraw <= 0) { G.voiceRedraw = 0.25; menu.draw(); } }
   // hide the HUD while you look down at your feet/ball, so it never blocks dribbling
   camera.getWorldDirection(v);
-  hud.mesh.visible = G.mode !== 'menu' && v.y > -0.5 && !menu.isOpen;
+  hud.mesh.visible = G.mode !== 'menu' && v.y > -0.5 && !menu.isOpen && !G.cinema;
   world.update(dt);
   flares.update(dt);
   for (const t of world.targets) { // hit targets pulse
@@ -573,8 +574,8 @@ renderer.setAnimationLoop(() => {
     const h = G.mode === 'vr' ? (calib.data.headY || Math.max(1.4, camera.position.y)) : 1.7;
     legs.update(headWorld, G.bodyYaw, h, feet);
   }
-  renderer.render(scene, camera);
-});
+  if (draw) renderer.render(scene, cam);
+}
 
 function headInfo() {
   rig.updateMatrixWorld(true);
@@ -1282,4 +1283,6 @@ window.__cupSim = (h, a, st) => simulateCup(h, a, st);
 window.__sim = (secs) => { for (let t = 0; t < secs; t += 1 / 60) { G.time += 1 / 60; headInfo(); physics(1 / 60, true); } };
 window.__view = (x, z, yaw, pitch, h) => { G.viewH = h; setPlayer(x, z, yaw); desk.pitch = pitch; ball.place(x + -Math.sin(yaw) * 2, z + -Math.cos(yaw) * 2); };
 window.__vr = { get input() { return input; }, step: (dt) => stepVR(dt), rig };
+window.__frame = (dt, cam, draw) => frame(dt, cam, draw);   // trailer / tests: fixed-step frames
+window.__desk = desk;
 window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, menu, camera, renderer, scene, flares };
