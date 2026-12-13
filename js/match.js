@@ -154,32 +154,94 @@ const GK_GLOVE = new THREE.MeshLambertMaterial({ color: 0x15161a });
 const EYE_W = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
 const EYE_P = new THREE.MeshStandardMaterial({ color: 0x1b130c, roughness: 0.2 });
 const BROW = new THREE.MeshStandardMaterial({ color: 0x1a1410, roughness: 0.9 });
-function numberTex(num, ink) {
+function numberTex(num, ink, edge) {
   const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d'); g.fillStyle = ink; g.font = '900 92px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(String(num), 64, 70);
+  const g = c.getContext('2d'); g.font = '900 92px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineJoin = 'round'; g.lineWidth = 9; g.strokeStyle = edge; g.strokeText(String(num), 64, 70);   // outline so it reads on any pattern
+  g.fillStyle = ink; g.fillText(String(num), 64, 70);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 function inkFor(hex) { const c = new THREE.Color(hex); return c.r * 0.3 + c.g * 0.59 + c.b * 0.11 > 0.6 ? '#111111' : '#ffffff'; }
+const css = (c) => '#' + new THREE.Color(c).getHexString();
+function canvasMap(c, wrap) {
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  if (wrap) { t.wrapS = THREE.RepeatWrapping; t.offset.x = 0.5; }   // canvas centre = front of the body
+  return t;
+}
+const cloth = (map, extra = {}) => new THREE.MeshStandardMaterial({ map, color: 0xffffff, roughness: 0.62, envMapIntensity: 0.4, ...extra });
+// the shirt body, unrolled: x = round the body (256 = front, 0/512 = back), y = top → bottom
+function shirtCanvas(kit) {
+  const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'), base = css(kit.shirt), two = css(kit.second || kit.shirt), trim = css(kit.trim || inkFor(kit.shirt));
+  g.fillStyle = base; g.fillRect(0, 0, W, H);
+  g.fillStyle = two;
+  switch (kit.pattern) {
+    case 'stripes': for (let x = 0; x < W; x += 64) g.fillRect(x + 22, 0, 32, H); break;                 // bold vertical stripes
+    case 'pin': g.globalAlpha = 0.55; for (let x = 4; x < W; x += 18) g.fillRect(x, 0, 3, H); g.globalAlpha = 1; break;
+    case 'hoops': for (let y = 34; y < H; y += 56) g.fillRect(0, y, W, 28); break;
+    case 'halves': g.fillRect(256, 0, 256, H); break;
+    case 'band': g.fillRect(0, 70, W, 40); break;                                                          // chest band
+    case 'yoke': g.fillRect(0, 0, W, 52); break;                                                           // contrast shoulders
+    case 'sash': for (const cx of [256, 0, 512]) {                                                         // diagonal sash, front and back
+      g.beginPath(); g.moveTo(cx - 70, 0); g.lineTo(cx - 20, 0); g.lineTo(cx + 92, H); g.lineTo(cx + 42, H); g.closePath(); g.fill(); } break;
+  }
+  // collar + hem trim and side piping
+  g.fillStyle = trim; g.fillRect(0, 0, W, 7); g.fillRect(0, H - 6, W, 6);
+  g.globalAlpha = 0.85; g.fillRect(125, 0, 6, H); g.fillRect(381, 0, 6, H); g.globalAlpha = 1;
+  // fabric: soft light from above + fine mesh lines
+  const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(255,255,255,0.10)'); gr.addColorStop(0.55, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.14)');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(0,0,0,0.05)'; g.lineWidth = 1;
+  for (let x = -H; x < W; x += 6) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + H, H); g.stroke(); }
+  // the club badge on the left chest (the number goes on the right)
+  if (kit.badge) g.drawImage(kit.badge, 282, 44, 36, 36);
+  return c;
+}
+function stripCanvas(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); return c; }
+export function sockMaterial(sockCol, trimCol) {
+  const map = canvasMap(stripCanvas(32, 128, (g, w, h) => {
+    g.fillStyle = css(sockCol); g.fillRect(0, 0, w, h);
+    g.fillStyle = css(trimCol); g.fillRect(0, 10, w, 6); g.fillRect(0, 22, w, 4);       // two stripes under the turnover
+    g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(0, h - 22, w, 22);                       // a bit darker round the ankle
+  }));
+  return cloth(map, { roughness: 0.8 });
+}
 export function kitMats(kit) {
+  const trim = kit.trim || inkFor(kit.shirt), sockCol = kit.socks ?? kit.shirt;
+  const ink = inkFor(kit.shirt);
+  const sleeveCol = kit.pattern === 'sleeves' ? (kit.second || kit.shirt) : kit.pattern === 'halves' ? kit.shirt : kit.shirt;
   return {
-    shirt: new THREE.MeshStandardMaterial({ color: kit.shirt, roughness: 0.55, envMapIntensity: 0.45 }),
-    shorts: new THREE.MeshStandardMaterial({ color: kit.shorts, roughness: 0.55, envMapIntensity: 0.45 }),
-    sock: new THREE.MeshStandardMaterial({ color: kit.socks || kit.shirt, roughness: 0.8, envMapIntensity: 0.3 }),
-    ink: inkFor(kit.shirt),
+    shirt: cloth(canvasMap(shirtCanvas(kit), true)),
+    shoulders: new THREE.MeshStandardMaterial({ color: kit.pattern === 'yoke' ? (kit.second || kit.shirt) : kit.shirt, roughness: 0.62, envMapIntensity: 0.4 }),
+    sleeve: cloth(canvasMap(stripCanvas(64, 64, (g, w, h) => {
+      g.fillStyle = css(sleeveCol); g.fillRect(0, 0, w, h);
+      g.fillStyle = css(trim); g.fillRect(0, h - 9, w, 9);                                 // cuffs
+    }))),
+    shorts: cloth(canvasMap(stripCanvas(128, 64, (g, w, h) => {
+      g.fillStyle = css(kit.shorts); g.fillRect(0, 0, w, h);
+      const st = css(dist2(kit.shorts, trim) > 0.25 ? trim : kit.shirt);
+      g.fillStyle = st; g.fillRect(w * 0.25 - 4, 0, 8, h); g.fillRect(w * 0.75 - 4, 0, 8, h);   // side stripes
+      g.fillRect(0, 0, w, 4);                                                               // waistband
+    }), true)),
+    sock: sockMaterial(sockCol, trim),
+    sockTop: new THREE.MeshStandardMaterial({ color: trim, roughness: 0.8, envMapIntensity: 0.3 }),
+    trim: new THREE.MeshStandardMaterial({ color: trim, roughness: 0.6, envMapIntensity: 0.4 }),
+    ink, edge: ink === '#ffffff' ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.6)',
   };
 }
+function dist2(a, b) { const x = new THREE.Color(a), y = new THREE.Color(b); return Math.hypot(x.r - y.r, x.g - y.g, x.b - y.b); }
 const NUMBERS = [1, 2, 5, 4, 3, 6, 8, 10, 7, 9, 11];
+const SPRINT_MAX = 10;   // seconds an AI player can run flat out before he has to slow down
 // opts (used for YOUR avatar in the mirror): { skin, hair, boot (hex), sock (hex), hat (Object3D) }
 export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
   const root = new THREE.Group();
   const skin = opts.skin || SKINS[Math.floor(Math.random() * SKINS.length)];
   const add = (parent, geo, mat, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); parent.add(o); return o; };
-  const sockMat = opts.sock !== undefined ? new THREE.MeshStandardMaterial({ color: opts.sock, roughness: 0.8 }) : m.sock;
+  const sockMat = opts.sock !== undefined ? sockMaterial(opts.sock, m.trim.color) : m.sock;
   // body (front of the player faces +z)
   add(root, GEO.chest, m.shirt, 0, 1.3, 0);
-  add(root, GEO.shoulders, m.shirt, 0, 1.54, 0);
-  for (const sx of [-1, 1]) { const v = add(root, GEO.vneck, WHITE, sx * 0.022, 1.565, 0.118); v.rotation.z = sx * 0.5; v.rotation.x = -0.25; }
+  add(root, GEO.shoulders, m.shoulders || m.shirt, 0, 1.54, 0);
+  for (const sx of [-1, 1]) { const v = add(root, GEO.vneck, m.trim || WHITE, sx * 0.022, 1.565, 0.118); v.rotation.z = sx * 0.5; v.rotation.x = -0.25; }
   add(root, GEO.shorts, m.shorts, 0, 0.98, 0);
   add(root, GEO.neck, skin, 0, 1.63, 0);
   const head = new THREE.Group(); head.position.y = 1.77; root.add(head);
@@ -197,11 +259,11 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
   }
   add(head, GEO.nose, skin, 0, -0.008, 0.112).scale.set(0.9, 1.2, 0.9);
   // shirt numbers: big on the back, small on the front
-  const numTex = numberTex(NUMBERS[slot] ?? slot + 1, m.ink);
+  const numTex = numberTex(NUMBERS[slot] ?? slot + 1, m.ink, m.edge || 'rgba(0,0,0,0)');
   const num = new THREE.Mesh(GEO.numPlate, new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
-  num.position.set(0, 1.36, -0.13); num.rotation.y = Math.PI; root.add(num);
+  num.position.set(0, 1.36, -0.148); num.rotation.y = Math.PI; root.add(num);
   const nf = new THREE.Mesh(GEO.numFront, new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
-  nf.position.set(-0.08, 1.45, 0.135); root.add(nf);
+  nf.position.set(-0.075, 1.45, 0.143); root.add(nf);
   const boot = opts.boot !== undefined ? new THREE.MeshStandardMaterial({ color: opts.boot, roughness: 0.4, envMapIntensity: 0.6 }) : BOOTS[Math.floor(Math.random() * BOOTS.length)];
   const legs = [], arms = [];
   for (const s of [-1, 1]) {
@@ -210,15 +272,14 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
     add(hip, GEO.thigh, skin);
     const knee = new THREE.Group(); knee.position.y = -0.44; hip.add(knee);
     add(knee, GEO.shin, sockMat);
-    add(knee, GEO.sockTop, sockMat, 0, 0.02, 0);
-    add(knee, GEO.sockStripe, WHITE, 0, -0.02, 0); add(knee, GEO.sockStripe, WHITE, 0, -0.055, 0);
+    add(knee, GEO.sockTop, m.sockTop || sockMat, 0, 0.02, 0);   // turnover in the trim colour (the stripes are painted on)
     const foot = new THREE.Group(); foot.position.y = -0.42; knee.add(foot);
     add(foot, GEO.boot, boot); add(foot, GEO.sole, SOLE); add(foot, GEO.bootStripe, WHITE);
     legs.push({ hip, knee });
     const sh = new THREE.Group(); sh.position.set(s * 0.24, 1.5, 0); root.add(sh);
-    add(sh, GEO.sleeve, m.shirt); add(sh, GEO.upperArm, skin);
+    add(sh, GEO.sleeve, m.sleeve || m.shirt); add(sh, GEO.upperArm, skin);
     const elbow = new THREE.Group(); elbow.position.y = -0.3; elbow.rotation.x = -0.35; sh.add(elbow);
-    add(elbow, GEO.foreArm, gk ? m.shirt : skin);
+    add(elbow, GEO.foreArm, gk ? (m.shoulders || m.shirt) : skin);
     add(elbow, gk ? GEO.glove : GEO.hand, gk ? GK_GLOVE : skin, 0, -0.3, 0);
     sh.rotation.z = s * 0.1; arms.push(sh);
   }
@@ -259,7 +320,8 @@ export class Match {
     this.style = [teamStyle(opts.styles && opts.styles[0]), teamStyle(opts.styles && opts.styles[1])];
     this.players = [];
     const mats = opts.kits.map(kitMats);
-    const gkMats = [kitMats({ shirt: '#22c55e', shorts: '#111827' }), kitMats({ shirt: '#facc15', shorts: '#111827' })];
+    const gkMats = [kitMats({ shirt: '#22c55e', shorts: '#111827', trim: '#14532d', second: '#16a34a', pattern: 'pin', badge: opts.kits[0].badge }),
+                    kitMats({ shirt: '#facc15', shorts: '#111827', trim: '#111827', second: '#eab308', pattern: 'pin', badge: opts.kits[1].badge })];
     for (let team = 0; team < 2; team++) {
       for (let slot = 0; slot < 11; slot++) {
         if (team === 0 && slot === opts.userSlot) continue; // that's you
@@ -718,6 +780,7 @@ export class Match {
   update(dt, ball, user, time) {
     this.lastUser = user; this.ballRef = ball;
     if (this.finished) return;
+    if (this.so) { this.shootout(dt, ball, user, time); return; }
     this.msgT = Math.max(0, this.msgT - dt);
     this.callT = Math.max(0, (this.callT || 0) - dt);
     // clock (stops during kick-off waits)
@@ -727,7 +790,11 @@ export class Match {
       this.halfTimeDone = true; this.half = 2; this.say('Half-time'); this.o.onWhistle?.('half');
       this.kickoff(1);
     }
-    if (minute >= 90) { this.finished = true; this.frozen = true; this.say('Full time'); this.o.onWhistle?.('full'); return; }
+    if (minute >= 90) {
+      // a cup tie level after 90 minutes goes to a PENALTY SHOOTOUT — and you take our kicks
+      if (this.cup && this.score[0] === this.score[1]) { this.o.onWhistle?.('full'); this.startShootout(ball); return; }
+      this.finished = true; this.frozen = true; this.say('Full time'); this.o.onWhistle?.('full'); return;
+    }
     this.minute = minute;
 
     if (this.pendingKickoff) {
@@ -870,6 +937,15 @@ export class Match {
   }
 
   steer(p, target, maxSp, dt) {
+    // STAMINA: outfield players can only go flat out for 10 s, then they're tired and have to
+    // slow to a jog until they get their breath back (about 6 s of not sprinting)
+    if (!p.gk) {
+      p.sprint = p.sprint || 0;
+      if (p.tired) maxSp = Math.min(maxSp, p.speed * 0.62);
+      const sp = Math.hypot(p.vel.x, p.vel.z);
+      if (!p.tired && sp > p.speed * 0.85) { p.sprint += dt; if (p.sprint >= SPRINT_MAX) { p.tired = true; p.sprint = SPRINT_MAX; } }
+      else { p.sprint = Math.max(0, p.sprint - dt); if (p.tired && p.sprint <= SPRINT_MAX - 6) p.tired = false; }
+    }
     const dx = target.x - p.pos.x, dz = target.z - p.pos.z, d = Math.hypot(dx, dz);
     const want = d < 0.3 ? 0 : Math.min(maxSp, d * 2.2);
     const tx = d > 0 ? (dx / d) * want : 0, tz = d > 0 ? (dz / d) * want : 0;
@@ -879,9 +955,109 @@ export class Match {
     p.pos.x += p.vel.x * dt; p.pos.z += p.vel.z * dt;
   }
 
+  // ---------- PENALTY SHOOTOUT (cup ties level after 90 minutes) ----------
+  // Everyone shoots at the +x goal. YOU take all of our kicks; their best players take theirs.
+  // 5 each, then sudden death. If you are our goalkeeper you also go in goal for their kicks.
+  startShootout(ball) {
+    this.restart = null; this.frozen = false; this.held = null; this.pendingKickoff = null; this.offside = null;
+    if (this.celeb) { this.celeb = null; this.resetPoses(); }
+    for (const p of this.players) { p.fallT = 0; p.fooledT = 0; p.dive = false; p.jumpT = 0; p.jumpY = 0; p.vel.set(0, 0, 0); p.tired = false; p.sprint = 0; }
+    const order = this.players.filter((p) => p.team === 1 && !p.gk).sort((a, b) => b.skill - a.skill);
+    this.so = { score: [0, 0], kicks: [[], []], turn: 0, phase: 'setup', t: 3, order, next: 0, spot: new THREE.Vector3(L / 2 - 11, ball.r, 0) };
+    this.say('PENALTY SHOOTOUT! You take our penalties');
+    this.o.onShootout?.('start', this.so);
+  }
+  shootout(dt, ball, user, time) {
+    const S = this.so, spot = S.spot;
+    S.t -= dt;
+    const kicking = S.turn, defending = 1 - kicking;
+    const keeperOf = (team) => this.players.find((p) => p.team === team && p.gk);
+    // where everybody stands: a line outside the D, keepers by the goal
+    const waitSpot = (p) => new THREE.Vector3(L / 2 - 30, 0, (p.team === 0 ? -1 : 1) * (2 + p.slot * 1.1));
+    if (S.phase === 'setup') {
+      if (!S.placed) {
+        S.placed = true; this.held = null; this.shot = null;
+        ball.place(spot.x, spot.z);
+        S.kicker = kicking === 1 ? S.order[S.next % S.order.length] : null;
+        for (const p of this.players) {
+          let at = waitSpot(p);
+          if (p === S.kicker) at = new THREE.Vector3(spot.x - 2.4, 0, spot.z + 0.6);
+          if (p.gk) at = p.team === defending ? new THREE.Vector3(L / 2 - 0.5, 0, 0) : new THREE.Vector3(L / 2 - 17, 0, 15);
+          p.pos.copy(at); p.vel.set(0, 0, 0); p.dive = false; p.guess = 0;
+        }
+        this.o.onShootout?.(kicking === 0 ? 'you' : 'them', S);
+        this.say(kicking === 0 ? `Your penalty! (${S.score[0]}–${S.score[1]})` : `Their penalty… (${S.score[0]}–${S.score[1]})`);
+      }
+      if (S.t <= 0) { S.phase = 'ready'; S.t = kicking === 1 ? 1.6 : 0; S.readyAt = time; S.placed = false; }
+    } else if (S.phase === 'ready') {
+      if (kicking === 1 && S.t <= 0 && S.kicker) {
+        // their taker: picks a corner; better players miss less
+        const p = S.kicker, side = Math.random() < 0.5 ? -1 : 1;
+        let tz = side * rnd(1.0, GW / 2 - 0.45), ty = rnd(0.25, 1.9);
+        if (Math.random() > clamp(0.62 + (p.skill - 60) * 0.009, 0.6, 0.9)) {   // a miss: wide or over
+          if (Math.random() < 0.6) tz = side * rnd(GW / 2 + 0.3, GW / 2 + 1.3); else ty = rnd(GH + 0.25, GH + 1.1);
+        }
+        const speed = rnd(19, 25), d = Math.hypot(L / 2 - spot.x, tz), t = d / speed;
+        this.kickTo(p, ball, new THREE.Vector3(L / 2 + 1, 0, tz), speed, (ty - ball.pos.y) / t + 0.5 * G * t * 0.85, time);
+        this.kicked(S, time);
+      } else if (kicking === 0 && this.lastTouch.user && this.lastTouch.t >= S.readyAt) this.kicked(S, time);
+    } else if (S.phase === 'flight') {
+      const tk = time - S.kickT, sp = ball.vel.length();
+      let res = null;
+      if (ball.goalSide() === 1) res = 'goal';
+      else if (this.held || (this.lastTouch.team === defending && !this.lastTouch.user && tk > 0.05 && this.lastTouch.t > S.kickT)) res = 'saved';
+      else if (kicking === 1 && this.lastTouch.user && this.lastTouch.t > S.kickT && tk > 1.6) res = 'saved';   // you got a glove/boot to it
+      else if (ball.pos.x > L / 2 + ball.r || Math.abs(ball.pos.z) > W / 2) res = 'miss';
+      else if ((tk > 1 && sp < 0.6) || tk > 4.5) res = this.lastTouch.team === defending || (kicking === 1 && this.lastTouch.user) ? 'saved' : 'miss';
+      if (res && !(res === 'saved' && tk < 1.6 && !this.held && ball.vel.x > 2 && ball.pos.x > L / 2 - 4)) {   // a parry can still roll in
+        S.kicks[kicking].push(res === 'goal');
+        if (res === 'goal') S.score[kicking]++;
+        const mine = kicking === 0;
+        this.say(res === 'goal' ? (mine ? 'GOAL! ' : 'They score… ') + `${S.score[0]}–${S.score[1]}` : res === 'saved' ? (mine ? 'SAVED! ' : 'SAVED!! ') + `${S.score[0]}–${S.score[1]}` : (mine ? 'MISSED! ' : 'They miss! ') + `${S.score[0]}–${S.score[1]}`);
+        this.o.onShootout?.(res, S, kicking);
+        S.phase = 'result'; S.t = 2.6; if (kicking === 1) S.next++;
+      }
+    } else if (S.phase === 'result') {
+      if (S.t <= 0) {
+        const [a, b] = S.score, na = S.kicks[0].length, nb = S.kicks[1].length;
+        let over = false;
+        if (na <= 5 && nb <= 5) over = a + (5 - na) < b || b + (5 - nb) < a;   // can't catch up any more
+        if (!over && na === nb && na >= 5 && a !== b) over = true;            // sudden death
+        if (over) {
+          S.done = true; S.winner = a > b ? 0 : 1; S.phase = 'end'; S.t = 3.5;
+          this.say(S.winner === 0 ? `WE WIN ON PENALTIES ${a}–${b}!` : `Out on penalties ${a}–${b}`);
+          this.o.onWhistle?.('full'); this.o.onShootout?.('end', S);
+          if (S.winner === 0) this.startCelebration(0, null, true, true, 1, user);
+        } else { S.turn = 1 - S.turn; S.phase = 'setup'; S.t = 2.2; }
+      }
+    } else if (S.phase === 'end') {
+      if (this.celeb) this.celeb.t += dt;
+      if (S.t <= 0) { this.finished = true; this.frozen = true; return; }
+    }
+    // move + animate everyone
+    for (const p of this.players) {
+      if (S.phase === 'end' && this.celeb) { this.celebrate(p, dt, user, ball); continue; }
+      if (p.gk && p.team === defending && S.phase !== 'setup') this.keeper(p, ball, dt, time);
+      else if (S.phase !== 'setup') {
+        const at = p === S.kicker ? (S.phase === 'ready' ? spot.clone().setY(0).add(new THREE.Vector3(-0.35, 0, 0.12)) : null)
+          : p.gk ? new THREE.Vector3(L / 2 - 17, 0, 15) : waitSpot(p);
+        if (at) this.steer(p, at, p === S.kicker ? 3.2 : 2, dt); else p.vel.multiplyScalar(0.9);
+      }
+      this.animate(p, ball, dt);
+    }
+    for (const c of this.colliders) { const jy = c.p.jumpY || 0; c.a.set(c.p.pos.x, 0.3 + jy, c.p.pos.z); c.b.set(c.p.pos.x, 1.5 + jy, c.p.pos.z); }
+  }
+  kicked(S, time) {
+    S.phase = 'flight'; S.kickT = time;
+    this.shot = { team: S.turn, decided: false };
+    // the keeper guesses: left, right or stay — guess right and he can get there
+    const k = this.players.find((p) => p.team === 1 - S.turn && p.gk);
+    if (k) { k.guess = [-1, 0, 1][(Math.random() * 3) | 0]; k.vel.set(0, 0, k.guess * 6); }
+  }
+
   // goalkeeper brain: returns where to stand; handles diving/catching
   keeper(p, ball, dt, time) {
-    const d = this.dir(p.team), lineX = -d * (L / 2 - 1.1);
+    const d = this.so ? -1 : this.dir(p.team), lineX = -d * (L / 2 - 1.1);   // in a shootout both keepers use the +x goal
     let tz = clamp(ball.pos.z * 0.25, -2.6, 2.6), tx = lineX;
     // shot coming at my goal? predict where it crosses the line
     const v = ball.vel, toward = -v.x * d;
@@ -894,7 +1070,7 @@ export class Match {
     } else p.dive = false;
     // loose ball in my box and I'm closest: come and get it
     const inBox = Math.abs(ball.pos.z) < 18 && (ball.pos.x * -d) > L / 2 - 16;
-    if (inBox && ball.vel.length() < 9 && !p.dive) {
+    if (inBox && ball.vel.length() < 9 && !p.dive && !this.so) {   // (not in a shootout: the ball on the spot is the taker's)
       const closer = this.players.some((o) => o !== p && o.pos.distanceTo(ball.pos) < p.pos.distanceTo(ball.pos) - 1);
       if (!closer) { tx = ball.pos.x; tz = ball.pos.z; }
     }

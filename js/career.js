@@ -253,7 +253,8 @@ export class Career {
       let res;
       if (isYours) {
         res = { hg: mine.hg, ag: mine.ag, pens: null };
-        if (mine.hg === mine.ag) {             // you drew: penalty shootout (a bit better with more shooting)
+        if (mine.hg === mine.ag && mine.pens) res.pens = mine.pens;   // the shootout you actually took part in
+        else if (mine.hg === mine.ag) {        // (no shootout played: simulated, a bit better with more shooting)
           const youHome = t.h === this.data.club;
           const youWin = Math.random() < 0.5 + (this.data.player.attrs.shooting - 60) / 200;
           res.pens = (youWin === youHome) ? [5, 4] : [4, 5];
@@ -273,9 +274,9 @@ export class Career {
     return you;
   }
   // after your cup match: points like a league game (+3 bonus for going through, +10 for lifting the cup)
-  finishCupMatch(hg, ag, perf) {
+  finishCupMatch(hg, ag, perf, pens = null) {
     const tie = this.cupTie();
-    const you = this.playCupRound({ hg, ag });
+    const you = this.playCupRound({ hg, ag, pens });
     const mine = tie.isHome ? hg : ag, theirs = tie.isHome ? ag : hg;
     const D = this.data, line = positionById(D.player.pos).line;
     const clean = theirs === 0 && (line === 'GK' || line === 'DEF');

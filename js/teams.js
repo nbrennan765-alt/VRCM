@@ -116,11 +116,31 @@ export const teamById = (id) => TEAMS.find((t) => t.id === id);
 function rgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
 function dist(a, b) { const x = rgb(a), y = rgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); }
 // Kit for the away team: main colours, or the alternate kit if it looks too like the home kit
+// ---------- KITS ----------
+// Every club has its own design: a pattern (stripes, hoops, halves, a sash, a chest band…),
+// a trim colour for the collar, cuffs and shorts stripe, matching socks and the club badge on the chest.
+const HOME_PATTERNS = ['plain', 'sleeves', 'band', 'pin', 'stripes', 'yoke', 'hoops', 'sash', 'plain', 'halves', 'pin', 'yoke', 'band', 'stripes', 'plain', 'sash'];
+const AWAY_PATTERNS = ['plain', 'sash', 'band', 'pin', 'yoke', 'plain', 'band', 'hoops'];
+function kh(str) { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; }
+// a second colour that actually shows up against the shirt
+function contrast(shirt, ...tries) { for (const c of tries) if (c && dist(shirt, c) > 110) return c; return dist(shirt, '#ffffff') > 160 ? '#ffffff' : '#111111'; }
 export function awayKit(home, away) {
-  if (dist(home.c1, away.c1) < 140) return { shirt: away.alt, shorts: away.c1 === '#ffffff' ? '#111111' : away.c1 };
-  return { shirt: away.c1, shorts: away.c2 };
+  if (dist(home.c1, away.c1) < 140) {
+    // change strip: the away colour, trimmed in the club colour
+    const shirt = away.alt, h = kh(away.id + 'away');
+    const second = contrast(shirt, away.c1, away.c2);
+    return { shirt, shorts: away.c1 === '#ffffff' ? '#111111' : away.c1, socks: shirt, trim: second, second,
+      pattern: AWAY_PATTERNS[h % AWAY_PATTERNS.length], badge: badgeCanvas(away, 128) };
+  }
+  return homeKit(away);
 }
-export function homeKit(home) { return { shirt: home.c1, shorts: home.c2 === '#ffffff' && home.c1 !== '#ffffff' ? '#ffffff' : home.c2 }; }
+export function homeKit(home) {
+  const h = kh(home.id), shirt = home.c1;
+  const shorts = home.c2 === '#ffffff' && home.c1 !== '#ffffff' ? '#ffffff' : home.c2;
+  const second = contrast(shirt, home.c2, home.alt);
+  return { shirt, shorts, socks: (h >> 5) & 1 ? shorts : shirt, trim: second, second,
+    pattern: home.kit || HOME_PATTERNS[(h >> 9) % HOME_PATTERNS.length], badge: badgeCanvas(home, 128) };
+}
 
 // ---------- original badge drawing ----------
 const cache = new Map();

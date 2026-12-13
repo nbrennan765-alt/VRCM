@@ -644,6 +644,18 @@ function startMatch() {
     onWhistle: (k) => sound.whistle(k !== 'foul' && k !== 'offside'),   // fouls/offside: a short whistle
     // your penalty: you're put behind the ball, facing the goal
     onPenalty: (team, spot, youTake) => { if (youTake) { setPlayer(spot.x - 2.2, spot.z, -Math.PI / 2); loco.stop(); flash('Your penalty! Walk up and shoot', '#fde047', 3); } },
+    // PENALTY SHOOTOUT: you take our kicks (and save theirs if you're our keeper)
+    onShootout: (ev, S, team) => {
+      const half = CONFIG.pitch.length / 2;
+      if (ev === 'start') { flash('PENALTY SHOOTOUT · you take our penalties', '#fde047', 3.5); G.screenHoldT = 0; }
+      else if (ev === 'you') { setPlayer(S.spot.x - 2.2, S.spot.z, -Math.PI / 2); loco.stop(); flash(`Your penalty! (${S.score[0]}–${S.score[1]}) Walk up and shoot`, '#fde047', 3); }
+      else if (ev === 'them') {
+        if (G.match && G.match.o.userSlot === 0) { setPlayer(half - 0.6, 0, Math.PI / 2); loco.stop(); flash('Their penalty · SAVE IT!', '#fde047', 3); }
+        else { setPlayer(half - 30, -1, -Math.PI / 2); loco.stop(); }
+      }
+      else if (ev === 'goal') { const who = (team === 0) === G.weAreHome ? 'home' : 'away'; goalFx(1, false, who); }
+      else if (ev === 'end') world.screen.show(S.winner === 0 ? 'WINNERS' : 'OUT', `${S.score[0]} – ${S.score[1]} ON PENS`), G.screenHoldT = 99;
+    },
     // you were fouled: it's YOUR free kick — stand behind the ball, facing their goal
     onFreeKick: (team, spot, youTake) => {
       if (!youTake) return;
@@ -711,7 +723,9 @@ function endMatch() {
   const line = positionById(career.data.player.pos).line;
   const rating = m.userRating(mine > theirs, mine < theirs, theirs === 0, line);
   const perf = { goals: m.userStats.goals, assists: m.userStats.assists, rating };
-  const res = m.cup ? career.finishCupMatch(hg, ag, perf) : career.finishMatch(hg, ag, perf);
+  // the real shootout result (home pens, away pens), if there was one
+  const pens = m.so && m.so.done ? (fx.isHome ? [m.so.score[0], m.so.score[1]] : [m.so.score[1], m.so.score[0]]) : null;
+  const res = m.cup ? career.finishCupMatch(hg, ag, perf, pens) : career.finishMatch(hg, ag, perf);
   G.fulltime = { home: teamById(fx.home), away: teamById(fx.away), hg, ag, outcome: res.outcome, rating,
     goals: m.userStats.goals, assists: m.userStats.assists, earned: res.earned, clean: res.clean, position: career.position(),
     cup: res.cup ? { round: res.round, won: res.won, pens: res.pens, final: res.final } : null };
@@ -726,6 +740,7 @@ function matchStep(dt) {
   G.match.update(dt, ball, userObj, G.time);
   // the big screens: GOAL! for a few seconds, then the score (only redrawn when it changes)
   if (G.screenHoldT > 0) G.screenHoldT -= dt;
+  else if (G.match.so) world.screen.show(`${G.match.so.score[0]} – ${G.match.so.score[1]}`, 'PENALTIES');
   else world.screen.show(`${G.match.score[0]} – ${G.match.score[1]}`, `${career.club.short} v ${G.match.opponent.short} · ${G.match.minute || 0}'`);
   if (G.match.msgT > 0 && G.match.message) flash(G.match.message, '#fde047', 0.3);
   if (G.match.finished) endMatch();
