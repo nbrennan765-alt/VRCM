@@ -403,6 +403,8 @@ export class Menu {
       const O = st.online || { phase: 'off' };
       title('Play online', O.phase === 'off' ? `Real players in ${O.regionName || 'your region'} · connect straight to each other` : O.msg || '');
       chip();
+      // no internet: say so (Meta VRC.Quest.Functional.7)
+      if (navigator.onLine === false) { g.fillStyle = '#dc2626'; round(g, 50, 98, CW - 100, 56, 12); g.fill(); text('No internet connection · online play needs Wi-Fi', CW / 2, 127, 26, '#fff', 'center', '800'); }
       if (O.phase === 'off') {
         label('Region', 58, 204);
         Object.entries(st.regions).forEach(([id, nm], i) => btn(nm, 190 + i * 252, 172, 238, 64, () => A.setRegion(id), { selected: O.region === id, size: 25 }));
