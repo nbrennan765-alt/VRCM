@@ -6,6 +6,7 @@
 // and simulated results).
 // ============================================================
 import * as THREE from 'three';
+import { EUROPE_CLUBS } from './europe.js';
 
 const PREM = [
   { id: 'mred', name: 'Manchester Red FC', short: 'MRD', c1: '#d01c2a', c2: '#ffffff', alt: '#111827', strength: 89, shape: 'shield', mark: 'star3', venue: 'elite', ground: 'Red Park' },
@@ -58,7 +59,29 @@ const CHAMP = [
 export const DIVISIONS = [
   { id: 1, name: 'Premier Division', short: 'Prem' },
   { id: 2, name: 'Championship', short: 'Championship' },
+  // 0.5: four more countries (fictional league names, clubs in europe.js)
+  { id: 3, name: 'Primera Liga', short: 'Primera' },
+  { id: 4, name: 'Segunda Liga', short: 'Segunda' },
+  { id: 5, name: 'Erste Liga', short: 'Erste' },
+  { id: 6, name: 'Zweite Liga', short: 'Zweite' },
+  { id: 7, name: 'Prima Serie', short: 'Prima' },
+  { id: 8, name: 'Seconda Serie', short: 'Seconda' },
+  { id: 9, name: 'Première Ligue', short: 'Première' },
+  { id: 10, name: 'Seconde Ligue', short: 'Seconde' },
 ];
+// each country: its top league, its second league (3 go up / 3 go down between them), its own cup
+// and the ground where the cup final is played
+export const COUNTRIES = [
+  { id: 'eng', name: 'England', divs: [1, 2], cup: 'FC Cup', final: 'mblue' },
+  { id: 'esp', name: 'Spain', divs: [3, 4], cup: 'Copa Sol', final: 'mwhi' },
+  { id: 'ger', name: 'Germany', divs: [5, 6], cup: 'Stern Pokal', final: 'dory' },
+  { id: 'ita', name: 'Italy', divs: [7, 8], cup: 'Coppa Aurora', final: 'milb' },
+  { id: 'fra', name: 'France', divs: [9, 10], cup: 'Coupe Étoile', final: 'mars' },
+];
+export const DIV_IDS = DIVISIONS.map((d) => d.id);
+export const isTopDiv = (div) => div % 2 === 1;
+export const countryOfDiv = (div) => COUNTRIES.find((c) => c.divs.includes(div)) || COUNTRIES[0];
+export const divById = (div) => DIVISIONS.find((d) => d.id === div) || DIVISIONS[0];
 // PLAY STYLE (0.3) — how each club's AI plays (details in match.js TEAM_STYLES):
 //   possession = lots of short passes · direct = long balls up to the striker
 //   shooter = shoots on sight · counter = sits deep then breaks fast · wings = down the wings and cross
@@ -90,8 +113,11 @@ const TRAIT_OF = {
   mersa: 'highPress', wlon: 'flair', bvil: 'quick', bour: 'patient', cove: 'aerial', derb: 'clinical', qpar: 'deep', stok: 'physical',
 };
 // every club, with the division it STARTS in (careers can move clubs up and down)
-export const TEAMS = [...PREM.map((t) => ({ ...t, div: 1 })), ...CHAMP.map((t) => ({ ...t, div: 2 }))]
-  .map((t) => ({ ...t, style: STYLE_OF[t.id] || 'balanced', trait: TRAIT_OF[t.id] || '' }));
+// (the new countries' clubs get a style + trait picked from their name, so they all play differently too)
+const STYLES = ['possession', 'direct', 'shooter', 'counter', 'wings'];
+const TRAITS = ['highPress', 'quick', 'patient', 'physical', 'deep', 'flair', 'aerial', 'clinical'];
+export const TEAMS = [...PREM.map((t) => ({ ...t, div: 1 })), ...CHAMP.map((t) => ({ ...t, div: 2 })), ...EUROPE_CLUBS]
+  .map((t) => ({ ...t, style: STYLE_OF[t.id] || (t.sym ? STYLES[kh(t.id) % 5] : 'balanced'), trait: TRAIT_OF[t.id] || (t.sym ? TRAITS[(kh(t.id) >>> 5) % 8] : '') }));
 export const PREM_TEAMS = TEAMS.filter((t) => t.div === 1);
 export const CHAMP_TEAMS = TEAMS.filter((t) => t.div === 2);
 
@@ -100,7 +126,7 @@ export const CHAMP_TEAMS = TEAMS.filter((t) => t.div === 2);
 export function venueTier(t) {
   if (t.venue) return t.venue;
   // Championship: best grounds = smallest Prem ones, then in-between ones, then little ones
-  if (t.div === 2) return t.strength >= 71 ? 'small' : t.strength >= 68 ? 'compact' : 'tiny';
+  if (!isTopDiv(t.div)) return t.strength >= 71 ? 'small' : t.strength >= 68 ? 'compact' : 'tiny';
   // Prem: the big clubs get two tiers (4 stars), everyone else a good one-tier bowl with a roof (3 stars)
   return t.strength >= 80 ? 'big' : 'mid';
 }
@@ -108,7 +134,7 @@ export function venueTier(t) {
 // Stadium rating out of 5 stars. Prem: 5 = Man Red, Man Blue, Mersey Athletic · 4 = the other big
 // clubs · 3 = the rest of the Prem. Championship grounds are 1–2 stars.
 const STARS = { 1: { elite: 5, big: 4, mid: 3, small: 3 }, 2: { small: 2, compact: 1.5, tiny: 1 } };
-export function stadiumStars(t) { return (STARS[t.div] || STARS[1])[venueTier(t)] || (t.div === 2 ? 1 : 3); }
+export function stadiumStars(t) { const top = isTopDiv(t.div); return STARS[top ? 1 : 2][venueTier(t)] || (top ? 3 : 1); }
 
 export const teamById = (id) => TEAMS.find((t) => t.id === id);
 
@@ -292,6 +318,34 @@ function drawSymbol(g, kind, fg, bg) {
     case 'crown':
       poly([[-26, 18], [-28, -12], [-14, 2], [0, -22], [14, 2], [28, -12], [26, 18]]); g.fillRect(-26, 21, 52, 7);
       g.fillStyle = bg; for (const x of [-13, 0, 13]) { g.beginPath(); g.arc(x, 11, 3, 0, Math.PI * 2); g.fill(); } break;
+    // ---- 0.5: more symbols for the new countries ----
+    case 'tower':
+      g.fillRect(-10, -16, 20, 40); g.fillRect(-15, 22, 30, 7);
+      for (const x of [-14, -4, 6]) g.fillRect(x, -26, 8, 11);
+      g.fillRect(-14, -17, 28, 4);
+      g.fillStyle = bg; g.beginPath(); g.arc(0, -2, 4, Math.PI, 0); g.lineTo(4, 6); g.lineTo(-4, 6); g.closePath(); g.fill();
+      g.fillRect(-3, 12, 6, 6); break;
+    case 'castle':
+      g.fillRect(-24, -2, 48, 28);
+      for (const x of [-28, 14]) { g.fillRect(x, -18, 14, 44); for (const k of [0, 5, 10]) g.fillRect(x + k, -25, 4, 8); }
+      for (const x of [-10, -2, 6]) g.fillRect(x, -9, 5, 8);
+      g.fillStyle = bg; g.beginPath(); g.arc(0, 14, 7, Math.PI, 0); g.lineTo(7, 26); g.lineTo(-7, 26); g.closePath(); g.fill(); break;
+    case 'wave':
+      g.lineWidth = 7;
+      for (const y of [-14, 0, 14]) { g.beginPath(); g.moveTo(-28, y); g.bezierCurveTo(-18, y - 10, -10, y - 10, 0, y); g.bezierCurveTo(10, y + 10, 18, y + 10, 28, y); g.stroke(); }
+      break;
+    case 'ship':
+      poly([[-28, 8], [28, 8], [18, 24], [-18, 24]]);
+      g.fillRect(-2, -30, 4, 38);
+      poly([[3, -28], [24, 2], [3, 2]]); poly([[-3, -22], [-20, 2], [-3, 2]]); break;
+    case 'tree':
+      g.fillRect(-4, 6, 8, 24);
+      for (const [x, y, r] of [[0, -14, 15], [-13, -2, 12], [13, -2, 12], [0, 2, 12]]) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); }
+      break;
+    case 'grapes':
+      for (const [x, y] of [[-12, -6], [0, -6], [12, -6], [-6, 4], [6, 4], [-12, 14] , [0, 14], [12, 14], [-6, 24], [6, 24]].filter((p, i) => i !== 5 && i !== 7)) { g.beginPath(); g.arc(x, y, 6.5, 0, Math.PI * 2); g.fill(); }
+      g.lineWidth = 3; g.beginPath(); g.moveTo(0, -12); g.quadraticCurveTo(2, -22, 8, -28); g.stroke();
+      g.beginPath(); g.moveTo(2, -18); g.bezierCurveTo(-8, -30, -24, -24, -22, -16); g.bezierCurveTo(-14, -14, -6, -14, 2, -18); g.fill(); break;
     default: starPath(g, 0, 0, 24); g.fill();
   }
 }
@@ -303,7 +357,7 @@ export function drawBadge(g, team, x, y, s) {
   const body = team.c1, ink = white ? team.c2 : (Math.abs(lum(team.c1) - lum(team.c2)) > 0.25 ? team.c2 : (lum(team.c1) > 0.55 ? '#111111' : '#ffffff'));
   const rim = white ? team.c2 : '#ffffff', panel = white ? team.c2 : shade(team.c1, -0.42), panelInk = '#ffffff';
   const year = String(1868 + (h % 47)), yl = year.slice(0, 2), yr = year.slice(2);
-  const tier = team.div === 2 ? '' : venueTier(team);
+  const tier = isTopDiv(team.div) ? venueTier(team) : '';
   // ---- crown / stars on top
   if (tier === 'elite') {
     g.fillStyle = '#facc15'; g.strokeStyle = '#a16207'; g.lineWidth = 1.5;
@@ -341,7 +395,7 @@ export function drawBadge(g, team, x, y, s) {
     arcText(g, topWord, 64, 72, 43.5, 13, true, Math.PI * 0.86);
     arcText(g, botWord, 64, 72, 43.5, 12, false, Math.PI * 0.7);
     g.font = '900 9px Arial, sans-serif'; g.fillText(yl, 23, 73); g.fillText(yr, 105, 73);
-    g.save(); g.translate(64, 72); g.scale(0.82, 0.82); drawSymbol(g, SYMBOL[team.id], ink, body); g.restore();
+    g.save(); g.translate(64, 72); g.scale(0.82, 0.82); drawSymbol(g, SYMBOL[team.id] || team.sym, ink, body); g.restore();
   } else {
     // name panel at the top
     g.fillStyle = panel; g.fillRect(0, 0, 128, 56);
@@ -360,7 +414,7 @@ export function drawBadge(g, team, x, y, s) {
     g.fillStyle = ink; g.font = '900 10px Arial, sans-serif';
     if (variant === 'heater') { g.fillText(yl, 33, 67); g.fillText(yr, 95, 67); } else { g.fillText(yl, 31, 84); g.fillText(yr, 97, 84); }
     starPath(g, 64, 114, 4.5); g.fill();
-    g.save(); g.translate(64, 86); g.scale(0.74, 0.74); drawSymbol(g, SYMBOL[team.id], ink, body); g.restore();
+    g.save(); g.translate(64, 86); g.scale(0.74, 0.74); drawSymbol(g, SYMBOL[team.id] || team.sym, ink, body); g.restore();
   }
   // a little shine
   const sh = g.createLinearGradient(20, 20, 90, 100); sh.addColorStop(0, 'rgba(255,255,255,0.16)'); sh.addColorStop(0.45, 'rgba(255,255,255,0)');

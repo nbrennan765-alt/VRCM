@@ -29,7 +29,7 @@ import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match, DIFFICULTY, levelStrength, teamStyle } from './match.js';
 import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf } from './career.js';
-import { TEAMS, teamById, homeKit, awayKit, venueTier, badgeCanvas, stadiumStars } from './teams.js';
+import { TEAMS, teamById, homeKit, awayKit, venueTier, badgeCanvas, stadiumStars, DIV_IDS, COUNTRIES, countryOfDiv, isTopDiv, divById } from './teams.js';
 import { Voice } from './voice.js';
 import { Flares } from './flares.js';
 
@@ -622,27 +622,30 @@ function careerSummary() {
   });
   const movers = career.movers();
   return { club, clubName: club.name, season: D.season, week: D.week, position: pos, row: table[pos - 1], table, next, fixtures,
-    div: career.div, divName: career.divName, tables: { 1: career.sortedTable(1), 2: career.sortedTable(2) }, upDown: UP_DOWN,
+    div: career.div, divName: career.divName, tables: Object.fromEntries(DIV_IDS.map((d) => [d, career.sortedTable(d)])), upDown: UP_DOWN,
+    country: career.country, cupName: career.cupName, cupFinal: finalGround(career.cupCountry),
     goingUp: movers.up.includes(D.club), goingDown: movers.down.includes(D.club), last: D.history[D.history.length - 1] || null,
-    cupTie: career.cupTie(), cup: D.cup, inCup: career.inCup, difficulty: D.difficulty || 'expert', levels: DIFFICULTY,
+    cupTie: career.cupTie(), cup: career.myCup, cupNext: !!(D.cup && !career.myCup), inCup: career.inCup, difficulty: D.difficulty || 'expert', levels: DIFFICULTY,
     posName: positionById(D.player.pos).name, overall: overall(D.player), points: D.player.points, attrs: D.player.attrs, stats: D.seasonStats,
     news: D.news && D.news.season === D.season ? D.news : null, big: bigGame(),
     window: career.transferWindow, market: marketView(), joining: career.joining, transfers: D.transfers || [] };
 }
+// where a country's cup final is played (its biggest ground)
+function finalGround(C) { const t = teamById(C.final); return t.ground || `${t.name}'s ground`; }
 function matchLine() {
   const m = G.match, c = career.club, o = m.opponent;
-  return `${m.cup ? 'FC Cup · ' : ''}${c.short} ${m.score[0]} – ${m.score[1]} ${o.short} · ${m.minute || 0}'`;
+  return `${m.cup ? career.cupName + ' · ' : ''}${c.short} ${m.score[0]} – ${m.score[1]} ${o.short} · ${m.minute || 0}'`;
 }
 // ---------- TEAM TRAINING before big games (0.5) ----------
 // Cup ties, derbies, title deciders and games against the top sides start with 10 seconds of
 // shooting practice at the match stadium: ball on a spot 18 m out, your own keeper in goal,
 // a new ball after every shot. Then the whistle goes and the match kicks off.
-const cityOf = (t) => (/London/.test(t.name) ? 'London' : t.name.split(' ')[0]);
+const cityOf = (t) => t.city || (/London/.test(t.name) ? 'London' : t.name.split(' ')[0]);
 function bigGame() {
   const cupTie = career.cupTie(), fx = cupTie || career.nextFixture();
   if (!fx) return null;
   const opp = fx.opponent, club = career.club, D = career.data;
-  if (cupTie) return { kind: 'cup', label: cupTie.final ? 'FC Cup final' : 'FC Cup tie' };
+  if (cupTie) return { kind: 'cup', label: cupTie.final ? `${career.cupName} final` : `${career.cupName} tie` };
   if (cityOf(opp) === cityOf(club)) return { kind: 'derby', label: 'Derby day' };
   const T = career.sortedTable(), pos = (id) => T.findIndex((r) => r.team.id === id) + 1;
   if (D.week >= 4 && pos(opp.id) <= 2 && pos(club.id) <= 2) return { kind: 'title', label: 'Title decider' };
@@ -679,9 +682,9 @@ function startLockerRoom() {
   const opp = fx.opponent, style = TEAM_STYLES[opp.style] || TEAM_STYLES.balanced, trait = TEAM_TRAITS[opp.trait];
   const T = career.sortedTable(D.divs[opp.id]), oppPos = T.findIndex((r) => r.team.id === opp.id) + 1;
   const plan = [style.name, trait ? trait.name : 'No weak spots', `Team rating ★ ${D.strengths[opp.id]}`];
-  if (oppPos > 0 && D.week > 0) plan.push(`${oppPos}${oppPos === 1 ? 'st' : oppPos === 2 ? 'nd' : oppPos === 3 ? 'rd' : 'th'} in the ${D.divs[opp.id] === 1 ? 'Prem' : 'Championship'}`);
+  if (oppPos > 0 && D.week > 0) plan.push(`${oppPos}${oppPos === 1 ? 'st' : oppPos === 2 ? 'nd' : oppPos === 3 ? 'rd' : 'th'} in the ${divById(D.divs[opp.id]).short}`);
   const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
-  const line = cupTie ? `FC Cup · ${cupTie.round}` : `Gameweek ${fx.week} · ${fx.isHome ? 'Home' : 'Away'}`;
+  const line = cupTie ? `${career.cupName} · ${cupTie.round}` : `Gameweek ${fx.week} · ${fx.isHome ? 'Home' : 'Away'}`;
   loadMap('locker', false, { team: club, room: { colours: [club.c1, club.c2], clubName: club.name, badge: badgeCanvas(club, 256), shirts,
     oppBadge: badgeCanvas(opp, 256), oppName: opp.name, line, plan, boot: design } });
   CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false;
@@ -736,20 +739,20 @@ function leaveRoom() {
 }
 
 // ---------- TITLE CELEBRATIONS (0.5) ----------
-// What did you just win? (league title on the last day, FC Cup final, promotion)
+// What did you just win? (league title on the last day, the cup final, promotion)
 function trophyWon(res) {
-  const club = career.club;
-  if (res.cup) return res.final && res.won ? { kind: 'cup', title: 'FC CUP WINNERS', sub: `${club.name.toUpperCase()} · SEASON ${career.data.season}`, plinth: 'FC CUP WINNERS', label: 'FC Cup' } : null;
+  const club = career.club, cup = career.cupName;
+  if (res.cup) return res.final && res.won ? { kind: 'cup', title: `${cup.toUpperCase()} WINNERS`, sub: `${club.name.toUpperCase()} · SEASON ${career.data.season}`, plinth: cup.toUpperCase(), label: cup, country: career.cupCountry.id } : null;
   if (!career.seasonOver) return null;
-  const pos = career.position(), div = career.div, up = career.movers().up.includes(club.id);
-  if (pos === 1 && div === 1) return { kind: 'prem', title: 'CHAMPIONS', sub: `PREMIER DIVISION · SEASON ${career.data.season}`, plinth: 'CHAMPIONS', label: 'Premier Division title' };
-  if (pos === 1) return { kind: 'champ', title: 'CHAMPIONS', sub: `CHAMPIONSHIP WINNERS · PROMOTED`, plinth: 'CHAMPIONS', label: 'Championship title' };
+  const pos = career.position(), div = career.div, up = career.movers().up.includes(club.id), dn = divById(div).name;
+  if (pos === 1 && isTopDiv(div)) return { kind: 'prem', title: 'CHAMPIONS', sub: `${dn.toUpperCase()} · SEASON ${career.data.season}`, plinth: 'CHAMPIONS', label: `${dn} title` };
+  if (pos === 1) return { kind: 'champ', title: 'CHAMPIONS', sub: `${dn.toUpperCase()} WINNERS · PROMOTED`, plinth: 'CHAMPIONS', label: `${dn} title` };
   if (up) return { kind: 'promoted', title: 'PROMOTED', sub: `${club.name.toUpperCase()} ARE GOING UP`, label: 'promotion' };
   return null;
 }
 function startCeremony(T) {
   const club = career.club, kit = homeKit(club);
-  const venue = T.kind === 'cup' ? teamById('mblue') : club;   // the FC Cup is lifted at the final's ground
+  const venue = T.kind === 'cup' ? teamById((COUNTRIES.find((c) => c.id === T.country) || career.country).final) : club;   // the cup is lifted at the final's ground
   loadMap('stadium', false, { team: venue, tier: venueTier(venue) });
   CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false;
   const mats = kitMats(kit), gkMats = kitMats({ ...KEEPER_KIT, badge: kit.badge }), mySlot = positionById(career.data.player.pos).slot;
@@ -818,7 +821,7 @@ function marketView() {
 function startTraining(big) {
   const cupTie = career.cupTie(), fx = cupTie || career.nextFixture(); if (!fx) return;
   const club = career.club, opp = fx.opponent, half = CONFIG.pitch.length / 2;
-  const homeTeam = cupTie && cupTie.final ? teamById('mblue') : fx.isHome ? club : opp;
+  const homeTeam = cupTie && cupTie.final ? teamById(career.cupCountry.final) : fx.isHome ? club : opp;
   G.weAreHome = !!fx.isHome;
   loadMap('stadium', false, { team: homeTeam, tier: venueTier(homeTeam), away: fx.isHome ? opp : club, awayEnd: fx.isHome ? 1 : -1 });
   CONFIG.role = 'outfield';   // everyone shoots in training (keepers too)
@@ -910,14 +913,14 @@ function trainingStep(dt) {
   K.position.set(half - 0.7, diving ? 0.25 : 0, T.kz);
 }
 function beginMatch() {
-  // an FC Cup tie this gameweek comes first, then the league game
+  // a cup tie this gameweek comes first, then the league game
   const cupTie = career.cupTie();
   const fx = cupTie || career.nextFixture(); if (!fx) return;
   const club = career.club, opp = fx.opponent, D = career.data;
   const kits = fx.isHome ? [homeKit(club), awayKit(club, opp)] : [awayKit(opp, club), homeKit(opp)];
   // matches are played at the home team's own stadium
-  // (the FC Cup final is at the biggest ground in the game: Blue City Arena)
-  const homeTeam = cupTie && cupTie.final ? teamById('mblue') : fx.isHome ? club : opp;
+  // (a cup final is at the country's biggest ground — England: Blue City Arena)
+  const homeTeam = cupTie && cupTie.final ? teamById(career.cupCountry.final) : fx.isHome ? club : opp;
   // the visiting club brings its own fans (they have their own end and react to goals)
   const awayTeam = fx.isHome ? opp : club;
   G.weAreHome = !!fx.isHome;

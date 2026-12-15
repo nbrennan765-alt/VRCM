@@ -7,7 +7,7 @@
 // Championship go up, bottom 3 of the Prem go down).
 // Everything is saved on the headset (localStorage).
 // ============================================================
-import { TEAMS, teamById, DIVISIONS } from './teams.js';
+import { TEAMS, teamById, DIVISIONS, DIV_IDS, COUNTRIES, isTopDiv, countryOfDiv, divById } from './teams.js';
 
 // ---------- made-up squads for the other clubs (for the news: same names all season) ----------
 const FIRST = ['Alfie', 'Ben', 'Callum', 'Danny', 'Eli', 'Finn', 'George', 'Harvey', 'Isaac', 'Jake', 'Kai', 'Leon', 'Mason', 'Owen', 'Piers', 'Reece',
@@ -107,8 +107,9 @@ export function simulate(home, away, strengths) {
   return [poisson(1.45 * Math.exp(0.38 * r) + 0.1), poisson(1.15 * Math.exp(-0.38 * r))];
 }
 
-// FC CUP: the top 8 of the Prem AND the top 8 of the Championship (after gameweek 2) — a
-// 16-club knockout. Cup games are more random than league games, so upsets happen.
+// THE CUP: the top 8 of your country's top league AND the top 8 of its second league (after
+// gameweek 2) — a 16-club knockout. England: the FC Cup · Spain: Copa Sol · Germany: Stern Pokal ·
+// Italy: Coppa Aurora · France: Coupe Étoile. Cup games are more random, so upsets happen.
 export const CUP_ROUNDS = [
   { name: 'Round of 16', week: 3 }, { name: 'Quarter-final', week: 12 },
   { name: 'Semi-final', week: 22 }, { name: 'Final', week: 32 },
@@ -152,7 +153,14 @@ export class Career {
       delete D.fixtures; delete D.results; delete D.table;
       D.v = 2;
     }
-    if (!D.cup && D.week >= 2 && D.week < 38) this.drawCup();   // join this season's FC Cup
+    // 0.5: the 4 new countries — their leagues start now and catch up to this gameweek
+    for (const t of TEAMS) if (D.divs[t.id] === undefined) D.divs[t.id] = t.div;
+    for (const div of DIV_IDS) if (!D.leagues[div]) {
+      D.leagues[div] = newLeague(TEAMS.filter((t) => D.divs[t.id] === div).map((t) => t.id));
+      for (let w = 0; w < Math.min(D.week, 38); w++) this.playRound(div, w, null);
+    }
+    if (D.cup && !D.cup.country) D.cup.country = 'eng';
+    if (!D.cup && D.week >= 2 && D.week < 38) this.drawCup();   // join this season's cup
     this.save();
   }
 
@@ -165,14 +173,20 @@ export class Career {
       player: { pos, attrs: { pace: 60, shooting: 60, passing: 60, dribbling: 60, stamina: 60, defending: 60 }, points: 0 },
       seasonStats: { apps: 0, goals: 0, assists: 0, ratingSum: 0, cleanSheets: 0 },
       careerStats: { apps: 0, goals: 0, assists: 0, trophies: 0, promotions: 0 },
-      leagues: { 1: newLeague(ids(1)), 2: newLeague(ids(2)) }, history: [],
+      leagues: Object.fromEntries(DIV_IDS.map((d) => [d, newLeague(ids(d))])), history: [],
     };
     this.save();
   }
 
   get club() { return teamById(this.data.club); }
   get div() { return this.data.divs[this.data.club]; }
-  get divName() { return DIVISIONS.find((d) => d.id === this.div).name; }
+  get divName() { return divById(this.div).name; }
+  // your country: { id, name, divs: [top, second], cup, final }
+  get country() { return countryOfDiv(this.div); }
+  // your country's cup (if you moved abroad mid-season you join it next season)
+  get cupCountry() { return this.country; }
+  get cupName() { return this.country.cup; }
+  get myCup() { const C = this.data.cup; return C && (C.country || 'eng') === this.country.id ? C : null; }
   league(div = this.div) { return this.data.leagues[div]; }
   get seasonOver() { return this.data.week >= 38; }
   // your game this gameweek: { home, away, isHome, opponent }
@@ -212,7 +226,7 @@ export class Career {
     if (this.cupRoundDue && !this.cupTie()) this.playCupRound();   // cup games you're not in
     const D = this.data, fx = this.nextFixture(), myDiv = this.div;
     let results = [];
-    for (const div of [1, 2]) {
+    for (const div of DIV_IDS) {   // every league in every country plays this gameweek
       const r = this.playRound(div, D.week, div === myDiv ? { home: fx.home, away: fx.away, hg, ag } : null);
       if (div === myDiv) results = r;
     }
@@ -235,14 +249,14 @@ export class Career {
 
   // ---------- FC NEWS: star players, upsets, the title race ----------
   makeNews(fx, hg, ag, perf) {
-    const D = this.data, gw = D.week + 1, myDiv = this.div, S = D.strengths;
+    const D = this.data, gw = D.week + 1, myDiv = this.div, S = D.strengths, [TOP, SEC] = this.country.divs;
     D.scorers = D.scorers || {};
     const name = (id) => teamById(id).name;
     const big = (id, div) => S[id] >= 80 || this.sortedTable(div).slice(0, 4).some((r) => r.team.id === id);
     const stories = [];
     // who scored in every other league game this week (made-up squads, the same names all season)
     const scored = [], lates = [];
-    for (const div of [1, 2]) for (const r of (this.league(div).results[D.week] || [])) {
+    for (const div of [TOP, SEC]) for (const r of (this.league(div).results[D.week] || [])) {
       for (const side of ['h', 'a']) {
         const id = r[side], n = side === 'h' ? r.hg : r.ag;
         if (id === D.club || !n) continue;
@@ -259,14 +273,14 @@ export class Career {
     const score = (r) => `${name(r.h)} ${r.hg}–${r.ag} ${name(r.a)}`;
     // 1) TITLE RACE — pinned to the top when it's close
     const left = 38 - gw;
-    for (const div of myDiv === 1 ? [1] : [2, 1]) {
+    for (const div of myDiv === TOP ? [TOP] : [SEC, TOP]) {
       const T = this.sortedTable(div);
       if (T.length < 2 || gw < 5) continue;
       const gap = T[0].pts - T[1].pts;
       if (!(gap <= 3 || (gap <= 6 && left >= 8))) continue;
       const res = (id) => { const r = (this.league(div).results[D.week] || []).find((x) => x.h === id || x.a === id); if (!r) return ''; const me = r.h === id, f = me ? r.hg : r.ag, a = me ? r.ag : r.hg; return `${f > a ? 'won' : f < a ? 'lost' : 'drew'} ${f}–${a}`; };
       const lead = gap === 0 ? `${T[0].team.name} and ${T[1].team.name} are level on ${T[0].pts} points` : `${T[0].team.name} (${T[0].pts}) lead ${T[1].team.name} (${T[1].pts}) by ${gap} point${gap === 1 ? '' : 's'}`;
-      stories.push({ kind: 'title', head: div === 1 ? 'TITLE RACE' : 'CHAMPIONSHIP RACE', teams: [T[0].team.id, T[1].team.id],
+      stories.push({ kind: 'title', head: div === TOP ? 'TITLE RACE' : `${divById(div).short.toUpperCase()} RACE`, teams: [T[0].team.id, T[1].team.id],
         text: `${lead}${left > 0 ? ` with ${left} game${left === 1 ? '' : 's'} left` : ' — it goes down to the final day'}. This week: ${T[0].team.short} ${res(T[0].team.id)}, ${T[1].team.short} ${res(T[1].team.id)}.` });
     }
     // 2) YOUR MATCH
@@ -285,7 +299,7 @@ export class Career {
       text: `${x.who} scored ${x.g >= 3 ? x.g === 3 ? 'a hat-trick' : x.g + ' goals' : 'twice'} for ${name(x.id)}. ${score(x.r)}.` });
     // 4) UPSETS in big matches (league and cup): a much weaker side beats a big club
     const ups = [];
-    for (const div of [1, 2]) for (const r of (this.league(div).results[D.week] || [])) {
+    for (const div of [TOP, SEC]) for (const r of (this.league(div).results[D.week] || [])) {
       if (r.hg === r.ag || r.h === D.club || r.a === D.club) continue;   // (your own game is already the 'your match' story)
       const w = r.hg > r.ag ? r.h : r.a, l = r.hg > r.ag ? r.a : r.h;
       if (S[l] - S[w] >= 6 && big(l, div)) ups.push({ w, l, r, gap: S[l] - S[w] + (r.h === l ? 2 : 0), cup: false });
@@ -296,7 +310,8 @@ export class Career {
       if (S[l] - S[w] >= 5) ups.push({ w, l, r: t, gap: S[l] - S[w] + 3, cup: CR.name });
     }
     ups.sort((a, b) => b.gap - a.gap);
-    for (const u of ups.slice(0, 2)) stories.push({ kind: 'upset', head: u.cup ? `FC CUP SHOCK!` : 'SHOCK RESULT!', teams: [u.w, u.l],
+    const cupN = D.cup ? (COUNTRIES.find((c) => c.id === (D.cup.country || 'eng')) || this.country).cup : this.cupName;
+    for (const u of ups.slice(0, 2)) stories.push({ kind: 'upset', head: u.cup ? `${cupN.toUpperCase()} SHOCK!` : 'SHOCK RESULT!', teams: [u.w, u.l],
       text: `${name(u.w)} beat ${name(u.l)}${u.cup ? ` in the ${u.cup}` : ''}: ${score(u.r)}${u.r.pens ? ` (${u.r.pens[0]}–${u.r.pens[1]} on pens)` : ''}.` });
     // 5) GOLDEN BOOT (your division) — you're in it too
     const boot = Object.entries(D.scorers).map(([k, g]) => { const [id, who] = k.split('|'); return { id, who, g }; })
@@ -308,14 +323,14 @@ export class Career {
     D.news = { season: D.season, gw, stories: stories.slice(0, 6), seen: false };
   }
 
-  // ---------- FC Cup ----------
+  // ---------- THE CUP (your country's) ----------
   drawCup() {
-    const D = this.data;
-    const entrants = [...this.sortedTable(1).slice(0, 8), ...this.sortedTable(2).slice(0, 8)].map((r) => r.team.id);
+    const D = this.data, C = this.country, [TOP, SEC] = C.divs;
+    const entrants = [...this.sortedTable(TOP).slice(0, 8), ...this.sortedTable(SEC).slice(0, 8)].map((r) => r.team.id);
     // normally rounds are GW 3, 12, 22, 32; a career joining later gets them pushed back
     const shift = Math.max(0, D.week + 1 - CUP_ROUNDS[0].week);
     if (CUP_ROUNDS[CUP_ROUNDS.length - 1].week + shift > 38) return; // too late for a cup this season
-    D.cup = { entrants, round: 0, rounds: CUP_ROUNDS.map((r) => ({ ...r, week: r.week + shift, ties: [], done: false })), winner: null };
+    D.cup = { country: C.id, entrants, round: 0, rounds: CUP_ROUNDS.map((r) => ({ ...r, week: r.week + shift, ties: [], done: false })), winner: null };
     this.makeTies(entrants.sort(() => Math.random() - 0.5));
   }
   makeTies(ids) {
@@ -400,17 +415,17 @@ export class Career {
   }
 
   // who goes up / down this season (while the season is on, it's who WOULD)
-  movers() {
-    const prem = this.sortedTable(1), champ = this.sortedTable(2);
-    return { up: champ.slice(0, UP_DOWN).map((r) => r.team.id), down: prem.slice(-UP_DOWN).map((r) => r.team.id) };
+  movers(country = this.country) {
+    const [TOP, SEC] = country.divs, top = this.sortedTable(TOP), sec = this.sortedTable(SEC);
+    return { up: sec.slice(0, UP_DOWN).map((r) => r.team.id), down: top.slice(-UP_DOWN).map((r) => r.team.id) };
   }
 
   // ---------- TRANSFER MARKET (0.5) ----------
   // Two windows a season: JANUARY (after Gameweek 19, open for 3 gameweeks) and the SUMMER
-  // (when the season is over). Each window, 3 clubs come in for you: one from the Premier
-  // Division, one from the Championship and one more. The better you are (overall + goals),
-  // the bigger the clubs. January: you play for your new club from the next match.
-  // Summer: you join them when the new season starts.
+  // (when the season is over). Each window, 3 clubs come in for you: one from the other league in
+  // your country (Prem ↔ Championship), one from a top league abroad and one from another
+  // country again. The better you are (overall + goals), the bigger the clubs.
+  // January: you play for your new club from the next match. Summer: you join them for the new season.
   get transferWindow() {
     const D = this.data;
     if (this.seasonOver) return { kind: 'summer', key: `${D.season}-summer`, name: 'Summer window', left: 0 };
@@ -431,21 +446,27 @@ export class Career {
   }
   // which division a club will play in (in the summer: after promotion + relegation)
   divNext(id, W = this.transferWindow) {
-    if (!W || W.kind !== 'summer') return this.data.divs[id];
-    const { up, down } = this.movers();
-    return up.includes(id) ? 1 : down.includes(id) ? 2 : this.data.divs[id];
+    const div = this.data.divs[id];
+    if (!W || W.kind !== 'summer') return div;
+    const C = countryOfDiv(div), { up, down } = this.movers(C);
+    return up.includes(id) ? C.divs[0] : down.includes(id) ? C.divs[1] : div;
   }
   makeOffers(W) {
     const D = this.data, ovr = overall(D.player);
     const level = ovr + 4 + Math.min(8, Math.floor((D.seasonStats.goals + D.seasonStats.assists) / 3));   // goals + assists get you noticed
     const pool = TEAMS.filter((t) => t.id !== D.club).map((t) => ({ id: t.id, div: this.divNext(t.id, W), fit: Math.abs(D.strengths[t.id] - level) + Math.random() * 7 }));
     const best = (list) => list.sort((a, b) => a.fit - b.fit)[0];
+    const cOf = (p) => countryOfDiv(p.div).id;
+    const here = this.country.id, myDiv = this.divNext(D.club, W), other = this.country.divs.find((d) => d !== myDiv);
     const picks = [];
-    for (const div of [1, 2]) { const b = best(pool.filter((p) => p.div === div)); if (b) picks.push(b); }
-    const more = best(pool.filter((p) => !picks.includes(p))); if (more) picks.push(more);
-    return picks.sort((a, b) => a.div - b.div || D.strengths[b.id] - D.strengths[a.id]).map((p) => {
-      const s = D.strengths[p.id];
-      const why = s >= ovr + 8 ? (p.div === 1 ? 'A Prem club. They think you can be a star.' : 'They think you can become a star here.')
+    const add = (list) => { const b = best(list.filter((p) => !picks.includes(p))); if (b) picks.push(b); };
+    add(pool.filter((p) => p.div === other));                                  // 1) your country's other league (Prem ↔ Championship)
+    add(pool.filter((p) => cOf(p) !== here && isTopDiv(p.div)));               // 2) a top-league club abroad
+    add(pool.filter((p) => cOf(p) !== here && !picks.some((q) => cOf(q) === cOf(p))));   // 3) one more, from another country
+    if (picks.length < 3) add(pool);
+    return picks.sort((a, b) => (isTopDiv(b.div) - isTopDiv(a.div)) || D.strengths[b.id] - D.strengths[a.id]).map((p) => {
+      const s = D.strengths[p.id], cn = countryOfDiv(p.div).name;
+      const why = s >= ovr + 8 ? (isTopDiv(p.div) ? `A big club in ${cn}. They think you can be a star.` : 'They think you can become a star here.')
         : s <= ovr - 4 ? 'You would be their best player.' : 'They want you in their starting XI.';
       return { id: p.id, div: p.div, why };
     });
@@ -467,9 +488,9 @@ export class Career {
   // no thanks: stay where you are (the window shuts for you)
   stayPut() { const T = this.market; if (T && !T.signed) { T.closed = true; this.save(); } }
   transferNews(from, to) {
-    const D = this.data, f = teamById(from), t = teamById(to), div = D.divs[to];
-    const story = { kind: 'transfer', head: 'DONE DEAL', teams: [to, from],
-      text: `YOU have signed for ${t.name} from ${f.name}${D.divs[from] !== div ? (div === 1 ? ' and moved up to the Premier Division!' : ' and dropped into the Championship.') : '.'}` };
+    const D = this.data, f = teamById(from), t = teamById(to), div = D.divs[to], fc = countryOfDiv(D.divs[from]), tc = countryOfDiv(div);
+    const story = { kind: 'transfer', head: fc.id !== tc.id ? `DONE DEAL: OFF TO ${tc.name.toUpperCase()}` : 'DONE DEAL', teams: [to, from],
+      text: `YOU have signed for ${t.name} from ${f.name}${fc.id !== tc.id ? ` — now playing in the ${divById(div).name} in ${tc.name}!` : D.divs[from] !== div ? (isTopDiv(div) ? ` and moved up to the ${divById(div).name}!` : ` and dropped into the ${divById(div).name}.`) : '.'}` };
     if (D.news && D.news.season === D.season) { D.news.stories = [story, ...D.news.stories].slice(0, 6); D.news.seen = false; }
     else D.news = { season: D.season, gw: D.week, stories: [story], seen: false };
   }
@@ -478,20 +499,20 @@ export class Career {
   newSeason() {
     const D = this.data, pos = this.position(), div = this.div;
     const champions = pos === 1;
-    const { up, down } = this.movers();
+    const { up, down } = this.movers();      // (your country — returned for the menus)
     const promoted = up.includes(D.club), relegated = down.includes(D.club);
+    const allUp = [], allDown = [];
+    for (const C of COUNTRIES) { const m = this.movers(C); for (const id of m.up) { allUp.push(id); D.divs[id] = C.divs[0]; } for (const id of m.down) { allDown.push(id); D.divs[id] = C.divs[1]; } }
     const cupWinner = D.cup && D.cup.winner;
     D.history.push({ season: D.season, club: D.club, div, pos, ...D.seasonStats, champions, promoted, relegated, cupWinner, wonCup: cupWinner === D.club });
     D.cup = null;
-    if (champions && div === 1) D.careerStats.trophies++;
+    if (champions && isTopDiv(div)) D.careerStats.trophies++;
     if (promoted) D.careerStats.promotions = (D.careerStats.promotions || 0) + 1;
-    for (const id of up) D.divs[id] = 1;
-    for (const id of down) D.divs[id] = 2;
     // promoted clubs grow a bit stronger, relegated ones weaker; everyone changes a little
     for (const t of TEAMS) {
       let s = D.strengths[t.id] + Math.round((Math.random() - 0.5) * 4);
-      if (up.includes(t.id)) s += 2;
-      if (down.includes(t.id)) s -= 2;
+      if (allUp.includes(t.id)) s += 2;
+      if (allDown.includes(t.id)) s -= 2;
       D.strengths[t.id] = Math.max(58, Math.min(92, s));
     }
     // signed for a new club in the summer window: you join them now
@@ -500,7 +521,7 @@ export class Career {
     D.transfer = null;
     const ids = (d) => TEAMS.filter((t) => D.divs[t.id] === d).map((t) => t.id);
     D.season++; D.week = 0;
-    D.leagues = { 1: newLeague(ids(1)), 2: newLeague(ids(2)) };
+    D.leagues = Object.fromEntries(DIV_IDS.map((d) => [d, newLeague(ids(d))]));
     D.seasonStats = { apps: 0, goals: 0, assists: 0, ratingSum: 0, cleanSheets: 0 };
     D.scorers = {}; D.news = null;   // new season: fresh Golden Boot race and news
     this.save();
