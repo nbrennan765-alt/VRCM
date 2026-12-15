@@ -7,7 +7,7 @@
 // Championship go up, bottom 3 of the Prem go down).
 // Everything is saved on the headset (localStorage).
 // ============================================================
-import { TEAMS, teamById, DIVISIONS, DIV_IDS, COUNTRIES, isTopDiv, countryOfDiv, divById } from './teams.js';
+import { TEAMS, teamById, DIVISIONS, DIV_IDS, COUNTRIES, isTopDiv, countryOfDiv, divById, venueTier } from './teams.js';
 
 // ---------- made-up squads for the other clubs (for the news: same names all season) ----------
 const FIRST = ['Alfie', 'Ben', 'Callum', 'Danny', 'Eli', 'Finn', 'George', 'Harvey', 'Isaac', 'Jake', 'Kai', 'Leon', 'Mason', 'Owen', 'Piers', 'Reece',
@@ -28,7 +28,39 @@ export function squadOf(id) {
     used.add(nm);
     sq.push({ name: nm, line: slot === 0 ? 'GK' : slot <= 4 ? 'DEF' : slot <= 7 ? 'MID' : 'FWD', w: slot === 0 ? 0 : slot <= 4 ? 0.5 : slot <= 7 ? 1.4 : slot === 9 ? 3.4 : 2.2 });
   }
+  // PLAYER RATINGS (0.5): each player is a bit better or worse than his club (−5…+5), every squad
+  // has one STAR (+7…+9) — and the squad's average stays the club's strength
+  const star = [9, 8, 10, 7, 5][hashS(id + ':star') % 5];
+  for (let slot = 0; slot < 11; slot++) {
+    const h = hashS(id + ':r' + slot);
+    sq[slot].off = slot === star ? 7 + (h % 3) : slot === 0 ? (h % 7) - 3 : (h % 11) - 5;
+  }
+  const mean = sq.reduce((a, p) => a + p.off, 0) / 11;
+  for (const p of sq) p.off = Math.round(p.off - mean);
+  sq.star = star;
   SQUADS.set(id, sq); return sq;
+}
+// shirt numbers + positions of the 11 slots (4-3-3)
+export const SHIRT = [1, 2, 5, 4, 3, 6, 8, 10, 7, 9, 11];
+export const SLOT_POS = ['GK', 'LB', 'CB', 'CB', 'RB', 'CM', 'CDM', 'CM', 'LW', 'ST', 'RW'];
+
+// ---------- YOUR STADIUM (0.5) ----------
+// Grounds come in 6 sizes. Good seasons earn stadium points, bad ones lose them:
+// at +3 your club's ground grows one size, at −3 it shrinks one size. One step at a time.
+export const GROUND_TIERS = ['tiny', 'compact', 'small', 'mid', 'big', 'elite'];
+export const TIER_STARS = { tiny: 1, compact: 1.5, small: 2, mid: 3, big: 4, elite: 5 };
+export const TIER_INFO = {
+  tiny: 'A little local ground: one small stand',
+  compact: 'A covered stand and a terrace',
+  small: 'A small all-seater ground',
+  mid: 'A one-tier bowl with a roof all round',
+  big: 'A big two-tier stadium',
+  elite: 'A huge three-tier super-stadium',
+};
+// stadium points for a season: where you finished (+ a cup win)
+export function groundPoints(pos, wonCup = false) {
+  const p = pos === 1 ? 3 : pos <= 4 ? 2 : pos <= 8 ? 1 : pos <= 14 ? 0 : pos <= 17 ? -1 : -2;
+  return p + (wonCup ? 1 : 0);
 }
 function pickScorer(id) {
   const sq = squadOf(id), tot = sq.reduce((a, p) => a + p.w, 0);
@@ -186,6 +218,20 @@ export class Career {
   // your country's cup (if you moved abroad mid-season you join it next season)
   get cupCountry() { return this.country; }
   get cupName() { return this.country.cup; }
+  // ---------- PLAYER RATINGS (0.5) ----------
+  // a club's 11 players: { slot, num, pos, name, rating } — the better the club, the better the players.
+  // Ratings follow the club's strength and move a point or so every season.
+  squad(id) {
+    const D = this.data, base = D.strengths[id] ?? teamById(id).strength, sq = squadOf(id);
+    return sq.map((p, slot) => {
+      const drift = (hashS(id + ':' + slot + ':s' + D.season) % 3) - 1;
+      return { slot, num: SHIRT[slot], pos: SLOT_POS[slot], name: p.name, rating: Math.max(45, Math.min(97, Math.round(base + p.off + drift))), star: slot === sq.star };
+    });
+  }
+  // ---------- YOUR STADIUM (0.5) ----------
+  groundTier(id) { return (this.data.grounds && this.data.grounds[id]) || venueTier(teamById(id)); }
+  groundStars(id) { return TIER_STARS[this.groundTier(id)] || 1; }
+  get groundMeter() { return (this.data.groundMeter && this.data.groundMeter[this.data.club]) || 0; }
   get myCup() { const C = this.data.cup; return C && (C.country || 'eng') === this.country.id ? C : null; }
   league(div = this.div) { return this.data.leagues[div]; }
   get seasonOver() { return this.data.week >= 38; }
@@ -505,6 +551,15 @@ export class Career {
     for (const C of COUNTRIES) { const m = this.movers(C); for (const id of m.up) { allUp.push(id); D.divs[id] = C.divs[0]; } for (const id of m.down) { allDown.push(id); D.divs[id] = C.divs[1]; } }
     const cupWinner = D.cup && D.cup.winner;
     D.history.push({ season: D.season, club: D.club, div, pos, ...D.seasonStats, champions, promoted, relegated, cupWinner, wonCup: cupWinner === D.club });
+    // YOUR STADIUM: this season's stadium points; at +3 it grows a size, at −3 it shrinks one
+    const gid = D.club, pts = groundPoints(pos, cupWinner === D.club);
+    D.grounds = D.grounds || {}; D.groundMeter = D.groundMeter || {};
+    let meter = (D.groundMeter[gid] || 0) + pts, gi = GROUND_TIERS.indexOf(this.groundTier(gid)), change = 0;
+    if (meter >= 3 && gi < GROUND_TIERS.length - 1) { gi++; meter -= 3; change = 1; }
+    else if (meter <= -3 && gi > 0) { gi--; meter += 3; change = -1; }
+    meter = Math.max(-3, Math.min(3, meter));
+    D.grounds[gid] = GROUND_TIERS[gi]; D.groundMeter[gid] = meter;
+    const ground = { club: gid, change, pts, tier: GROUND_TIERS[gi], stars: TIER_STARS[GROUND_TIERS[gi]], meter };
     D.cup = null;
     if (champions && isTopDiv(div)) D.careerStats.trophies++;
     if (promoted) D.careerStats.promotions = (D.careerStats.promotions || 0) + 1;
@@ -524,7 +579,12 @@ export class Career {
     D.leagues = Object.fromEntries(DIV_IDS.map((d) => [d, newLeague(ids(d))]));
     D.seasonStats = { apps: 0, goals: 0, assists: 0, ratingSum: 0, cleanSheets: 0 };
     D.scorers = {}; D.news = null;   // new season: fresh Golden Boot race and news
+    if (ground.change) {             // …which opens with the stadium story
+      const t = teamById(gid), st = '★'.repeat(Math.floor(ground.stars)) + (ground.stars % 1 ? '½' : '');
+      D.news = { season: D.season, gw: 0, seen: false, stories: [{ kind: ground.change > 0 ? 'star' : 'upset', head: ground.change > 0 ? 'STADIUM UPGRADE!' : 'STADIUM CUT BACK', teams: [gid],
+        text: ground.change > 0 ? `After a great season ${t.name} have made their ground bigger: ${TIER_INFO[ground.tier].toLowerCase()} (${st}).` : `After a bad season ${t.name} have had to make their ground smaller: ${TIER_INFO[ground.tier].toLowerCase()} (${st}).` }] };
+    }
     this.save();
-    return { pos, champions, promoted, relegated, up, down, joined: join ? join.id : null };
+    return { pos, champions, promoted, relegated, up, down, joined: join ? join.id : null, ground };
   }
 }

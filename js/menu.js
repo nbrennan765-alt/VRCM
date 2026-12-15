@@ -561,9 +561,14 @@ export class Menu {
     // ---------- career hub ----------
     if (this.screen === 'hub' && C) {
       badge(C.club, 40, 20, 136);
-      text(C.clubName, 186, 64, 44, '#fff', 'left', '900');
-      text(`${C.divName} · Season ${C.season} · GW ${Math.min(38, C.week + 1)}/38 · ${ord(C.position)}${C.goingUp ? ' (promotion zone)' : C.goingDown ? ' (relegation zone)' : ''}`, 188, 112, 24, C.goingUp ? '#86efac' : C.goingDown ? '#fca5a5' : '#93c5fd');
-      text(`${st.name || 'Player'} · ${C.posName} · ${C.overall} overall · ${C.points} upgrade point${C.points === 1 ? '' : 's'}`, 188, 146, 24, '#e0e7ff');
+      textFit(C.clubName, 186, 64, 556, 44, '#fff', 'left', '900');
+      textFit(`${C.divName} · Season ${C.season} · GW ${Math.min(38, C.week + 1)}/38 · ${ord(C.position)}${C.goingUp ? ' (promotion zone)' : C.goingDown ? ' (relegation zone)' : ''}`, 188, 112, 556, 24, C.goingUp ? '#86efac' : C.goingDown ? '#fca5a5' : '#93c5fd', 'left', '400');
+      textFit(`${st.name || 'Player'} · ${C.posName} · ${C.overall} overall · ${C.points} upgrade point${C.points === 1 ? '' : 's'}`, 188, 146, 556, 24, '#e0e7ff', 'left', '400');
+      // 0.5: your squad (everyone's ratings) and your stadium (grows with good seasons)
+      btn('Squad', CW - 56 - 214, 22, 214, 64, () => { this.squadTab = 'mine'; this.go('squad'); }, { size: 26 });
+      btn('', CW - 56 - 214, 96, 214, 64, () => this.go('ground'), { size: 1 });
+      text('Stadium', CW - 56 - 107, 116, 24, '#fff', 'center', '800');
+      drawStars(g, C.ground.stars, CW - 56 - 107 - 4 * 6.5 * 1.15, 142, 6.5);
       if (C.next || C.cupTie) {
         const nx = 56, ny = 186, N = C.cupTie || C.next;
         g.fillStyle = C.cupTie ? 'rgba(250,204,21,0.16)' : 'rgba(255,255,255,0.08)'; round(g, nx, ny, CW - 112, 150, 18); g.fill();
@@ -624,6 +629,64 @@ export class Menu {
       });
       backTo('hub');
     }
+    // ---------- SQUAD: every player's rating (0.5) ----------
+    if (this.screen === 'squad' && C) {
+      const opp = this.squadTab === 'opp' && C.oppSquad, S = opp ? C.oppSquad : C.squad;
+      textFit(S.team.name, 56, 58, 520, 44, '#fff', 'left', '900');
+      text(`Team rating ${S.strength} · average player ${Math.round(S.players.reduce((a, p) => a + p.rating, 0) / 11)}`, 58, 100, 22, '#93c5fd', 'left', '600');
+      badge(S.team, 548, 20, 96);
+      btn('Your team', CW - 56 - 330, 24, 160, 60, () => { this.squadTab = 'mine'; this.draw(); }, { selected: !opp, size: 22 });
+      if (C.oppSquad) btn(`v ${C.oppSquad.team.short}`, CW - 56 - 160, 24, 160, 60, () => { this.squadTab = 'opp'; this.draw(); }, { selected: !!opp, size: 22 });
+      const LC = { GK: '#ca8a04', LB: '#2563eb', CB: '#2563eb', RB: '#2563eb', CM: '#16a34a', CDM: '#16a34a', LW: '#dc2626', ST: '#dc2626', RW: '#dc2626' };
+      const rc = (r) => (r >= 85 ? '#facc15' : r >= 75 ? '#22c55e' : r >= 65 ? '#60a5fa' : '#94a3b8');
+      text('#', 92, 140, 18, '#93c5fd', 'right', '700'); text('Pos', 140, 140, 18, '#93c5fd', 'center', '700'); text('Player', 190, 140, 18, '#93c5fd', 'left', '700'); text('Rating', CW - 76, 140, 18, '#93c5fd', 'right', '700');
+      S.players.forEach((p, i) => {
+        const y = 156 + i * 39;
+        if (p.you) { g.fillStyle = 'rgba(253,224,71,0.22)'; round(g, 44, y, CW - 88, 36, 10); g.fill(); }
+        else if (i % 2) { g.fillStyle = 'rgba(255,255,255,0.05)'; round(g, 44, y, CW - 88, 36, 10); g.fill(); }
+        text(String(p.num), 92, y + 19, 20, '#fff', 'right', '800');
+        g.fillStyle = LC[p.pos] || '#475569'; round(g, 112, y + 6, 56, 24, 8); g.fill();
+        text(p.pos, 140, y + 19, 16, '#fff', 'center', '800');
+        text(p.you ? `${p.name} (YOU)` : p.name, 190, y + 19, 22, p.you ? '#fde047' : '#fff', 'left', p.you ? '900' : '600');
+        if (p.star) text('★ STAR PLAYER', 470, y + 19, 16, '#facc15', 'left', '800');
+        // rating bar + number
+        g.fillStyle = 'rgba(255,255,255,0.1)'; round(g, 640, y + 12, 220, 12, 6); g.fill();
+        g.fillStyle = rc(p.rating); round(g, 640, y + 12, 220 * Math.max(0.05, (p.rating - 40) / 59), 12, 6); g.fill();
+        g.fillStyle = rc(p.rating); round(g, CW - 136, y + 3, 60, 30, 8); g.fill();
+        text(String(p.rating), CW - 106, y + 19, 22, '#0b1220', 'center', '900');
+      });
+      backTo('hub');
+    }
+    // ---------- YOUR STADIUM (0.5): grows after good seasons, shrinks after bad ones ----------
+    if (this.screen === 'ground' && C) {
+      const G0 = C.ground, ladder = [['tiny', 'Tiny', 1], ['compact', 'Compact', 1.5], ['small', 'Small', 2], ['mid', 'Medium', 3], ['big', 'Big', 4], ['elite', 'Super', 5]];
+      title('Your stadium', G0.name);
+      drawStars(g, G0.stars, 66, 196, 17);
+      text(G0.info, 310, 198, 24, '#fff', 'left', '700');
+      // the 6 sizes, yours lit up
+      ladder.forEach(([id, name, stars], i) => {
+        const x = 56 + i * 152, y = 236, on = id === G0.tier;
+        g.fillStyle = on ? 'rgba(250,204,21,0.25)' : 'rgba(255,255,255,0.07)'; round(g, x, y, 140, 76, 12); g.fill();
+        if (on) { g.strokeStyle = '#facc15'; g.lineWidth = 3; round(g, x, y, 140, 76, 12); g.stroke(); }
+        text(name, x + 70, y + 26, 20, on ? '#fde047' : '#cbd5e1', 'center', '800');
+        drawStars(g, stars, x + 18, y + 54, 8);
+      });
+      // the meter: -3 (shrinks) … +3 (grows)
+      const mx = 120, mw = CW - 240, my = 372, m = G0.meter;
+      text('SHRINKS', mx - 10, my - 18, 16, '#fca5a5', 'left', '900'); text('GROWS', mx + mw + 10, my - 18, 16, '#86efac', 'right', '900');
+      for (let k = 0; k < 6; k++) { g.fillStyle = k < 3 ? `rgba(239,68,68,${0.25 + (2 - k) * 0.15})` : `rgba(34,197,94,${0.25 + (k - 3) * 0.15})`; g.fillRect(mx + (k * mw) / 6 + 2, my, mw / 6 - 4, 20); }
+      const px = mx + ((m + 3) / 6) * mw;
+      g.fillStyle = '#fff'; g.beginPath(); g.moveTo(px, my - 4); g.lineTo(px - 10, my - 18); g.lineTo(px + 10, my - 18); g.closePath(); g.fill();
+      g.fillRect(px - 2, my - 4, 4, 28);
+      text(`Stadium points: ${m > 0 ? '+' : ''}${m}`, CW / 2, my + 52, 24, '#fff', 'center', '800');
+      text(G0.tier === 'elite' && m >= 0 ? 'It is already the biggest size there is!' : G0.tier === 'tiny' && m <= 0 ? 'It can\'t get any smaller.' : m >= 0 ? `${3 - m} more point${3 - m === 1 ? '' : 's'} and it grows a size!` : `Lose ${3 + m} more point${3 + m === 1 ? '' : 's'} and it shrinks a size.`,
+        CW / 2, my + 86, 22, m >= 0 ? '#86efac' : '#fca5a5', 'center', '700');
+      if (C.week >= 1) text(`If the season ended now: ${G0.ifNow > 0 ? '+' : ''}${G0.ifNow} (you are ${ord(C.position)})`, CW / 2, my + 120, 20, '#93c5fd', 'center', '600');
+      text('Points at the end of each season:', 58, 546, 20, '#facc15', 'left', '800');
+      text('Champions +3 · Top 4 +2 · Top 8 +1 · 9th–14th 0 · 15th–17th −1 · Bottom 3 −2 · Win the cup +1', 58, 576, 18, '#e0e7ff', 'left', '600');
+      backTo('hub');
+    }
+
     // ---------- TRANSFER MARKET (0.5) ----------
     if (this.screen === 'transfers' && C) {
       const M = C.market, W = C.window, divName = (d) => divById(d).name;

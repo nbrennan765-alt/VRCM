@@ -28,7 +28,7 @@ import { Ceremony } from './ceremony.js';
 import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match, DIFFICULTY, levelStrength, teamStyle } from './match.js';
-import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf } from './career.js';
+import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf, TIER_STARS, TIER_INFO, groundPoints } from './career.js';
 import { TEAMS, teamById, homeKit, awayKit, venueTier, badgeCanvas, stadiumStars, DIV_IDS, COUNTRIES, countryOfDiv, isTopDiv, divById } from './teams.js';
 import { Voice } from './voice.js';
 import { Flares } from './flares.js';
@@ -628,7 +628,15 @@ function careerSummary() {
     cupTie: career.cupTie(), cup: career.myCup, cupNext: !!(D.cup && !career.myCup), inCup: career.inCup, difficulty: D.difficulty || 'expert', levels: DIFFICULTY,
     posName: positionById(D.player.pos).name, overall: overall(D.player), points: D.player.points, attrs: D.player.attrs, stats: D.seasonStats,
     news: D.news && D.news.season === D.season ? D.news : null, big: bigGame(),
-    window: career.transferWindow, market: marketView(), joining: career.joining, transfers: D.transfers || [] };
+    window: career.transferWindow, market: marketView(), joining: career.joining, transfers: D.transfers || [],
+    squad: mySquad(), oppSquad: (() => { const o = (career.cupTie() || next || {}).opponent; return o ? { team: o, players: career.squad(o.id), strength: D.strengths[o.id] } : null; })(),
+    ground: { name: club.ground || `${club.name} Stadium`, tier: career.groundTier(club.id), stars: career.groundStars(club.id), meter: career.groundMeter,
+      info: TIER_INFO[career.groundTier(club.id)], ifNow: groundPoints(pos, false) } };
+}
+// your club's squad with YOU in your position (your rating = your overall)
+function mySquad() {
+  const D = career.data, slot = positionById(D.player.pos).slot;
+  return { team: career.club, strength: D.strengths[D.club], players: career.squad(D.club).map((p) => p.slot === slot ? { ...p, name: prefs.name || 'You', rating: overall(D.player), you: true, star: false } : p) };
 }
 // where a country's cup final is played (its biggest ground)
 function finalGround(C) { const t = teamById(C.final); return t.ground || `${t.name}'s ground`; }
@@ -675,13 +683,15 @@ function startLockerRoom() {
   const cupTie = career.cupTie(), fx = cupTie || career.nextFixture(); if (!fx) return;
   const club = career.club, D = career.data, kit = homeKit(club), mySlot = positionById(D.player.pos).slot;
   const surname = (n) => n.split(' ').slice(1).join(' ') || n;
+  const rated = career.squad(club.id);
   const shirts = squadOf(club.id).map((p, slot) => {
     const you = slot === mySlot, name = you ? (prefs.name || 'You') : surname(p.name), num = NUMBERS[slot];
-    return { you, num, name, slot, canvas: hangingShirt(slot === 0 ? { ...KEEPER_KIT } : kit, name, num) };
+    return { you, num, name, slot, rating: you ? overall(D.player) : rated[slot].rating, canvas: hangingShirt(slot === 0 ? { ...KEEPER_KIT } : kit, name, num) };
   });
   const opp = fx.opponent, style = TEAM_STYLES[opp.style] || TEAM_STYLES.balanced, trait = TEAM_TRAITS[opp.trait];
   const T = career.sortedTable(D.divs[opp.id]), oppPos = T.findIndex((r) => r.team.id === opp.id) + 1;
-  const plan = [style.name, trait ? trait.name : 'No weak spots', `Team rating ★ ${D.strengths[opp.id]}`];
+  const danger = career.squad(opp.id).reduce((a, p) => (p.rating > a.rating ? p : a));
+  const plan = [style.name, trait ? trait.name : 'No weak spots', `Team rating ★ ${D.strengths[opp.id]}`, `Danger man: #${danger.num} ${danger.name.split(' ').slice(1).join(' ')} (${danger.rating})`];
   if (oppPos > 0 && D.week > 0) plan.push(`${oppPos}${oppPos === 1 ? 'st' : oppPos === 2 ? 'nd' : oppPos === 3 ? 'rd' : 'th'} in the ${divById(D.divs[opp.id]).short}`);
   const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
   const line = cupTie ? `${career.cupName} · ${cupTie.round}` : `Gameweek ${fx.week} · ${fx.isHome ? 'Home' : 'Away'}`;
@@ -753,7 +763,7 @@ function trophyWon(res) {
 function startCeremony(T) {
   const club = career.club, kit = homeKit(club);
   const venue = T.kind === 'cup' ? teamById((COUNTRIES.find((c) => c.id === T.country) || career.country).final) : club;   // the cup is lifted at the final's ground
-  loadMap('stadium', false, { team: venue, tier: venueTier(venue) });
+  loadMap('stadium', false, { team: venue, tier: career.groundTier(venue.id) });
   CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false;
   const mats = kitMats(kit), gkMats = kitMats({ ...KEEPER_KIT, badge: kit.badge }), mySlot = positionById(career.data.player.pos).slot;
   const mates = [];
@@ -823,7 +833,7 @@ function startTraining(big) {
   const club = career.club, opp = fx.opponent, half = CONFIG.pitch.length / 2;
   const homeTeam = cupTie && cupTie.final ? teamById(career.cupCountry.final) : fx.isHome ? club : opp;
   G.weAreHome = !!fx.isHome;
-  loadMap('stadium', false, { team: homeTeam, tier: venueTier(homeTeam), away: fx.isHome ? opp : club, awayEnd: fx.isHome ? 1 : -1 });
+  loadMap('stadium', false, { team: homeTeam, tier: career.groundTier(homeTeam.id), away: fx.isHome ? opp : club, awayEnd: fx.isHome ? 1 : -1 });
   CONFIG.role = 'outfield';   // everyone shoots in training (keepers too)
   // your own keeper in goal
   const kit = homeKit(club);
@@ -925,7 +935,7 @@ function beginMatch() {
   const awayTeam = fx.isHome ? opp : club;
   G.weAreHome = !!fx.isHome;
   // away fans sit behind the goal the AWAY team defends (your team always attacks +x)
-  loadMap('stadium', false, { team: homeTeam, tier: venueTier(homeTeam), away: awayTeam, awayEnd: fx.isHome ? 1 : -1 });
+  loadMap('stadium', false, { team: homeTeam, tier: career.groundTier(homeTeam.id), away: awayTeam, awayEnd: fx.isHome ? 1 : -1 });
   // your career stats drive how you play
   savedRatings = { ...CONFIG.ratings, touchGain: CONFIG.feet.touchGain, radius: CONFIG.feet.radius, dash: CONFIG.move.dashBoost };
   Object.assign(CONFIG.ratings, D.player.attrs);
@@ -940,6 +950,9 @@ function beginMatch() {
     scene, kits, userSlot: pos.slot, minutes: 6, ai: DIFFICULTY[D.difficulty || 'expert'], names: [club.short, opp.short],
     styles: [{ style: club.style, trait: club.trait, id: club.id }, { style: opp.style, trait: opp.trait, id: opp.id }],   // each club plays its own way
     strengths: [levelStrength(D.strengths[club.id], DIFFICULTY[D.difficulty || 'expert'].mine), levelStrength(D.strengths[opp.id], DIFFICULTY[D.difficulty || 'expert'].theirs)],
+    // PLAYER RATINGS (0.5): every player is his own rating (the team strength above ± how much better/worse he is)
+    offsets: [club, opp].map((t) => career.squad(t.id).map((p) => p.rating - D.strengths[t.id])),
+    ratings: [club, opp].map((t) => career.squad(t.id).map((p) => p.rating)),
     onGoal: (team, sc, late) => {
       goalFx(team === 0 ? 1 : -1, late, (team === 0) === G.weAreHome ? 'home' : 'away');
       world.screen.show('GOAL!', (team === 0 ? career.club : G.match.opponent).name.toUpperCase().slice(0, 16)); G.screenHoldT = 5;

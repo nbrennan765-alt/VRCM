@@ -698,7 +698,7 @@ function lockerRoom(scene, ctx, venue) {
     const { c, g: q } = cv(512, 96);
     q.fillStyle = S.you ? '#f2c53d' : '#111827'; q.fillRect(0, 0, 512, 96);
     q.fillStyle = S.you ? '#111827' : '#ffffff'; q.font = '900 50px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle';
-    const label = `${S.num}  ${S.name.toUpperCase()}`;
+    const label = `${S.num}  ${S.name.toUpperCase()}${S.rating ? '  · ' + S.rating : ''}`;   // number, name, rating
     let fs = 50; while (q.measureText(label).width > 480 && fs > 24) { fs -= 2; q.font = `900 ${fs}px sans-serif`; }
     q.fillText(label, 256, 50);
     add(new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.26, 0.04), wood), 0, 2.44, 0.5);
@@ -762,7 +762,7 @@ function lockerRoom(scene, ctx, venue) {
     q.fillText(nm, 915, 280);
     q.font = '800 30px sans-serif'; q.fillStyle = '#1d4ed8'; q.fillText('THEY PLAY:', 730, 410);
     q.font = '600 28px sans-serif'; q.fillStyle = '#111827';
-    R.plan.slice(0, 4).forEach((t, i) => q.fillText('• ' + t, 730, 455 + i * 44));
+    R.plan.slice(0, 5).forEach((t, i) => q.fillText('• ' + t, 730, 452 + i * 42));
     q.font = '800 30px sans-serif'; q.fillStyle = '#b91c1c'; q.fillText('WIN YOUR BATTLES!', 730, 690);
     const board = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.02), new THREE.MeshStandardMaterial({ map: tex(c), roughness: 0.5 }));
     board.position.set(-hx + 0.06, 1.75, 0); board.rotation.y = Math.PI / 2; g.add(board);

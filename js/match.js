@@ -355,12 +355,13 @@ export class Match {
     for (let team = 0; team < 2; team++) {
       for (let slot = 0; slot < 11; slot++) {
         if (team === 0 && slot === opts.userSlot) continue; // that's you
-        const s = opts.strengths[team] + rnd(-3, 3);
+        // PLAYER RATINGS (0.5): each player plays to his own rating (career), else the team ± a little
+        const s = opts.strengths[team] + (opts.offsets ? opts.offsets[team][slot] : rnd(-3, 3));
         // difficulty: how sharp the OTHER team is (and on Beginner your teammates are solid)
         const ai = (opts.ai || DIFFICULTY.expert)[team === 0 ? 'mine' : 'theirs'];
         const mesh = buildPlayer(slot === 0 ? gkMats[team] : mats[team], slot, slot === 0);
         this.group.add(mesh);
-        const p = { team, slot, line: LINE[slot], gk: slot === 0, mesh, skill: s, ai,
+        const p = { team, slot, line: LINE[slot], gk: slot === 0, mesh, skill: s, ai, rating: opts.ratings ? opts.ratings[team][slot] : Math.round(s),
           // speed in line with your own jog 3.6 / sprint ~6 m/s
           speed: (4.6 + (s - 60) * 0.05) * rnd(0.96, 1.04) * ai.speed, pos: new THREE.Vector3(), vel: new THREE.Vector3(), cool: 0, phase: Math.random() * 6 };
         this.players.push(p);
