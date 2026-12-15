@@ -576,14 +576,18 @@ export class Menu {
         const head = C.position === 1 ? (C.div === 1 ? 'CHAMPIONS!' : 'CHAMPIONS — PROMOTED!') : C.goingUp ? `PROMOTED! You finished ${ord(C.position)}` : C.goingDown ? `Relegated — you finished ${ord(C.position)}` : `Season over — you finished ${ord(C.position)}`;
         text(head, CW / 2, 240, 38, C.position === 1 || C.goingUp ? '#facc15' : C.goingDown ? '#fca5a5' : '#fff', 'center', '900');
         text(`${C.stats.goals} goals · ${C.stats.assists} assists in ${C.stats.apps} games`, CW / 2, 292, 26, '#93c5fd', 'center');
-        btn(`Start season ${C.season + 1}`, 56, 356, 440, 100, () => A.newSeason(), { primary: true, sub: C.goingUp ? 'in the Premier Division' : C.goingDown ? 'in the Championship' : '' });
+        btn(`Start season ${C.season + 1}`, 56, 356, 440, 100, () => A.newSeason(), { primary: true, sub: C.joining ? `at ${C.joining.name}` : C.goingUp ? 'in the Premier Division' : C.goingDown ? 'in the Championship' : '' });
       }
       btn('League table', CW - 56 - 440, 356, 440, 100, () => { this.tableDiv = C.div; this.go('table'); }, { sub: `${ord(C.position)} · ${C.row.pts} pts` });
-      btn('Upgrade stats', 56, 470, 290, 100, () => this.go('upgrade'), { sub: `${C.points} point${C.points === 1 ? '' : 's'} to spend`, size: 32 });
+      btn('Upgrade', 56, 470, 212, 100, () => this.go('upgrade'), { sub: `${C.points} point${C.points === 1 ? '' : 's'}`, size: 30 });
       // FC NEWS: star players, upsets, the title race
-      btn(C.news && !C.news.seen ? 'FC News ●' : 'FC News', 362, 470, 300, 100, () => { A.readNews?.(); this.go('cnews'); },
-        { sub: C.news ? (C.news.stories.some((x) => x.kind === 'title') ? 'Title race · upsets · stars' : `Gameweek ${C.news.gw} · ${C.news.stories.length} stories`) : 'After your first match', selected: !!(C.news && !C.news.seen), size: 32 });
-      btn('Fixtures', 678, 470, 290, 100, () => { this.page = Math.floor(Math.min(37, C.week) / 10); this.go('fixtures'); }, { sub: `results · ${C.stats.goals} goals · ${C.stats.assists} assists`, size: 32 });
+      btn(C.news && !C.news.seen ? 'FC News ●' : 'FC News', 284, 470, 212, 100, () => { A.readNews?.(); this.go('cnews'); },
+        { sub: C.news ? (C.news.stories.some((x) => x.kind === 'title') ? 'Title race' : `${C.news.stories.length} stories`) : 'After a match', selected: !!(C.news && !C.news.seen), size: 30 });
+      // TRANSFER MARKET (0.5)
+      const M = C.market, mOpen = !!(M && !M.signed && !M.closed);
+      btn(mOpen ? 'Transfers ●' : 'Transfers', 512, 470, 212, 100, () => this.go('transfers'),
+        { sub: C.joining ? `Joining ${C.joining.short}` : mOpen ? `${M.offers.length} offers!` : C.window ? 'Window open' : C.week < 19 ? 'Opens GW 19' : 'Opens in summer', selected: mOpen, size: 30 });
+      btn('Fixtures', 740, 470, 228, 100, () => { this.page = Math.floor(Math.min(37, C.week) / 10); this.go('fixtures'); }, { sub: `${C.stats.goals} goals · ${C.stats.assists} ast`, size: 30 });
       backTo('main');
       btn(`Difficulty: ${C.levels[C.difficulty].name}`, 272, CH - 104, 290, 72, () => {
         const order = ['beginner', 'intermediate', 'expert'];
@@ -597,8 +601,8 @@ export class Menu {
       const N = C.news;
       text('FC NEWS', 56, 52, 40, '#fff', 'left', '900');
       text(N ? `Gameweek ${N.gw} · Season ${C.season}` : 'No news yet', 250, 52, 24, '#93c5fd', 'left', '600');
-      const COL = { title: '#facc15', you: '#93c5fd', star: '#86efac', upset: '#fca5a5', boot: '#fdba74' };
-      const BG = { title: 'rgba(250,204,21,0.16)', upset: 'rgba(239,68,68,0.13)', star: 'rgba(34,197,94,0.11)' };
+      const COL = { title: '#facc15', you: '#93c5fd', star: '#86efac', upset: '#fca5a5', boot: '#fdba74', transfer: '#c4b5fd' };
+      const BG = { title: 'rgba(250,204,21,0.16)', upset: 'rgba(239,68,68,0.13)', star: 'rgba(34,197,94,0.11)', transfer: 'rgba(139,92,246,0.18)' };
       if (!N) text('Play a match and the news will tell you about the star players, shock results and the title race.', 56, 140, 24, '#cbd5e1');
       (N ? N.stories : []).forEach((st, i) => {
         const y = 80 + i * 86, h = 80;
@@ -614,6 +618,72 @@ export class Menu {
         lines.forEach((ln, k) => textFit(ln, 150, y + 47 + k * 21, CW - 200, 19, '#e2e8f0', 'left', '600'));
       });
       backTo('hub');
+    }
+    // ---------- TRANSFER MARKET (0.5) ----------
+    if (this.screen === 'transfers' && C) {
+      const M = C.market, W = C.window, divName = (d) => (d === 1 ? 'Premier Division' : 'Championship');
+      text('TRANSFER MARKET', 56, 50, 40, '#fff', 'left', '900');
+      text(W ? (W.kind === 'january' ? `January window · ${W.left} gameweek${W.left === 1 ? '' : 's'} left` : `Summer window · pick your club for season ${C.season + 1}`) : 'The window is closed', 58, 92, 22, W ? '#86efac' : '#fca5a5', 'left', '700');
+      badge(C.club, CW - 56 - 64, 22, 64);
+      text(`You: ${C.overall} overall · ${C.posName}`, CW - 56 - 76, 48, 20, '#e0e7ff', 'right', '700');
+      text(C.clubName, CW - 56 - 76, 76, 20, '#93c5fd', 'right', '600');
+      const panel = (y, h) => { g.fillStyle = 'rgba(255,255,255,0.07)'; round(g, 56, y, CW - 112, h, 18); g.fill(); };
+      if (!W || !M) {
+        panel(130, 250);
+        text('Clubs can only sign you in a transfer window:', 90, 180, 26, '#fff', 'left', '800');
+        text('• JANUARY: after Gameweek 19 (open for 3 gameweeks)', 90, 232, 24, '#e0e7ff');
+        text('• SUMMER: when the season is over', 90, 274, 24, '#e0e7ff');
+        text('3 clubs make you an offer: one from each league and one more.', 90, 330, 22, '#93c5fd');
+        text('Play well (goals, assists, upgrades) and bigger clubs come in for you!', 90, 360, 22, '#93c5fd');
+        const moves = C.transfers.slice(-3).reverse();
+        if (moves.length) {
+          text('Your moves', 90, 420, 24, '#facc15', 'left', '900');
+          moves.forEach((mv, i) => { const f = teamById(mv.from), t = teamById(mv.to); text(`Season ${mv.season}: ${f.name}  ➜  ${t.name}`, 90, 458 + i * 34, 22, '#e0e7ff'); });
+        }
+      } else if (M.signed || M.closed) {
+        panel(130, 320);
+        const t = M.signed;
+        if (t) {
+          badge(t, CW / 2 - 90, 150, 180);
+          text('DONE DEAL!', CW / 2, 372, 44, '#facc15', 'center', '900');
+          text(M.kind === 'summer' ? `You join ${t.name} when season ${C.season + 1} starts` : `You play for ${t.name} now · ${divName(C.div)}`, CW / 2, 420, 26, '#fff', 'center', '700');
+        } else {
+          badge(C.club, CW / 2 - 70, 160, 140);
+          text(`You are staying at ${C.clubName}`, CW / 2, 350, 32, '#fff', 'center', '900');
+          text('New offers come in the next window', CW / 2, 396, 22, '#93c5fd', 'center', '600');
+        }
+      } else {
+        text('These clubs want to sign you:', 56, 136, 24, '#fff', 'left', '800');
+        M.offers.forEach((o, i) => {
+          const w = 296, x = 56 + i * (w + 16), y = 156, h = 420, t = o.team;
+          g.fillStyle = o.div === 1 ? 'rgba(250,204,21,0.12)' : 'rgba(96,165,250,0.12)'; round(g, x, y, w, h, 18); g.fill();
+          badge(t, x + w / 2 - 55, y + 10, 110);
+          textFit(t.name, x + w / 2, y + 146, w - 24, 26, '#fff', 'center', '900');
+          text(divName(o.div), x + w / 2, y + 178, 20, o.div === 1 ? '#facc15' : '#93c5fd', 'center', '800');
+          if (M.kind === 'summer') text('next season', x + w / 2, y + 200, 16, '#cbd5e1', 'center', '600');
+          text('★'.repeat(o.stars) + '☆'.repeat(Math.max(0, 5 - o.stars)), x + w / 2, y + 228, 24, '#facc15', 'center', '700');
+          text(`Team rating ${o.strength}`, x + w / 2, y + 258, 20, '#e0e7ff', 'center', '700');
+          textFit(o.style, x + w / 2, y + 284, w - 24, 18, '#93c5fd', 'center', '600');
+          // why they want you (two lines)
+          g.font = '600 17px sans-serif';
+          const words = o.why.split(' '), lines = [''];
+          for (const wd of words) { const tt = lines[lines.length - 1] ? lines[lines.length - 1] + ' ' + wd : wd; if (g.measureText(tt).width > w - 30 && lines.length < 2) lines.push(wd); else lines[lines.length - 1] = tt; }
+          lines.forEach((ln, k) => textFit(ln, x + w / 2, y + 314 + k * 21, w - 24, 17, '#e2e8f0', 'center', '600'));
+          btn('Sign', x + 24, y + h - 54 - 14, w - 48, 54, () => { this.offerPick = t.id; this.go('signconfirm'); }, { primary: true, size: 28 });
+        });
+        btn(`Stay at ${C.club.short}`, CW - 56 - 300, CH - 104, 300, 72, () => { A.stayPut(); this.draw(); }, { size: 26 });
+      }
+      backTo('hub');
+    }
+    if (this.screen === 'signconfirm' && C) {
+      const t = teamById(this.offerPick), M = C.market;
+      if (!t || !M) { this.go('transfers'); return; }
+      title(`Sign for ${t.name}?`, M.kind === 'summer' ? `You join them when season ${C.season + 1} starts` : 'You play for them from your next match');
+      badge(C.club, 200, 200, 170); badge(t, CW - 370, 200, 170);
+      text('➜', CW / 2, 290, 90, '#facc15', 'center', '900');
+      text(C.club.name, 285, 400, 22, '#cbd5e1', 'center', '700'); text(t.name, CW - 285, 400, 22, '#fff', 'center', '800');
+      btn('Yes, sign!', CW - 56 - 400, 460, 400, 100, () => { A.signFor(t.id); this.go('transfers'); }, { primary: true, size: 34 });
+      btn('No', 56, 460, 300, 100, () => this.go('transfers'), { size: 32 });
     }
     if (this.screen === 'resetconfirm') {
       title('Start a new career?', 'Your current career will be deleted');
@@ -723,7 +793,14 @@ export class Menu {
       text(`Goals ${F.goals} · Assists ${F.assists}${F.clean ? ' · Clean sheet' : ''}`, 90, 378, 26, '#e0e7ff', 'left', '600');
       text(`+${F.earned} upgrade points${F.coins ? `  ·  +${F.coins} coins` : ''}`, 90, 424, 28, '#facc15', 'left', '800');
       text(`League position: ${ord(F.position)}`, CW - 90, 330, 28, '#fff', 'right', '800');
-      btn('Continue', CW - 56 - 300, CH - 104, 300, 72, () => this.go('hub'), { primary: true, size: 30 });
+      const TR = F.trophy && !F.trophy.done ? F.trophy : null;
+      if (TR) {   // you won something: CHAMPIONS / FC CUP WINNERS / PROMOTED
+        g.fillStyle = 'rgba(250,204,21,0.2)'; round(g, 56, 470, CW - 112, 110, 18); g.fill();
+        text(TR.kind === 'promoted' ? 'PROMOTED!' : TR.kind === 'cup' ? 'FC CUP WINNERS!' : 'CHAMPIONS!', 90, 512, 40, '#facc15', 'left', '900');
+        text(TR.kind === 'promoted' ? 'Go and celebrate with the fans' : `Go and lift the ${TR.label} trophy`, 92, 554, 22, '#fff', 'left', '600');
+        btn(TR.kind === 'promoted' ? 'Celebrate!' : 'Lift the trophy!', CW - 56 - 360, 484, 330, 82, () => A.liftTrophy(), { primary: true, size: 32 });
+      }
+      btn('Continue', CW - 56 - 300, CH - 104, 300, 72, () => this.go('hub'), { primary: !TR, size: 30 });
       btn('Upgrade stats', 56, CH - 104, 300, 72, () => this.go('upgrade'), { size: 28 });
     }
 

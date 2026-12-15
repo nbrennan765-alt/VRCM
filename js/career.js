@@ -405,6 +405,75 @@ export class Career {
     return { up: champ.slice(0, UP_DOWN).map((r) => r.team.id), down: prem.slice(-UP_DOWN).map((r) => r.team.id) };
   }
 
+  // ---------- TRANSFER MARKET (0.5) ----------
+  // Two windows a season: JANUARY (after Gameweek 19, open for 3 gameweeks) and the SUMMER
+  // (when the season is over). Each window, 3 clubs come in for you: one from the Premier
+  // Division, one from the Championship and one more. The better you are (overall + goals),
+  // the bigger the clubs. January: you play for your new club from the next match.
+  // Summer: you join them when the new season starts.
+  get transferWindow() {
+    const D = this.data;
+    if (this.seasonOver) return { kind: 'summer', key: `${D.season}-summer`, name: 'Summer window', left: 0 };
+    if (D.week >= 19 && D.week < 22) return { kind: 'january', key: `${D.season}-jan`, name: 'January window', left: 22 - D.week };
+    return null;
+  }
+  // the transfer state for the open window (made the first time you look)
+  get market() {
+    const W = this.transferWindow, D = this.data;
+    if (!W) return null;
+    if (!D.transfer || D.transfer.key !== W.key) { D.transfer = { key: W.key, kind: W.kind, offers: this.makeOffers(W), signed: null, closed: false }; this.save(); }
+    return D.transfer;
+  }
+  // a club signed in the summer window, waiting for the new season
+  get joining() {
+    const T = this.data.transfer;
+    return T && T.kind === 'summer' && T.key === `${this.data.season}-summer` && T.signed ? teamById(T.signed) : null;
+  }
+  // which division a club will play in (in the summer: after promotion + relegation)
+  divNext(id, W = this.transferWindow) {
+    if (!W || W.kind !== 'summer') return this.data.divs[id];
+    const { up, down } = this.movers();
+    return up.includes(id) ? 1 : down.includes(id) ? 2 : this.data.divs[id];
+  }
+  makeOffers(W) {
+    const D = this.data, ovr = overall(D.player);
+    const level = ovr + 4 + Math.min(8, Math.floor((D.seasonStats.goals + D.seasonStats.assists) / 3));   // goals + assists get you noticed
+    const pool = TEAMS.filter((t) => t.id !== D.club).map((t) => ({ id: t.id, div: this.divNext(t.id, W), fit: Math.abs(D.strengths[t.id] - level) + Math.random() * 7 }));
+    const best = (list) => list.sort((a, b) => a.fit - b.fit)[0];
+    const picks = [];
+    for (const div of [1, 2]) { const b = best(pool.filter((p) => p.div === div)); if (b) picks.push(b); }
+    const more = best(pool.filter((p) => !picks.includes(p))); if (more) picks.push(more);
+    return picks.sort((a, b) => a.div - b.div || D.strengths[b.id] - D.strengths[a.id]).map((p) => {
+      const s = D.strengths[p.id];
+      const why = s >= ovr + 8 ? (p.div === 1 ? 'A Prem club. They think you can be a star.' : 'They think you can become a star here.')
+        : s <= ovr - 4 ? 'You would be their best player.' : 'They want you in their starting XI.';
+      return { id: p.id, div: p.div, why };
+    });
+  }
+  // sign for one of the clubs that made an offer
+  signFor(id) {
+    const T = this.market, D = this.data;
+    if (!T || T.signed || T.closed || !T.offers.some((o) => o.id === id)) return false;
+    T.signed = id;
+    if (T.kind === 'january') {
+      const from = D.club;
+      D.club = id;
+      (D.transfers = D.transfers || []).push({ season: D.season, week: D.week, from, to: id });
+      this.transferNews(from, id);
+    }
+    this.save();
+    return true;
+  }
+  // no thanks: stay where you are (the window shuts for you)
+  stayPut() { const T = this.market; if (T && !T.signed) { T.closed = true; this.save(); } }
+  transferNews(from, to) {
+    const D = this.data, f = teamById(from), t = teamById(to), div = D.divs[to];
+    const story = { kind: 'transfer', head: 'DONE DEAL', teams: [to, from],
+      text: `YOU have signed for ${t.name} from ${f.name}${D.divs[from] !== div ? (div === 1 ? ' and moved up to the Premier Division!' : ' and dropped into the Championship.') : '.'}` };
+    if (D.news && D.news.season === D.season) { D.news.stories = [story, ...D.news.stories].slice(0, 6); D.news.seen = false; }
+    else D.news = { season: D.season, gw: D.week, stories: [story], seen: false };
+  }
+
   // end of season: promotion + relegation, record it, start the next one
   newSeason() {
     const D = this.data, pos = this.position(), div = this.div;
@@ -425,12 +494,16 @@ export class Career {
       if (down.includes(t.id)) s -= 2;
       D.strengths[t.id] = Math.max(58, Math.min(92, s));
     }
+    // signed for a new club in the summer window: you join them now
+    const join = this.joining;
+    if (join) { (D.transfers = D.transfers || []).push({ season: D.season + 1, week: 0, from: D.club, to: join.id }); D.club = join.id; }
+    D.transfer = null;
     const ids = (d) => TEAMS.filter((t) => D.divs[t.id] === d).map((t) => t.id);
     D.season++; D.week = 0;
     D.leagues = { 1: newLeague(ids(1)), 2: newLeague(ids(2)) };
     D.seasonStats = { apps: 0, goals: 0, assists: 0, ratingSum: 0, cleanSheets: 0 };
     D.scorers = {}; D.news = null;   // new season: fresh Golden Boot race and news
     this.save();
-    return { pos, champions, promoted, relegated, up, down };
+    return { pos, champions, promoted, relegated, up, down, joined: join ? join.id : null };
   }
 }

@@ -23,12 +23,13 @@ import { Gloves } from './gloves.js';
 import { checkName } from './names.js';
 import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, BUNDLES, PAYMENTS_ON, localCurrency, bootDesignById } from './shop.js';
 import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } from './ids.js';
-import { buildPlayer, kitMats, SKINS, HAIRS } from './match.js';
+import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS } from './match.js';
+import { Ceremony } from './ceremony.js';
 import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match, DIFFICULTY, levelStrength, teamStyle } from './match.js';
-import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup } from './career.js';
-import { TEAMS, teamById, homeKit, awayKit, venueTier } from './teams.js';
+import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf } from './career.js';
+import { TEAMS, teamById, homeKit, awayKit, venueTier, badgeCanvas, stadiumStars } from './teams.js';
 import { Voice } from './voice.js';
 import { Flares } from './flares.js';
 
@@ -63,6 +64,7 @@ let ballReady = false; // the ball is created just below
 var avatarReady = false; // (var: set once settings + career are loaded; the mirror avatar needs both)
 // map ids: 'starter', 'stadium', … or 'home:<club id>' for a club's own stadium
 function loadMap(id, remember = true, venue = null) {
+  clearScenes();
   if (world) disposeWorld(scene, world);
   flares.clear();
   if (!venue && id.startsWith('home:')) {
@@ -70,7 +72,7 @@ function loadMap(id, remember = true, venue = null) {
     if (t) venue = { team: t, tier: venueTier(t) }; else id = 'starter';
   }
   world = buildWorld(scene, id, venue);
-  if (venue) world.id = 'home:' + venue.team.id;
+  if (venue) world.id = venue.room ? 'locker' : 'home:' + venue.team.id;
   // some maps change the ball (snow: orange ball, slower rolling, less bounce)
   Object.assign(CONFIG.ball, BALL_DEFAULTS, world.ballFeel || {});
   renderer.toneMappingExposure = world.exposure;
@@ -298,6 +300,11 @@ const menu = new Menu(scene, {
   quitMatch: () => { stopMatch(); menu.go('hub'); },
   upgrade: (a) => { career.upgrade(a); },
   newSeason: () => { G.seasonEnd = career.newSeason(); menu.draw(); },
+  // transfer market (0.5)
+  signFor: (id) => career.signFor(id),
+  stayPut: () => career.stayPut(),
+  // title celebrations (0.5)
+  liftTrophy: () => { if (G.fulltime && G.fulltime.trophy) startCeremony(G.fulltime.trophy); },
 });
 // ---------- online (0.2) ----------
 if (prefs.region !== 'eu' && prefs.region !== 'na') prefs.region = defaultRegion();
@@ -543,7 +550,9 @@ function frame(dt, cam = camera, draw = true) {
   if (G.mode === 'vr') stepVR(dt);
   else if (G.mode === 'desktop') stepDesktop(dt);
   if (G.mode !== 'menu') online.update(dt);
-  else { // menu: slow orbit camera
+  if (G.mode !== 'menu' && G.room) roomStep(dt);
+  if (G.mode !== 'menu' && G.ceremony) ceremonyStep(dt);
+  if (G.mode === 'menu') { // menu: slow orbit camera
     const a = G.time * 0.05;
     rig.rotation.y = 0;
     rig.position.set(Math.sin(a) * 40, 0, Math.cos(a) * 30);
@@ -572,6 +581,10 @@ function frame(dt, cam = camera, draw = true) {
     // standing height: from calibration in VR, 1.7 m in test mode
     const h = G.mode === 'vr' ? (calib.data.headY || Math.max(1.4, camera.position.y)) : 1.7;
     legs.update(headWorld, G.bodyYaw, h, feet);
+  }
+  // holding the trophy in VR: your controllers are your hands, so hide the boots and legs
+  if (G.ceremony && G.mode === 'vr' && (G.ceremony.state === 'held' || G.ceremony.state === 'lifted')) {
+    feet.left.mesh.visible = feet.right.mesh.visible = false; legs.visible = false;
   }
   if (draw) renderer.render(scene, cam);
 }
@@ -613,7 +626,8 @@ function careerSummary() {
     goingUp: movers.up.includes(D.club), goingDown: movers.down.includes(D.club), last: D.history[D.history.length - 1] || null,
     cupTie: career.cupTie(), cup: D.cup, inCup: career.inCup, difficulty: D.difficulty || 'expert', levels: DIFFICULTY,
     posName: positionById(D.player.pos).name, overall: overall(D.player), points: D.player.points, attrs: D.player.attrs, stats: D.seasonStats,
-    news: D.news && D.news.season === D.season ? D.news : null, big: bigGame() };
+    news: D.news && D.news.season === D.season ? D.news : null, big: bigGame(),
+    window: career.transferWindow, market: marketView(), joining: career.joining, transfers: D.transfers || [] };
 }
 function matchLine() {
   const m = G.match, c = career.club, o = m.opponent;
@@ -635,9 +649,171 @@ function bigGame() {
   if ((D.week >= 4 && pos(opp.id) <= 4) || (D.strengths[opp.id] || 0) >= 80) return { kind: 'top', label: `Big game v ${opp.name}` };
   return null;
 }
-function startMatch() {
+// Career matches: LOCKER ROOM first (0.5), then team training (big games only), then the match
+function startMatch(fromRoom = false) {
+  if (!fromRoom) { startLockerRoom(); return; }
   if (!G.training) { const big = bigGame(); if (big) { startTraining(big); return; } }
   beginMatch();
+}
+// clean up the locker room / ceremony / training props (called whenever the map changes)
+function clearScenes() {
+  if (!G) return;   // (first map load happens before G exists)
+  if (G.room) { for (const m of G.room.mates) scene.remove(m.mesh); G.room = null; }
+  if (G.ceremony) { G.ceremony.dispose(); G.ceremony = null; }
+  if (G.training) { scene.remove(G.training.keeper); G.training = null; }
+}
+const KEEPER_KIT = { shirt: '#22c55e', shorts: '#111827', trim: '#14532d', second: '#16a34a', pattern: 'pin' };
+
+// ---------- LOCKER ROOM (0.5) ----------
+// Your club's dressing room before every career match: your shirt (your name + number) on the
+// middle peg, team-mates sitting on the benches or looking at the tactics board, the plan for
+// today's opponent on the board. Walk out of the door (or press A) to go to the pitch.
+function startLockerRoom() {
+  const cupTie = career.cupTie(), fx = cupTie || career.nextFixture(); if (!fx) return;
+  const club = career.club, D = career.data, kit = homeKit(club), mySlot = positionById(D.player.pos).slot;
+  const surname = (n) => n.split(' ').slice(1).join(' ') || n;
+  const shirts = squadOf(club.id).map((p, slot) => {
+    const you = slot === mySlot, name = you ? (prefs.name || 'You') : surname(p.name), num = NUMBERS[slot];
+    return { you, num, name, slot, canvas: hangingShirt(slot === 0 ? { ...KEEPER_KIT } : kit, name, num) };
+  });
+  const opp = fx.opponent, style = TEAM_STYLES[opp.style] || TEAM_STYLES.balanced, trait = TEAM_TRAITS[opp.trait];
+  const T = career.sortedTable(D.divs[opp.id]), oppPos = T.findIndex((r) => r.team.id === opp.id) + 1;
+  const plan = [style.name, trait ? trait.name : 'No weak spots', `Team rating ★ ${D.strengths[opp.id]}`];
+  if (oppPos > 0 && D.week > 0) plan.push(`${oppPos}${oppPos === 1 ? 'st' : oppPos === 2 ? 'nd' : oppPos === 3 ? 'rd' : 'th'} in the ${D.divs[opp.id] === 1 ? 'Prem' : 'Championship'}`);
+  const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
+  const line = cupTie ? `FC Cup · ${cupTie.round}` : `Gameweek ${fx.week} · ${fx.isHome ? 'Home' : 'Away'}`;
+  loadMap('locker', false, { team: club, room: { colours: [club.c1, club.c2], clubName: club.name, badge: badgeCanvas(club, 256), shirts,
+    oppBadge: badgeCanvas(opp, 256), oppName: opp.name, line, plan, boot: design } });
+  CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false;
+  // team-mates: six sit on the benches under their pegs, the rest stand at the tactics board
+  const mats = kitMats(kit), gkMats = kitMats({ ...KEEPER_KIT, badge: kit.badge });
+  const seats = world.seats || [], mates = [];
+  seats.forEach((seat, i) => {
+    const m = buildPlayer(seat.s.slot === 0 ? gkMats : mats, seat.s.slot, seat.s.slot === 0);
+    const sit = i < 6;
+    const pos = sit ? new THREE.Vector3(seat.x, 0, seat.z + (seat.dir > 0 ? 0.02 : -0.02)) : new THREE.Vector3(-4.55 + (i % 2) * 0.55, 0, -1.65 + (i - 6) * 1.1);
+    m.position.copy(pos);
+    m.rotation.y = sit ? (seat.dir > 0 ? 0 : Math.PI) : Math.atan2(-6.4 - pos.x, 0 - pos.z * 0.6);
+    scene.add(m);
+    mates.push({ mesh: m, pos, sit, ph: Math.random() * 6.28, baseYaw: m.rotation.y });
+  });
+  G.room = { mates, t: 0, door: world.door, fx };
+  setPlayer(0, 1.2, 0);                    // in the middle, looking at your own shirt
+  ball.place(0.9, 0.2); ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);
+  G.fulltime = null; menu.close(); loco.stop();
+  sound.crowd(world.crowd);
+  flash(`LOCKER ROOM · v ${opp.name}`, '#fde047', 4);
+}
+function roomStep(dt) {
+  const R = G.room; R.t += dt;
+  for (const m of R.mates) {
+    const { legs, arms, head } = m.mesh.userData;
+    if (m.sit) {
+      // sitting on the bench: thighs forward, shins down, elbows on knees, looking about
+      m.mesh.position.set(m.pos.x, -0.43, m.pos.z);
+      legs[0].hip.rotation.x = legs[1].hip.rotation.x = -1.5;
+      legs[0].knee.rotation.x = legs[1].knee.rotation.x = 1.5 + Math.sin(R.t * 9 + m.ph) * 0.04 * (m.ph > 4 ? 1 : 0);   // one or two tap a foot
+      arms[0].rotation.set(-0.75, 0, 0.12); arms[1].rotation.set(-0.75, 0, -0.12);
+      head.rotation.y = Math.sin(R.t * 0.35 + m.ph) * 0.55; head.rotation.x = 0.08 + Math.sin(R.t * 0.5 + m.ph) * 0.06;
+    } else {
+      // standing at the board: shifting weight, the odd stretch
+      const st = Math.max(0, Math.sin(R.t * 0.4 + m.ph * 3)) > 0.93;
+      m.mesh.position.set(m.pos.x, 0, m.pos.z);
+      m.mesh.rotation.z = Math.sin(R.t * 0.8 + m.ph) * 0.03;
+      arms[0].rotation.set(st ? -2.9 : 0, 0, st ? -0.2 : -0.1); arms[1].rotation.set(st ? -2.9 : 0, 0, st ? 0.2 : 0.1);
+      head.rotation.y = Math.sin(R.t * 0.3 + m.ph) * 0.35;
+    }
+  }
+  // through the door = out to the pitch
+  const D = R.door;
+  if (D && headWorld.x > D.x && Math.abs(headWorld.z) < D.z) leaveRoom();
+}
+function leaveRoom() {
+  if (!G.room) return;
+  for (const m of G.room.mates) scene.remove(m.mesh);
+  G.room = null;
+  startMatch(true);
+}
+
+// ---------- TITLE CELEBRATIONS (0.5) ----------
+// What did you just win? (league title on the last day, FC Cup final, promotion)
+function trophyWon(res) {
+  const club = career.club;
+  if (res.cup) return res.final && res.won ? { kind: 'cup', title: 'FC CUP WINNERS', sub: `${club.name.toUpperCase()} · SEASON ${career.data.season}`, plinth: 'FC CUP WINNERS', label: 'FC Cup' } : null;
+  if (!career.seasonOver) return null;
+  const pos = career.position(), div = career.div, up = career.movers().up.includes(club.id);
+  if (pos === 1 && div === 1) return { kind: 'prem', title: 'CHAMPIONS', sub: `PREMIER DIVISION · SEASON ${career.data.season}`, plinth: 'CHAMPIONS', label: 'Premier Division title' };
+  if (pos === 1) return { kind: 'champ', title: 'CHAMPIONS', sub: `CHAMPIONSHIP WINNERS · PROMOTED`, plinth: 'CHAMPIONS', label: 'Championship title' };
+  if (up) return { kind: 'promoted', title: 'PROMOTED', sub: `${club.name.toUpperCase()} ARE GOING UP`, label: 'promotion' };
+  return null;
+}
+function startCeremony(T) {
+  const club = career.club, kit = homeKit(club);
+  const venue = T.kind === 'cup' ? teamById('mblue') : club;   // the FC Cup is lifted at the final's ground
+  loadMap('stadium', false, { team: venue, tier: venueTier(venue) });
+  CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false;
+  const mats = kitMats(kit), gkMats = kitMats({ ...KEEPER_KIT, badge: kit.badge }), mySlot = positionById(career.data.player.pos).slot;
+  const mates = [];
+  for (let s = 0; s < 11; s++) if (s !== mySlot) mates.push(buildPlayer(s === 0 ? gkMats : mats, s, s === 0));
+  G.ceremony = new Ceremony(scene, { kind: T.kind, title: T.title, sub: T.sub, plinthText: T.plinth, colours: [club.c1, club.c2, club.alt || '#ffffff'], badge: badgeCanvas(club, 256), mates });
+  G.ceremony.info = T; G.ceremony.roarT = 0;
+  setPlayer(0, 5.5, 0);                      // facing the trophy in the centre circle
+  ball.place(3.5, 6); ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);
+  world.screen.show(T.title, club.name.toUpperCase().slice(0, 18));
+  menu.close(); loco.stop();
+  sound.crowd(1);
+  if (T.kind === 'promoted') { sound.roar(); world.celebrate(null); flares.burst(1, world.flare, 9, 14); flares.burst(-1, world.flare, 9, 14); G.ceremony.roarT = 6; }
+  flash(T.kind === 'promoted' ? `PROMOTED! ${club.name} are going up!` : `${T.title}! Walk up to the trophy and press ${G.mode === 'vr' ? 'A' : 'C'} to pick it up`, '#fde047', 5);
+}
+const handL = new THREE.Vector3(), handR = new THREE.Vector3();
+function ceremonyStep(dt) {
+  const C = G.ceremony;
+  let hands = null;
+  if (G.mode === 'vr' && (C.state === 'held' || C.state === 'lifted') && input.left.connected && input.right.connected) {
+    input.left.grip.getWorldPosition(handL); input.right.grip.getWorldPosition(handR); hands = [handL, handR];
+  }
+  const ev = C.update(dt, { head: headWorld, yaw: G.bodyYaw, hands });
+  if (ev === 'lifted') {
+    sound.roar(); sound.goal(true); world.celebrate(null);
+    flares.burst(1, world.flare, 11, 14); flares.burst(-1, world.flare, 11, 14);
+    flash(`${C.info.title}!!!`, '#fde047', 3);
+    C.roarT = 6;
+  }
+  if (C.state === 'lifted' || C.state === 'party') { C.roarT -= dt; if (C.roarT <= 0) { C.roarT = 6; sound.roar(); world.celebrate(null); } }
+}
+function endCeremony() {
+  if (!G.ceremony) return;
+  G.ceremony.dispose(); G.ceremony = null;
+  if (G.fulltime && G.fulltime.trophy) G.fulltime.trophy.done = true;
+  openMenu('hub');
+}
+// A (VR) / C (test mode) in the locker room or at a celebration
+function sceneAction() {
+  if (G.room) { leaveRoom(); return; }
+  const C = G.ceremony; if (!C) return;
+  if (C.state === 'walk') {
+    if (C.near(headWorld)) { C.grab(); flash(G.mode === 'vr' ? 'Now LIFT IT over your head!' : 'Up it goes…', '#fde047', 2); }
+    else flash('Walk up to the trophy first', '#fca5a5', 1.5);
+    return;
+  }
+  if ((C.state === 'lifted' || C.state === 'party') && C.liftedT > 3) endCeremony();
+}
+function sceneLine() {
+  const b = G.mode === 'vr' ? 'A' : 'C';
+  if (G.room) return `Walk out of the door (or press ${b}) to play`;
+  const C = G.ceremony, T = C.info;
+  if (C.state === 'walk') return C.near(headWorld) ? `Press ${b} to pick up the trophy!` : `${T.title}! Walk up to the trophy`;
+  if (C.state === 'held') return G.mode === 'vr' ? 'LIFT IT OVER YOUR HEAD! (raise both hands)' : 'Lifting the trophy…';
+  return C.liftedT > 3 ? `${T.title}! · press ${b} when you are done` : `${T.title}!`;
+}
+
+// ---------- TRANSFER MARKET (0.5): the offers, ready for the menu ----------
+function marketView() {
+  const M = career.market, D = career.data;
+  if (!M) return null;
+  return { kind: M.kind, closed: M.closed, signed: M.signed ? teamById(M.signed) : null,
+    offers: M.offers.map((o) => { const t = teamById(o.id); return { team: t, div: o.div, why: o.why, strength: D.strengths[o.id], stars: stadiumStars(t),
+      style: (TEAM_STYLES[t.style] || TEAM_STYLES.balanced).name }; }) };
 }
 function startTraining(big) {
   const cupTie = career.cupTie(), fx = cupTie || career.nextFixture(); if (!fx) return;
@@ -854,6 +1030,7 @@ function endMatch() {
     goals: m.userStats.goals, assists: m.userStats.assists, earned: res.earned, clean: res.clean, position: career.position(),
     cup: res.cup ? { round: res.round, won: res.won, pens: res.pens, final: res.final } : null };
   G.fulltime.coins = 0; // coins now come once a day (see dailyCoins), not per match
+  G.fulltime.trophy = trophyWon(res);   // won something? the full-time screen offers the celebration
   stopMatch();
   openMenu('fulltime');
 }
@@ -904,6 +1081,7 @@ function stepVR(dt) {
   const carry = carrying();
 
   if (G.match && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) G.match.callForBall();
+  else if ((G.room || G.ceremony) && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) sceneAction();
   if (nearStore() && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) openMenu('shop');
 
   // --- goalkeepers: Y switches between gloves and feet ---
@@ -1083,6 +1261,7 @@ function stepDesktop(dt) {
 
   if (ev.reset && !G.match) ballToFeet();
   if (ev.call && G.match) G.match.callForBall();
+  else if (ev.call && (G.room || G.ceremony)) sceneAction();
   if (ev.call && nearStore() && !menu.isOpen) openMenu('shop');
   if (ev.kick !== null) desktopKick(ev.kick);
   physics(dt, true);
@@ -1142,7 +1321,7 @@ function physics(dt, withFeet) {
   }
   if (gloves.held) gloves.carry(ball);
   if (G.training) trainingStep(dt);
-  else if (!G.match && !world.arena && !online.active) rules(dt);   // online practice on a big map: the ball's owner handles goals
+  else if (!G.match && !world.arena && !online.active && !G.ceremony) rules(dt);   // online practice on a big map: the ball's owner handles goals
 }
 
 function onTouch(speed, power) {
@@ -1258,6 +1437,7 @@ function hudUpdate(dt, { carry, isKeeper, inBox }) {
     lastKick: G.lastKick, calibProgress: calib.progress || 0, message, messageColor: color,
     hint: online.active ? online.hudLine()
       : G.training ? trainingLine()
+      : G.room || G.ceremony ? sceneLine()
       : G.match ? `${matchLine()} · ${G.match.lastTouch.team === 0 && G.match.isOffside(0, { pos: headWorld }) ? 'YOU ARE OFFSIDE · step back' : 'A: call for ball'}`
       : G.mode === 'desktop'
       ? (isKeeper ? 'Q / DASH in your box · KICK near the ball' : 'Hold KICK near the ball · look up to lift it')
@@ -1389,4 +1569,8 @@ window.__view = (x, z, yaw, pitch, h) => { G.viewH = h; setPlayer(x, z, yaw); de
 window.__vr = { get input() { return input; }, step: (dt) => stepVR(dt), rig };
 window.__frame = (dt, cam, draw) => frame(dt, cam, draw);   // trailer / tests: fixed-step frames
 window.__desk = desk;
+window.__leaveRoom = () => leaveRoom();
+window.__ceremony = (T) => startCeremony(T);
+window.__trophyWon = (res) => trophyWon(res);
+window.__sceneAction = () => sceneAction();
 window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, menu, camera, renderer, scene, flares };

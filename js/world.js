@@ -55,7 +55,9 @@ function hi(w, h) {
 
 export function buildWorld(scene, mapId = 'starter', venue = null) {
   const arenaKey = mapId.startsWith('arena:') ? mapId.slice(6) : null;
-  if (venue) mapId = 'home';
+  const isRoom = !!(venue && venue.room);
+  if (isRoom) mapId = 'locker';
+  else if (venue) mapId = 'home';
   else if (arenaKey && ARENAS[arenaKey]) { /* online cage */ }
   else if (!mapAvailable(mapId) || !MAPS.some((m) => m.id === mapId)) mapId = 'starter';
   const group = new THREE.Group();
@@ -63,7 +65,8 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
   const ctx = { group, colliders: [], screen: null, targets: [], updaters: [],
     walls: { x: L / 2 + 4, z: W / 2 + 4, h: 0.9 }, outOfPlay: true,
     crowdTex: [], crowd: 0, ballLights: [{ dir: new THREE.Vector3(0, 1, 0) }] };
-  if (venue) homeGround(scene, ctx, venue);
+  if (isRoom) lockerRoom(scene, ctx, venue);
+  else if (venue) homeGround(scene, ctx, venue);
   else if (arenaKey && ARENAS[arenaKey]) cage(scene, ctx, ARENAS[arenaKey]);
   else ({ starter, stadium, club, training, christmas })[mapId](scene, ctx);
   if (!ctx.arena) {
@@ -94,7 +97,7 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     screen: ctx.screen || { show() {} }, walls: ctx.walls, outOfPlay: ctx.outOfPlay,
     ballStyle: ctx.ballStyle || 'classic', ballFeel: ctx.ballFeel || null,
     ballLights: ctx.ballLights, crowd: ctx.crowd, exposure: ctx.exposure || 1, store: ctx.store || null, mirror: ctx.mirror || null,
-    arena: ctx.arena || null, flare: ctx.flare || null,
+    arena: ctx.arena || null, flare: ctx.flare || null, seats: ctx.seats || null, door: ctx.door || null,
     hasAway: !!ctx.away,
     // where the away fans light their flares (west end, or the small side stand)
     awayFlare: ctx.away && ctx.awayFlareAt ? { at: ctx.awayFlareAt, along: ctx.awayAlong || new THREE.Vector3(1, 0, 0) } : ctx.away ? (ctx.awayFlare || ctx.flare) : null,
@@ -622,6 +625,181 @@ function cageGoal(group, x, side, gw, gh, gd) {
   group.add(new THREE.LineSegments(ng, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 })));
   const V = (a, b, c) => new THREE.Vector3(a, b, c);
   return [{ a: V(x, 0, -gw / 2), b: V(x, gh, -gw / 2), r: pr }, { a: V(x, 0, gw / 2), b: V(x, gh, gw / 2), r: pr }, { a: V(x, gh, -gw / 2), b: V(x, gh, gw / 2), r: pr }];
+}
+
+// ============================================================
+// LOCKER ROOM (0.5) — your club's dressing room before career matches.
+// venue.room (made in main.js): { team, colours [c1, c2], badge (canvas), shirts: [{ canvas, num, name, you }],
+//   oppBadge (canvas), oppName, line ('Gameweek 12 · Home'), plan ['…'], boot (design or null) }
+// Room: 13 x 9 m, 3.5 m high. Pegs with hanging shirts on the long walls (yours in the middle
+// of the back wall), a tactics board on the west wall, the door to the pitch on the east wall.
+// ============================================================
+function lockerRoom(scene, ctx, venue) {
+  const g = ctx.group, R = venue.room, hx = 6.5, hz = 4.5, H = 3.5;
+  const [c1, c2] = R.colours;
+  scene.background = new THREE.Color(0x05070d);
+  scene.fog = new THREE.Fog(0x05070d, 60, 120);
+  g.add(new THREE.HemisphereLight(0xfff6e8, 0x3a3a46, 1.25));
+  const key = new THREE.DirectionalLight(0xffffff, 1.1); key.position.set(2, 10, 4); g.add(key);
+  const mat = (color, rough = 0.7, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+  const tex = (c, rep) => { const t = canvasTex(c); t.anisotropy = 8; if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; } return t; };
+  const plane = (w, h, m, x, y, z, ry = 0) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(x, y, z); p.rotation.y = ry; g.add(p); return p; };
+  const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return { c, g: c.getContext('2d') }; };   // plain canvas (full-size pixel coords)
+  const box = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); g.add(b); return b; };
+
+  // ---- floor: dark rubber with the club badge in a big circle in the middle ----
+  {
+    const S = 64, PW = hx * 2 * S, PH = hz * 2 * S, { c, g: q } = cv(PW, PH);
+    q.fillStyle = '#1b1f2a'; q.fillRect(0, 0, PW, PH);
+    for (let i = 0; i < 9000; i++) { q.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.12)'; q.fillRect(Math.random() * PW, Math.random() * PH, 3, 3); }
+    const cx = PW / 2, cy = PH / 2, rr = 1.75 * S;
+    q.fillStyle = c1; q.beginPath(); q.arc(cx, cy, rr, 0, Math.PI * 2); q.fill();
+    q.strokeStyle = c2; q.lineWidth = 0.09 * S; q.beginPath(); q.arc(cx, cy, rr - 0.12 * S, 0, Math.PI * 2); q.stroke();
+    q.drawImage(R.badge, cx - 1.25 * S, cy - 1.25 * S, 2.5 * S, 2.5 * S);
+    // arrows on the floor to the door
+    q.fillStyle = 'rgba(134,239,172,0.55)';
+    for (let k = 0; k < 3; k++) {
+      const x = PW - (2.4 - k * 0.55) * S;
+      q.beginPath(); q.moveTo(x, cy - 0.35 * S); q.lineTo(x + 0.35 * S, cy); q.lineTo(x, cy + 0.35 * S); q.lineTo(x - 0.12 * S, cy + 0.35 * S); q.lineTo(x + 0.23 * S, cy); q.lineTo(x - 0.12 * S, cy - 0.35 * S); q.closePath(); q.fill();
+    }
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2, hz * 2), new THREE.MeshStandardMaterial({ map: tex(c), roughness: 0.85 }));
+    fl.rotation.x = -Math.PI / 2; g.add(fl);
+  }
+  // ---- ceiling with light panels ----
+  { const ce = plane(hx * 2, hz * 2, new THREE.MeshBasicMaterial({ color: 0x9c9a95 }), 0, H, 0); ce.rotation.x = Math.PI / 2;
+    const lamp = new THREE.MeshBasicMaterial({ color: 0xfffbea });
+    for (const x of [-4, 0, 4]) for (const z of [-2, 2]) box(1.8, 0.04, 0.55, lamp, x, H - 0.03, z); }
+  // ---- walls: club colour at the bottom, a stripe, light grey above ----
+  const wallTex = (w, label, labelCol) => {
+    const S = 96, PW = w * S, PH = H * S, { c, g: q } = cv(PW, PH);
+    q.fillStyle = '#d9dde4'; q.fillRect(0, 0, PW, PH);
+    for (let x = 0; x < PW; x += 1.2 * S) { q.fillStyle = 'rgba(0,0,0,0.05)'; q.fillRect(x, 0, 2, PH); }
+    q.fillStyle = c1; q.fillRect(0, PH - 1.15 * S, PW, 1.15 * S);
+    q.fillStyle = c2; q.fillRect(0, PH - 1.3 * S, PW, 0.12 * S);
+    if (label) { q.fillStyle = labelCol || c1; q.font = `900 ${0.5 * S}px sans-serif`; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(label, PW / 2, 0.55 * S); }
+    return new THREE.MeshStandardMaterial({ map: tex(c), roughness: 0.85 });
+  };
+  const dark = (hex) => '#' + new THREE.Color(hex).multiplyScalar(0.8).getHexString();
+  plane(hx * 2, H, wallTex(hx * 2, R.clubName.toUpperCase(), dark(c1) === '#cccccc' ? '#111827' : c1), 0, H / 2, -hz);
+  plane(hx * 2, H, wallTex(hx * 2, 'ONE CLUB · ONE TEAM · ONE DREAM', '#111827'), 0, H / 2, hz, Math.PI);
+  plane(hz * 2, H, wallTex(hz * 2, ''), -hx, H / 2, 0, Math.PI / 2);
+  plane(hz * 2, H, wallTex(hz * 2, ''), hx, H / 2, 0, -Math.PI / 2);
+
+  // ---- pegs: a wooden cubby for every player, his shirt hanging up, name plate, bench in front ----
+  const wood = mat(0x8a5a33, 0.6), woodDark = mat(0x5e3b20, 0.65), back = mat(dark(c1), 0.8), hook = mat(0xd1d5db, 0.3, 0.8);
+  const gold = new THREE.MeshBasicMaterial({ color: 0xf2c53d });
+  const spot = (x, z, dir, S) => {   // dir: +1 = on the back wall (faces +z), -1 = front wall (faces -z)
+    const grp = new THREE.Group(); grp.position.set(x, 0, z); grp.rotation.y = dir > 0 ? 0 : Math.PI; g.add(grp);
+    const add = (o, px, py, pz) => { o.position.set(px, py, pz); grp.add(o); return o; };
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.76, 2.3, 0.04), back), 0, 1.15, 0.02);
+    for (const sx of [-0.9, 0.9]) add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.3, 0.5), wood), sx, 1.15, 0.25);
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.05, 0.52), wood), 0, 2.3, 0.26);
+    // name plate
+    const { c, g: q } = cv(512, 96);
+    q.fillStyle = S.you ? '#f2c53d' : '#111827'; q.fillRect(0, 0, 512, 96);
+    q.fillStyle = S.you ? '#111827' : '#ffffff'; q.font = '900 50px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle';
+    const label = `${S.num}  ${S.name.toUpperCase()}`;
+    let fs = 50; while (q.measureText(label).width > 480 && fs > 24) { fs -= 2; q.font = `900 ${fs}px sans-serif`; }
+    q.fillText(label, 256, 50);
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.26, 0.04), wood), 0, 2.44, 0.5);
+    add(new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.2), new THREE.MeshBasicMaterial({ map: canvasTex(c) })), 0, 2.44, 0.525);
+    // the hanging shirt (the back of it: name + number) on a hook
+    const shirt = add(new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.94), new THREE.MeshStandardMaterial({ map: tex(S.canvas), transparent: true, alphaTest: 0.4, roughness: 0.8, side: THREE.DoubleSide })), 0, 1.38, 0.09);
+    shirt.rotation.x = -0.04;
+    add(new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.007, 6, 14, Math.PI), hook), 0, 1.86, 0.08);
+    if (S.you) {   // YOUR spot: gold frame and a light above it
+      for (const [w, h, px, py] of [[1.7, 0.04, 0, 2.27], [1.7, 0.04, 0, 0.5], [0.04, 1.8, -0.85, 1.38], [0.04, 1.8, 0.85, 1.38]]) add(new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.02), gold), px, py, 0.05);
+      if (R.boot) {   // your boots on the bench
+        for (const s of [-1, 1]) { const bt = bootModel(R.boot); bt.scale.set(s, 1, 1); bt.rotation.y = s * 0.25; add(bt, s * 0.18, 0.49, 0.32); }
+      }
+    }
+    return grp;
+  };
+  const backX = [-4, -2, 0, 2, 4], frontX = [-5, -3, -1, 1, 3, 5];
+  const mine = R.shirts.find((s) => s.you), others = R.shirts.filter((s) => !s.you);
+  const spots = [];
+  if (mine) spot(0, -hz, 1, mine);
+  let k = 0;
+  for (const x of frontX) if (others[k]) { spot(x, hz, -1, others[k]); spots.push({ x, z: hz - 0.3, dir: -1, s: others[k++] }); }
+  for (const x of backX) if (x !== 0 && others[k]) { spot(x, -hz, 1, others[k]); spots.push({ x, z: -hz + 0.3, dir: 1, s: others[k++] }); }
+  ctx.seats = spots;   // main.js sits team-mates here
+  // benches along both long walls
+  for (const z of [-hz + 0.27, hz - 0.27]) {
+    box(hx * 2 - 0.3, 0.06, 0.46, wood, 0, 0.45, z);
+    box(hx * 2 - 0.3, 0.42, 0.04, woodDark, 0, 0.21, z + (z < 0 ? 0.2 : -0.2));
+  }
+  // ---- tactics board on the west wall ----
+  {
+    const PW = 1280, PH = 760, { c, g: q } = cv(PW, PH);
+    q.fillStyle = '#f8fafc'; q.fillRect(0, 0, PW, PH);
+    // the pitch (left)
+    const px = 40, py = 60, pw = 640, ph = 640;
+    q.fillStyle = '#2f7d32'; q.fillRect(px, py, pw, ph);
+    q.strokeStyle = 'rgba(255,255,255,0.9)'; q.lineWidth = 4; q.strokeRect(px + 10, py + 10, pw - 20, ph - 20);
+    q.beginPath(); q.moveTo(px + 10, py + ph / 2); q.lineTo(px + pw - 10, py + ph / 2); q.stroke();
+    q.beginPath(); q.arc(px + pw / 2, py + ph / 2, 70, 0, Math.PI * 2); q.stroke();
+    q.strokeRect(px + pw / 2 - 150, py + 10, 300, 110); q.strokeRect(px + pw / 2 - 150, py + ph - 120, 300, 110);
+    // our 4-3-3, attacking up the board
+    const XI = [[0.5, 0.92, 1], [0.15, 0.74, 2], [0.38, 0.78, 5], [0.62, 0.78, 4], [0.85, 0.74, 3], [0.3, 0.55, 8], [0.5, 0.6, 6], [0.7, 0.55, 10], [0.2, 0.3, 11], [0.5, 0.24, 9], [0.8, 0.3, 7]];
+    q.strokeStyle = '#ef4444'; q.lineWidth = 5; q.setLineDash([16, 12]);
+    for (const [a, b, d, e] of [[0.2, 0.3, 0.3, 0.12], [0.8, 0.3, 0.7, 0.12], [0.5, 0.6, 0.5, 0.36]]) {
+      q.beginPath(); q.moveTo(px + a * pw, py + b * ph); q.lineTo(px + d * pw, py + e * ph); q.stroke();
+    }
+    q.setLineDash([]);
+    for (const [a, b, n] of XI) {
+      q.fillStyle = c1; q.strokeStyle = c2; q.lineWidth = 5;
+      q.beginPath(); q.arc(px + a * pw, py + b * ph, 30, 0, Math.PI * 2); q.fill(); q.stroke();
+      q.fillStyle = new THREE.Color(c1).getHSL({}).l > 0.6 ? '#111' : '#fff'; q.font = '900 28px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle';
+      q.fillText(String(n), px + a * pw, py + b * ph + 1);
+    }
+    // the opponent (right)
+    q.fillStyle = '#111827'; q.textAlign = 'left'; q.textBaseline = 'alphabetic';
+    q.font = '900 46px sans-serif'; q.fillText('TODAY', 730, 110);
+    q.font = '700 30px sans-serif'; q.fillStyle = '#475569'; q.fillText(R.line, 730, 152);
+    q.drawImage(R.oppBadge, 730, 180, 170, 170);
+    q.fillStyle = '#111827'; q.font = '900 40px sans-serif';
+    let nm = 'v ' + R.oppName; let fs = 40; while (q.measureText(nm).width > 330 && fs > 22) { fs -= 2; q.font = `900 ${fs}px sans-serif`; }
+    q.fillText(nm, 915, 280);
+    q.font = '800 30px sans-serif'; q.fillStyle = '#1d4ed8'; q.fillText('THEY PLAY:', 730, 410);
+    q.font = '600 28px sans-serif'; q.fillStyle = '#111827';
+    R.plan.slice(0, 4).forEach((t, i) => q.fillText('• ' + t, 730, 455 + i * 44));
+    q.font = '800 30px sans-serif'; q.fillStyle = '#b91c1c'; q.fillText('WIN YOUR BATTLES!', 730, 690);
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.02), new THREE.MeshStandardMaterial({ map: tex(c), roughness: 0.5 }));
+    board.position.set(-hx + 0.06, 1.75, 0); board.rotation.y = Math.PI / 2; g.add(board);
+    box(0.05, 2.14, 3.52, mat(0x9ca3af, 0.3, 0.7), -hx + 0.025, 1.75, 0);
+  }
+  // ---- the door to the tunnel (east wall): bright light coming through, TO THE PITCH sign ----
+  {
+    const frame = mat(0x111827, 0.4, 0.5);
+    box(0.2, 2.5, 0.12, frame, hx - 0.06, 1.25, -0.8); box(0.2, 2.5, 0.12, frame, hx - 0.06, 1.25, 0.8); box(0.2, 0.14, 1.72, frame, hx - 0.06, 2.5, 0);
+    const { c, g: q } = cv(256, 512);
+    const gr = q.createRadialGradient(128, 300, 10, 128, 300, 320); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.5, '#dbeafe'); gr.addColorStop(1, '#64748b');
+    q.fillStyle = gr; q.fillRect(0, 0, 256, 512);
+    plane(1.5, 2.44, new THREE.MeshBasicMaterial({ map: canvasTex(c) }), hx - 0.02, 1.22, 0, -Math.PI / 2);
+    const s = cv(512, 128);
+    s.g.fillStyle = '#16a34a'; s.g.fillRect(0, 0, 512, 128);
+    s.g.fillStyle = '#ffffff'; s.g.font = '900 64px sans-serif'; s.g.textAlign = 'center'; s.g.textBaseline = 'middle'; s.g.fillText('TO THE PITCH  ➜', 256, 68);
+    plane(1.7, 0.42, new THREE.MeshBasicMaterial({ map: canvasTex(s.c) }), hx - 0.05, 2.9, 0, -Math.PI / 2);
+  }
+  // ---- a bag of match balls and a kit hamper in the corners ----
+  {
+    const white = mat(0xf8fafc, 0.5), black = mat(0x111827, 0.6);
+    for (let i = 0; i < 7; i++) {
+      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.11, 1), i % 2 ? white : mat(0xe5e7eb, 0.5));
+      b.position.set(-hx + 0.55 + (i % 3) * 0.2 - (i > 5 ? -0.1 : 0), 0.11 + Math.floor(i / 3) * 0.17, -hz + 1.0 + ((i * 7) % 3) * 0.12); g.add(b);
+    }
+    const net = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.38, 0.62, 12, 3, true), new THREE.MeshBasicMaterial({ color: 0x111827, wireframe: true, transparent: true, opacity: 0.6 }));
+    net.position.set(-hx + 0.75, 0.31, -hz + 1.12); g.add(net);
+    box(0.9, 0.7, 0.6, black, -hx + 0.75, 0.35, hz - 1.0);
+    box(0.92, 0.05, 0.62, mat(c1, 0.6), -hx + 0.75, 0.72, hz - 1.0);
+  }
+  ctx.arena = { id: 'locker', hx: hx - 0.06, hz: hz - 0.52, gw: 0, gh: 0, gd: 0.3, top: H - 1.5 };
+  ctx.walls = { x: hx - 0.05, z: hz - 0.3, h: H };   // players stay 0.55 m from the side walls, 0.8 m from the benches
+  ctx.door = { x: hx - 1.25, z: 0.9 };               // walk in here = out to the pitch
+  ctx.outOfPlay = false;
+  ctx.crowd = 0.3;                                    // the crowd, muffled through the walls
+  ctx.exposure = 1.0;
+  ctx.ballLights = [{ pos: new THREE.Vector3(0, H - 0.1, 0) }];
 }
 
 // ============================================================

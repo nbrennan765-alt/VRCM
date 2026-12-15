@@ -231,7 +231,33 @@ export function kitMats(kit) {
   };
 }
 function dist2(a, b) { const x = new THREE.Color(a), y = new THREE.Color(b); return Math.hypot(x.r - y.r, x.g - y.g, x.b - y.b); }
-const NUMBERS = [1, 2, 5, 4, 3, 6, 8, 10, 7, 9, 11];
+export const NUMBERS = [1, 2, 5, 4, 3, 6, 8, 10, 7, 9, 11];
+// LOCKER ROOM (0.5): a shirt hanging on its peg, seen from the back (name + number)
+export function hangingShirt(kit, name, num) {
+  const W = 256, H = 280, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const body = () => { g.beginPath(); g.moveTo(92, 18); g.quadraticCurveTo(128, 36, 164, 18); g.lineTo(234, 50); g.lineTo(212, 112); g.lineTo(190, 102);
+    g.lineTo(194, 270); g.lineTo(62, 270); g.lineTo(66, 102); g.lineTo(44, 112); g.lineTo(22, 50); g.closePath(); };
+  g.save(); body(); g.clip();
+  const sc = shirtCanvas({ ...kit, badge: null });
+  g.drawImage(sc, 384, 0, 128, 256, 0, 6, 128, H - 6); g.drawImage(sc, 0, 0, 128, 256, 128, 6, 128, H - 6);   // the back of the shirt
+  const sleeveCol = kit.pattern === 'sleeves' ? (kit.second || kit.shirt) : kit.shirt, trim = css(kit.trim || inkFor(kit.shirt));
+  for (const s of [-1, 1]) {
+    const X = (x) => 128 + s * (x - 128);
+    g.fillStyle = css(sleeveCol); g.beginPath(); g.moveTo(X(22), 50); g.lineTo(X(44), 112); g.lineTo(X(68), 101); g.lineTo(X(76), 30); g.closePath(); g.fill();
+    g.strokeStyle = trim; g.lineWidth = 9; g.beginPath(); g.moveTo(X(24), 54); g.lineTo(X(44), 109); g.stroke();
+  }
+  g.fillStyle = trim; g.beginPath(); g.moveTo(92, 18); g.quadraticCurveTo(128, 36, 164, 18); g.lineTo(164, 26); g.quadraticCurveTo(128, 44, 92, 26); g.closePath(); g.fill();
+  g.restore();
+  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 3; body(); g.stroke();
+  const ink = inkFor(kit.shirt), edge = ink === '#ffffff' ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.6)';
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  const nm = String(name).toUpperCase(); let fs = 30; g.font = `900 ${fs}px sans-serif`;
+  while (g.measureText(nm).width > 116 && fs > 14) { fs -= 1; g.font = `900 ${fs}px sans-serif`; }
+  g.lineWidth = 5; g.strokeStyle = edge; g.strokeText(nm, 128, 74); g.fillStyle = ink; g.fillText(nm, 128, 74);
+  g.font = '900 112px sans-serif'; g.lineWidth = 9; g.strokeText(String(num), 128, 170); g.fillText(String(num), 128, 170);
+  return c;
+}
 const SPRINT_MAX = 10;   // seconds an AI player can run flat out before he has to slow down
 // opts (used for YOUR avatar in the mirror): { skin, hair, boot (hex), sock (hex), hat (Object3D) }
 export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
