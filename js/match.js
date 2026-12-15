@@ -11,6 +11,7 @@
 // full time. (No offside or fouls yet.)
 // ============================================================
 import * as THREE from 'three';
+import { Referees } from './referee.js';
 import { CONFIG } from './config.js';
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width, G = 9.81;
@@ -286,11 +287,13 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
   }
   add(head, GEO.nose, skin, 0, -0.008, 0.112).scale.set(0.9, 1.2, 0.9);
   // shirt numbers: big on the back, small on the front
-  const numTex = numberTex(NUMBERS[slot] ?? slot + 1, m.ink, m.edge || 'rgba(0,0,0,0)');
-  const num = new THREE.Mesh(GEO.numPlate, new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
-  num.position.set(0, 1.36, -0.148); num.rotation.y = Math.PI; root.add(num);
-  const nf = new THREE.Mesh(GEO.numFront, new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
-  nf.position.set(-0.075, 1.45, 0.143); root.add(nf);
+  if (!opts.noNumber) {   // (referees have no numbers)
+    const numTex = numberTex(NUMBERS[slot] ?? slot + 1, m.ink, m.edge || 'rgba(0,0,0,0)');
+    const num = new THREE.Mesh(GEO.numPlate, new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
+    num.position.set(0, 1.36, -0.148); num.rotation.y = Math.PI; root.add(num);
+    const nf = new THREE.Mesh(GEO.numFront, new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
+    nf.position.set(-0.075, 1.45, 0.143); root.add(nf);
+  }
   const boot = opts.boot !== undefined ? new THREE.MeshStandardMaterial({ color: opts.boot, roughness: 0.4, envMapIntensity: 0.6 }) : BOOTS[Math.floor(Math.random() * BOOTS.length)];
   const legs = [], arms = [];
   for (const s of [-1, 1]) {
@@ -364,6 +367,10 @@ export class Match {
         this.colliders.push({ p, a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.2, soft: true, bounce: 0.3 });
       }
     }
+    // REFEREES (0.5): the referee + 2 assistants (kit clashes with nobody; the ball bounces off the ref)
+    this.cards = []; this.leaving = [];
+    this.ref = new Referees(this, { buildPlayer, kitMats, L, W }, [opts.kits[0].shirt, opts.kits[1].shirt, '#22c55e', '#facc15']);
+    this.colliders.push({ p: this.ref.ref, a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.2, soft: true, bounce: 0.3 });
     // MARKING (0.4): how well each team marks — from how good the team is (and the difficulty).
     // 1 = tight man-marking that sticks to you, 0.1 = loose, lazy and late.
     this.markQ = [0, 1].map((team) => {
@@ -530,7 +537,8 @@ export class Match {
   callOffside(who, team) {
     const spot = who.pos.clone();
     this.say(who === this.lastUser ? 'OFFSIDE! (you were offside)' : 'Offside!');
-    this.o.onWhistle?.('offside');
+    this.whistle('offside');
+    this.ref.onOffside(spot);
     this.setFreeKick(1 - team, spot);
   }
 
@@ -544,12 +552,16 @@ export class Match {
     offender.cool = 1.4; offender.vel.multiplyScalar(0.3);
     const d = this.dir(team);
     const inBox = spot.x * d > L / 2 - 16.5 && Math.abs(spot.z) < 20.16;
-    this.o.onWhistle?.('foul');
+    this.whistle('foul');
+    this.ref.onFoul(team, spot, inBox);
     this.o.onFoul?.(team, inBox, victimIsUser);
     // the player who was fouled takes it: YOU if it was you, otherwise the AI who went down
     const who = victimIsUser ? 'user' : victim;
     if (inBox) { this.setPenalty(team, who); this.say(victimIsUser ? 'PENALTY! Your penalty' : 'PENALTY!'); }
     else { this.setFreeKick(team, spot, who); this.say(victimIsUser ? 'You were fouled! Your free kick' : 'Foul! Free kick'); }
+    // the referee might book him: about 1 foul in 3 is a yellow card, 1 in 50 is a straight red
+    const r = Math.random();
+    if (r < 0.02) this.book(offender, 'red'); else if (r < 0.34) this.book(offender, 'yellow');
   }
 
   // free kick: everyone walks away from the ball for 3 seconds (so the wall is 9.15 m away),
@@ -627,13 +639,14 @@ export class Match {
       v.x = this.dir(p.team) > 0 ? Math.min(v.x, -1) : Math.max(v.x, 1); // own half
       p.pos.copy(v); p.vel.set(0, 0, 0);
     }
-    const taker = this.players.find((p) => p.team === team && p.slot === 9);
+    let taker = this.players.find((p) => p.team === team && p.slot === 9);
+    if (!taker && !(team === 0 && this.o.userSlot === 9)) taker = this.players.find((p) => p.team === team && !p.gk);   // striker sent off
     if (taker) taker.pos.set(-this.dir(team) * 0.5, 0, 0);
     this.restart = { kind: 'kickoff', team, spot: new THREE.Vector3(0, CONFIG.ball.radius, 0), t: first ? 2.5 : 1.8, taker };
     this.frozen = true; this.held = null; this.shot = null;
     this.koTaker = null;
     if (this.celeb) { this.celeb = null; this.resetPoses(); }
-    this.say(first ? 'Kick-off!' : 'Kick-off');
+    this.say(first ? `Kick-off! Referee: ${this.ref ? this.ref.name : ''}` : 'Kick-off');
     this.o.onKickoff?.(team, first);   // main puts YOU back in your position
   }
 
@@ -644,9 +657,45 @@ export class Match {
     this.frozen = true; this.shot = null; this.offside = null;
     for (const p of this.players) p.wallPos = null;
     this.say({ throw: 'Throw-in', corner: 'Corner', goalkick: 'Goal kick' }[kind]);
+    this.ref?.onRestart(kind, team, spot);
   }
 
   say(t) { this.message = t; this.msgT = 2.2; }
+  // the whistle: the sound (main) + the referee's hand to his mouth
+  whistle(kind) { this.o.onWhistle?.(kind); this.ref?.onWhistle(kind); }
+
+  // ---------- CARDS (0.5) ----------
+  // after a foul the referee may book the player: yellow, or straight red now and then.
+  // Two yellows = red. A red card: the player walks off and his team plays with 10.
+  book(p, card) {
+    p.yellows = (p.yellows || 0) + (card === 'yellow' ? 1 : 0);
+    const kind = card === 'red' ? 'red' : p.yellows >= 2 ? 'second' : 'yellow';
+    this.cards.push({ team: p.team, slot: p.slot, kind, minute: this.minute || 0 });
+    if (this.restart) this.restart.t = Math.max(this.restart.t, 5.2);   // the kick waits for the card
+    const who = `${(this.o.names && this.o.names[p.team]) || (p.team === 0 ? 'Your' : 'Their')} #${NUMBERS[p.slot]}`;
+    this.ref.showCard(p, kind,
+      () => this.say(kind === 'yellow' ? `YELLOW CARD · ${who}` : kind === 'second' ? `SECOND YELLOW! ${who} is sent off` : `RED CARD! ${who} is sent off`),
+      () => { if (kind !== 'yellow') this.sendOff(p); });
+  }
+  sendOff(p) {
+    const i = this.players.indexOf(p); if (i < 0) return;
+    this.players.splice(i, 1);
+    this.colliders = this.colliders.filter((c) => c.p !== p);
+    for (const M of this.marks) { M.delete(p); for (const [k, v] of M) if (v === p) M.delete(k); }
+    if (this.restart && this.restart.taker === p) this.restart.taker = null;
+    if (this.koTaker === p) this.koTaker = null;
+    p.wallPos = null; p.fallT = 0; p.mesh.rotation.x = 0;
+    this.leaving.push({ p, to: new THREE.Vector3(clamp(p.pos.x, -L / 2 + 2, L / 2 - 2), 0, Math.sign(p.pos.z || 1) * (W / 2 + 5)) });
+  }
+  // sent-off players walk slowly off the pitch, then they're gone
+  walkOff(dt, ball) {
+    for (const o of this.leaving) {
+      this.steer(o.p, o.to, 2.4, dt); this.animate(o.p, ball, dt);
+      o.p.mesh.userData.head.rotation.x = 0.35;   // head down
+      if (o.p.pos.distanceTo(o.to) < 0.6) { this.group.remove(o.p.mesh); o.gone = true; }
+    }
+    this.leaving = this.leaving.filter((o) => !o.gone);
+  }
 
   // you pressed A: "pass it to me!" — the teammate on the ball will pass to you
   callForBall() { this.callT = 2.5; this.say('Calling for the ball!'); }
@@ -806,7 +855,7 @@ export class Match {
   // ---------- main update (call before ball physics) ----------
   update(dt, ball, user, time) {
     this.lastUser = user; this.ballRef = ball;
-    if (this.finished) return;
+    if (this.finished) { this.ref.update(dt, ball, user); return; }
     if (this.so) { this.shootout(dt, ball, user, time); return; }
     this.msgT = Math.max(0, this.msgT - dt);
     this.callT = Math.max(0, (this.callT || 0) - dt);
@@ -814,13 +863,13 @@ export class Match {
     if (!(this.restart && this.restart.kind === 'kickoff')) this.clock += dt;
     const minute = Math.min(90, Math.floor((this.clock / this.length) * 90));
     if (this.half === 1 && minute >= 45 && !this.halfTimeDone) {
-      this.halfTimeDone = true; this.half = 2; this.say('Half-time'); this.o.onWhistle?.('half');
+      this.halfTimeDone = true; this.half = 2; this.say('Half-time'); this.whistle('half');
       this.kickoff(1);
     }
     if (minute >= 90) {
       // a cup tie level after 90 minutes goes to a PENALTY SHOOTOUT — and you take our kicks
-      if (this.cup && this.score[0] === this.score[1]) { this.o.onWhistle?.('full'); this.startShootout(ball); return; }
-      this.finished = true; this.frozen = true; this.say('Full time'); this.o.onWhistle?.('full'); return;
+      if (this.cup && this.score[0] === this.score[1]) { this.whistle('full'); this.startShootout(ball); return; }
+      this.finished = true; this.frozen = true; this.say('Full time'); this.whistle('full'); return;
     }
     this.minute = minute;
 
@@ -836,7 +885,9 @@ export class Match {
     const R = this.restart;
     if (R) {
       ball.pos.copy(R.spot); ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);
-      R.t -= dt; if (R.back > 0) R.back -= dt;
+      const t0 = R.t; R.t -= dt; if (R.back > 0) R.back -= dt;
+      if (R.kind === 'kickoff' && t0 > 0.35 && R.t <= 0.35) this.whistle('kickoff');   // the ref blows for the kick-off
+      if (R.kind === 'penalty' && t0 > 0.5 && R.t <= 0.5) this.whistle('pen');          // …and for a penalty
       const down = R.taker && R.taker.fallT > 0;                          // the fouled AI gets up first
       if (R.taker && !down) R.taker.pos.lerp(new THREE.Vector3(R.spot.x - this.dir(R.team) * 0.7, 0, R.spot.z), Math.min(1, dt * 3));
       const userTakes = R.team === 0 && !R.aiOnly && (R.userOnly || !R.taker || (user && user.pos.distanceTo(R.spot) < R.taker.pos.distanceTo(R.spot)));
@@ -905,6 +956,11 @@ export class Match {
       if (this.celeb) { this.celebrate(p, dt, user, ball); continue; }
       // fouled: lying on the grass for a moment
       if (p.fallT > 0) { p.fallT -= dt; p.vel.set(0, 0, 0); this.animate(p, ball, dt); continue; }
+      // being booked: stand still and face the referee
+      if (this.ref.book && this.ref.book.p === p) {
+        p.vel.multiplyScalar(Math.max(0, 1 - dt * 6)); p.pos.addScaledVector(p.vel, dt); this.animate(p, ball, dt);
+        p.mesh.rotation.y = Math.atan2(this.ref.ref.pos.x - p.pos.x, this.ref.ref.pos.z - p.pos.z); continue;
+      }
       let target, run = false;
       const setPiece = R && (R.kind === 'free' || R.kind === 'penalty');
       if (setPiece && R.taker !== p && (!p.gk || R.kind === 'penalty')) {
@@ -961,6 +1017,8 @@ export class Match {
     // body colliders follow the players
     for (const c of this.colliders) { const jy = c.p.jumpY || 0; c.a.set(c.p.pos.x, 0.3 + jy, c.p.pos.z); c.b.set(c.p.pos.x, 1.5 + jy, c.p.pos.z); }
     if (!R && !this.held) this.checkBall(ball, time);
+    this.ref.update(dt, ball, user);
+    if (this.leaving.length) this.walkOff(dt, ball);
   }
 
   steer(p, target, maxSp, dt) {
@@ -1054,7 +1112,7 @@ export class Match {
         if (over) {
           S.done = true; S.winner = a > b ? 0 : 1; S.phase = 'end'; S.t = 3.5;
           this.say(S.winner === 0 ? `WE WIN ON PENALTIES ${a}–${b}!` : `Out on penalties ${a}–${b}`);
-          this.o.onWhistle?.('full'); this.o.onShootout?.('end', S);
+          this.whistle('full'); this.o.onShootout?.('end', S);
           if (S.winner === 0) this.startCelebration(0, null, true, true, 1, user);
         } else { S.turn = 1 - S.turn; S.phase = 'setup'; S.t = 2.2; }
       }
@@ -1074,6 +1132,8 @@ export class Match {
       this.animate(p, ball, dt);
     }
     for (const c of this.colliders) { const jy = c.p.jumpY || 0; c.a.set(c.p.pos.x, 0.3 + jy, c.p.pos.z); c.b.set(c.p.pos.x, 1.5 + jy, c.p.pos.z); }
+    this.ref.update(dt, ball, user);
+    if (this.leaving.length) this.walkOff(dt, ball);
   }
   kicked(S, time) {
     S.phase = 'flight'; S.kickT = time;
@@ -1381,6 +1441,7 @@ export class Match {
       const late = (this.minute || 0) >= 75;
       this.say((late && team === 0 ? 'LATE ' : '') + (team === 0 ? (scorer === 'you' ? 'GOAL! You scored!' : assist ? 'GOAL! Your assist!' : 'GOAL!') : 'Goal conceded'));
       this.o.onGoal?.(team, this.score, late);
+      this.ref.onGoal();
       const aiScorer = last && last.team === team && !last.user && last.p && !last.p.gk ? last.p : null;
       this.startCelebration(team, aiScorer, scorer === 'you', late, side, this.lastUser);
       this.frozen = true;

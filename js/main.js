@@ -934,14 +934,14 @@ function beginMatch() {
   const pos = positionById(D.player.pos);
   CONFIG.role = pos.id === 'GK' ? 'keeper' : 'outfield';
   G.match = new Match({
-    scene, kits, userSlot: pos.slot, minutes: 6, ai: DIFFICULTY[D.difficulty || 'expert'],
+    scene, kits, userSlot: pos.slot, minutes: 6, ai: DIFFICULTY[D.difficulty || 'expert'], names: [club.short, opp.short],
     styles: [{ style: club.style, trait: club.trait, id: club.id }, { style: opp.style, trait: opp.trait, id: opp.id }],   // each club plays its own way
     strengths: [levelStrength(D.strengths[club.id], DIFFICULTY[D.difficulty || 'expert'].mine), levelStrength(D.strengths[opp.id], DIFFICULTY[D.difficulty || 'expert'].theirs)],
     onGoal: (team, sc, late) => {
       goalFx(team === 0 ? 1 : -1, late, (team === 0) === G.weAreHome ? 'home' : 'away');
       world.screen.show('GOAL!', (team === 0 ? career.club : G.match.opponent).name.toUpperCase().slice(0, 16)); G.screenHoldT = 5;
     },
-    onWhistle: (k) => sound.whistle(k !== 'foul' && k !== 'offside'),   // fouls/offside: a short whistle
+    onWhistle: (k) => sound.whistle(k === 'half' || k === 'full' ? true : k === 'kickoff' || k === 'pen' ? 'one' : false),   // half/full time: long · kick-off/penalty: one blast · fouls/offside: two short
     // your penalty: you're put behind the ball, facing the goal
     onPenalty: (team, spot, youTake) => { if (youTake) { setPlayer(spot.x - 2.2, spot.z, -Math.PI / 2); loco.stop(); flash('Your penalty! Walk up and shoot', '#fde047', 3); } },
     // PENALTY SHOOTOUT: you take our kicks (and save theirs if you're our keeper)
@@ -1534,7 +1534,7 @@ function makeSound() {
     // referee's whistle: two short peeps, or one long blast (long = true)
     whistle(long = false) {
       if (!ac || !api.enabled) return;
-      const t0 = ac.currentTime, blasts = long ? [[0, 0.9]] : [[0, 0.16], [0.24, 0.32]];
+      const t0 = ac.currentTime, blasts = long === 'one' ? [[0, 0.38]] : long ? [[0, 0.9]] : [[0, 0.16], [0.24, 0.32]];
       for (const [a, d] of blasts) {
         const o = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain(), g = ac.createGain();
         o.type = 'square'; o.frequency.value = 2700; lfo.frequency.value = 32; lg.gain.value = 140;
