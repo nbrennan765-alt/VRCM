@@ -2,7 +2,8 @@
 // trophy.js — the trophies you lift (0.5). Original designs:
 //   prem  : Premier Division title — gold cup with a gold football on top
 //   champ : Championship title — tall silver cup with a lid and big loop handles
-//   cup   : FC Cup — silver bowl with gold trim and a gold star on the lid
+//   cup   : the country cups — silver bowl with gold trim and a gold star on the lid
+//   elite : the Elite Cup (0.5) — a tall slim silver cup with a gold band and a big gold star on top
 // Every trophy has ribbons in the winning club's colours.
 // The trophy's origin is the bottom of its base; it is about 0.7 m tall.
 // ============================================================
@@ -51,6 +52,20 @@ export function buildTrophy(kind = 'prem', colours = ['#ffffff', '#111111']) {
   const gold = GOLD(), silver = SILVER();
   const base = new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.35, metalness: 0.3 });
   const body = kind === 'prem' ? gold : silver, trim = kind === 'prem' ? silver : gold;
+  if (kind === 'elite') {
+    grp.add(lathe([v2(0, 0), v2(0.13, 0), v2(0.13, 0.1), v2(0.1, 0.11), v2(0.1, 0.15), v2(0, 0.15)], base, 32));
+    const gband = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.132, 0.025, 32), gold); gband.position.y = 0.06; grp.add(gband);
+    // a tall slim silver body that flares into a wide mouth
+    grp.add(lathe([v2(0, 0.15), v2(0.08, 0.15), v2(0.05, 0.2), v2(0.028, 0.32), v2(0.042, 0.35), v2(0.028, 0.38),
+      v2(0.06, 0.45), v2(0.11, 0.54), v2(0.15, 0.64), v2(0.165, 0.7), v2(0.172, 0.71), v2(0.15, 0.715), v2(0, 0.69)], silver));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.009, 8, 40), gold); ring.rotation.x = Math.PI / 2; ring.position.y = 0.6; grp.add(ring);
+    for (const sd of [-1, 1]) { const h = handle(gold, sd, 0.55, 0.075, 0.01); h.position.x = sd * 0.135; grp.add(h); }
+    const st = star(gold, 0.08); st.position.y = 0.82; grp.add(st);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.1, 10), gold); stem.position.y = 0.74; grp.add(stem);
+    const [c1, c2] = colours;
+    for (const sd of [-1, 1]) { grp.add(ribbon(c1, sd * 0.13, 0.66, 0.05, sd * 0.12)); grp.add(ribbon(c2, sd * 0.15, 0.65, -0.03, sd * 0.2)); }
+    return grp;
+  }
   // plinth base: dark, with a metal band
   grp.add(lathe([v2(0, 0), v2(0.12, 0), v2(0.12, 0.09), v2(0.1, 0.1), v2(0.1, 0.13), v2(0, 0.13)], base, 32));
   const band = new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.122, 0.02, 32), trim); band.position.y = 0.05; grp.add(band);

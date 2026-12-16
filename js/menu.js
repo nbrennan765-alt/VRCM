@@ -572,8 +572,9 @@ export class Menu {
       drawStars(g, C.ground.stars, CW - 56 - 107 - 4 * 6.5 * 1.15, 142, 6.5);
       if (C.next || C.cupTie) {
         const nx = 56, ny = 186, N = C.cupTie || C.next;
-        g.fillStyle = C.cupTie ? 'rgba(250,204,21,0.16)' : 'rgba(255,255,255,0.08)'; round(g, nx, ny, CW - 112, 150, 18); g.fill();
-        text(C.cupTie ? `${C.cupName.toUpperCase()} · ${C.cupTie.round}${C.cupTie.final ? ` at ${C.cupFinal}` : ` · ${N.isHome ? 'Home' : 'Away'}`}` : `Gameweek ${C.next.week} · ${C.next.isHome ? 'Home' : 'Away'}`, nx + 24, ny + 28, 22, C.cupTie ? '#facc15' : '#93c5fd', 'left', C.cupTie ? '900' : '600');
+        const EL = C.cupTie && C.cupTie.comp === 'elite';
+        g.fillStyle = EL ? 'rgba(168,85,247,0.22)' : C.cupTie ? 'rgba(250,204,21,0.16)' : 'rgba(255,255,255,0.08)'; round(g, nx, ny, CW - 112, 150, 18); g.fill();
+        text(C.cupTie ? `${C.cupTie.compName.toUpperCase()} · ${C.cupTie.round}${C.cupTie.final ? ` at ${EL ? C.elite.final : C.cupFinal}` : ` · ${N.isHome ? 'Home' : 'Away'}`}` : `Gameweek ${C.next.week} · ${C.next.isHome ? 'Home' : 'Away'}`, nx + 24, ny + 28, 22, EL ? '#d8b4fe' : C.cupTie ? '#facc15' : '#93c5fd', 'left', C.cupTie ? '900' : '600');
         const home = N.isHome ? C.club : N.opponent, away = N.isHome ? N.opponent : C.club;
         badge(home, nx + 30, ny + 40, 104); text(home.name, nx + 146, ny + 92, 26, '#fff', 'left', '800');
         const plays = (t) => `${formationName(t.id === C.club.id ? C.myShape : formationOf(t))} · ${(TEAM_STYLES[t.style] || TEAM_STYLES.balanced).name}${TEAM_TRAITS[t.trait] ? ' · ' + TEAM_TRAITS[t.trait].name : ''}`;
@@ -600,12 +601,13 @@ export class Menu {
         { sub: C.joining ? `Joining ${C.joining.short}` : mOpen ? `${M.offers.length} offers!` : C.window ? 'Window open' : C.week < 19 ? 'Opens GW 19' : 'Opens in summer', selected: mOpen, size: 30 });
       btn('Fixtures', 740, 470, 228, 100, () => { this.page = Math.floor(Math.min(37, C.week) / 10); this.go('fixtures'); }, { sub: `${C.stats.goals} goals · ${C.stats.assists} ast`, size: 30 });
       backTo('main');
-      btn(`Difficulty: ${C.levels[C.difficulty].name}`, 272, CH - 104, 290, 72, () => {
+      btn(`Level: ${C.levels[C.difficulty].name}`, 272, CH - 104, 220, 72, () => {
         const order = ['beginner', 'intermediate', 'expert'];
         A.setDifficulty(order[(order.indexOf(C.difficulty) + 1) % 3]); this.draw();
-      }, { size: 22 });
-      btn(C.inCup ? `${C.cupName} ★` : C.cupName, 578, CH - 104, 180, 72, () => { this.cupRound = C.cup ? C.cup.round : 0; this.go('cup'); }, { size: 24, selected: !!C.cupTie });
-      btn('New career', CW - 56 - 190, CH - 104, 190, 72, () => this.go('resetconfirm'), { size: 22 });
+      }, { size: 21 });
+      btn(C.inCup ? `${C.cupName} ★` : C.cupName, 508, CH - 104, 150, 72, () => { this.cupRound = C.cup ? C.cup.round : 0; this.go('cup'); }, { size: 21, selected: !!C.cupTie && C.cupTie.comp === 'cup' });
+      btn(C.inElite ? 'Elite Cup ★' : 'Elite Cup', 674, CH - 104, 150, 72, () => { this.eliteTab = C.elite && C.elite.koRound >= 0 ? 'ko' : 'groups'; this.go('elite'); }, { size: 21, selected: !!C.cupTie && C.cupTie.comp === 'elite' });
+      btn('New career', 840, CH - 104, 128, 72, () => this.go('resetconfirm'), { size: 19 });
     }
     // ---------- FC NEWS (career) ----------
     if (this.screen === 'cnews' && C) {
@@ -628,6 +630,57 @@ export class Menu {
         for (const w of words) { const t = lines[lines.length - 1] ? lines[lines.length - 1] + ' ' + w : w; if (g.measureText(t).width > CW - 210 && lines.length < 2) lines.push(w); else lines[lines.length - 1] = t; }
         lines.forEach((ln, k) => textFit(ln, 150, y + 47 + k * 21, CW - 200, 19, '#e2e8f0', 'left', '600'));
       });
+      backTo('hub');
+    }
+    // ---------- THE ELITE CUP (0.5) ----------
+    if (this.screen === 'elite' && C) {
+      const E = C.elite, me = C.club.id;
+      text('ELITE CUP', 56, 50, 40, '#d8b4fe', 'left', '900');
+      text(!E ? 'It starts next season: the top 5 of every top league get in' : E.winner ? `Winners: ${E.winner.name}!` : C.inElite ? `You're in it! ${E.koRound >= 0 ? E.ko[E.koRound].name : `Group stage · matchday ${Math.min(5, E.md + 1)} of 5`}` : E.wasIn ? 'You\'re out this season · finish top 5 in a top league to play in it again' : 'You\'re not in it this season · finish top 5 in a top league to get in',
+        58, 88, 20, C.inElite ? '#86efac' : '#cbd5e1', 'left', '700');
+      if (E) {
+        btn('Groups', CW - 56 - 330, 20, 160, 56, () => { this.eliteTab = 'groups'; this.draw(); }, { selected: this.eliteTab !== 'ko', size: 22 });
+        btn('Knockouts', CW - 56 - 160, 20, 160, 56, () => { this.eliteTab = 'ko'; this.draw(); }, { selected: this.eliteTab === 'ko', size: 22 });
+      }
+      if (E && this.eliteTab !== 'ko') {
+        // 5 group tables: top 3 across, 2 below
+        E.groups.forEach((G, i) => {
+          const x = i < 3 ? 40 + i * 320 : 200 + (i - 3) * 320, y = i < 3 ? 118 : 352, w = 304;
+          g.fillStyle = 'rgba(255,255,255,0.07)'; round(g, x, y, w, 222, 14); g.fill();
+          text(`GROUP ${G.name}`, x + 14, y + 22, 18, '#d8b4fe', 'left', '900');
+          text('P', x + w - 64, y + 22, 14, '#93c5fd', 'right', '700'); text('Pts', x + w - 14, y + 22, 14, '#93c5fd', 'right', '700');
+          G.table.forEach((r, k) => {
+            const yy = y + 40 + k * 35, mine = r.team.id === me;
+            if (mine) { g.fillStyle = 'rgba(253,224,71,0.25)'; g.fillRect(x + 6, yy - 1, w - 12, 33); }
+            if (k === 0) { g.fillStyle = 'rgba(34,197,94,0.8)'; g.fillRect(x + 6, yy - 1, 5, 33); } else if (k === 1) { g.fillStyle = 'rgba(250,204,21,0.7)'; g.fillRect(x + 6, yy - 1, 5, 33); }
+            badge(r.team, x + 16, yy, 30);
+            textFit(r.team.name, x + 52, yy + 16, w - 140, 16, mine ? '#fde047' : '#fff', 'left', mine ? '800' : '600');
+            text(String(r.p), x + w - 64, yy + 16, 15, '#cbd5e1', 'right', '600');
+            text(String(r.pts), x + w - 14, yy + 16, 16, '#fff', 'right', '900');
+          });
+        });
+        text('Group winners + the 3 best runners-up → quarter-finals', 58, 592, 16, '#93c5fd', 'left', '600');
+      } else if (E) {
+        // the knockouts: quarter-finals, semi-finals, final
+        E.ko.forEach((R, i) => {
+          const x = 40 + i * 320, w = 300;
+          text(R.name.toUpperCase(), x + w / 2, 122, 20, '#d8b4fe', 'center', '900');
+          text(`Gameweek ${R.week}${R.name === 'Final' ? ' · ' + E.final : ''}`, x + w / 2, 146, 14, '#93c5fd', 'center', '600');
+          if (!R.ties.length) { text(i === 0 ? 'After the group stage' : 'After the round before', x + w / 2, 190, 16, '#94a3b8', 'center', '600'); return; }
+          const gap = i === 0 ? 106 : i === 1 ? 212 : 0, y0 = i === 0 ? 166 : i === 1 ? 218 : 300;
+          R.ties.forEach((t, k) => {
+            const y = y0 + k * gap, mine = t.h === me || t.a === me;
+            g.fillStyle = mine ? 'rgba(253,224,71,0.2)' : 'rgba(255,255,255,0.07)'; round(g, x, y, w, 92, 12); g.fill();
+            for (const [id, yy, gls] of [[t.h, y + 24, t.hg], [t.a, y + 66, t.ag]]) {
+              const T = teamById(id), won = t.winner === id;
+              badge(T, x + 10, yy - 16, 32);
+              textFit(T.name, x + 50, yy, w - 110, 17, t.winner && !won ? '#94a3b8' : '#fff', 'left', won ? '900' : '600');
+              if (t.winner) text(String(gls), x + w - 16, yy, 20, '#fff', 'right', '900');
+            }
+            if (t.pens) text(`(${t.pens[0]}–${t.pens[1]} pens)`, x + w - 46, y + 46, 13, '#facc15', 'right', '700');
+          });
+        });
+      }
       backTo('hub');
     }
     // ---------- SQUAD: every player's rating (0.5) ----------
@@ -853,9 +906,12 @@ export class Menu {
       text(`${F.hg} – ${F.ag}`, CW / 2, 160, 96, '#fff', 'center', '900');
       text(F.home.name, 185, 248, 22, '#fff', 'center', '700'); text(F.away.name, CW - 185, 248, 22, '#fff', 'center', '700');
       const col = F.outcome === 'W' ? '#22c55e' : F.outcome === 'L' ? '#ef4444' : '#e5e7eb';
-      if (F.cup) {
+      if (F.cup && F.cup.knockout === false) {   // Elite Cup group game
+        text(`${F.cup.name} · ${F.cup.round}`, CW / 2, 86, 22, '#d8b4fe', 'center', '800');
+        text(F.outcome === 'W' ? 'WIN' : F.outcome === 'L' ? 'LOSS' : 'DRAW', CW / 2, 250, 30, col, 'center', '900');
+      } else if (F.cup) {
         const pens = F.cup.pens ? ` (${F.cup.pens[0]}–${F.cup.pens[1]} on penalties)` : '';
-        const cn = (C && C.cupName) || 'FC Cup';
+        const cn = F.cup.name || (C && C.cupName) || 'FC Cup';
         const msg = F.cup.won ? (F.cup.final ? `${cn.toUpperCase()} WINNERS!` : `THROUGH!${pens}`) : `Knocked out${pens}`;
         text(`${cn} · ${F.cup.round}`, CW / 2, 86, 22, '#facc15', 'center', '800');
         text(msg, CW / 2, 250, 30, F.cup.won ? '#22c55e' : '#ef4444', 'center', '900');

@@ -705,7 +705,11 @@ export class Match {
   callForBall() { this.callT = 2.5; this.say('Calling for the ball!'); }
 
   // the player touched the ball (called by main)
-  userTouch(time) {
+  userTouch(time, speed = 99) {
+    // OUR free kick / corner / penalty…: it only counts once it's had a second to settle and you
+    // really KICK it — a boot that's just resting against the ball doesn't take it for you
+    const R = this.restart;
+    if (R && R.team === 0 && speed < 99 && (!(R.grace <= 0) || speed < 1.2)) return;   // (a brand-new restart is in its grace time too; 99 = a keeper's catch: always counts)
     // you're taking OUR kick-off: it has to go backwards (checked next frame, once the ball moves)
     if (this.restart && this.restart.kind === 'kickoff' && this.restart.team === 0) this.koUserCheck = 3;
     this.registerTouch(0, true, null, time);
@@ -890,6 +894,8 @@ export class Match {
     if (R) {
       ball.pos.copy(R.spot); ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);
       const t0 = R.t; R.t -= dt; if (R.back > 0) R.back -= dt;
+      if (R.grace === undefined) R.grace = R.kind === 'kickoff' ? 0.3 : 0.9;   // you can't take it in the first moment
+      R.grace -= dt;
       if (R.kind === 'kickoff' && t0 > 0.35 && R.t <= 0.35) this.whistle('kickoff');   // the ref blows for the kick-off
       if (R.kind === 'penalty' && t0 > 0.5 && R.t <= 0.5) this.whistle('pen');          // …and for a penalty
       const down = R.taker && R.taker.fallT > 0;                          // the fouled AI gets up first

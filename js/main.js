@@ -29,7 +29,7 @@ import { FORMATIONS, formationOf, formationName } from './formations.js';
 import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match, DIFFICULTY, levelStrength, teamStyle } from './match.js';
-import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf, TIER_STARS, TIER_INFO, groundPoints } from './career.js';
+import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf, TIER_STARS, TIER_INFO, groundPoints, ELITE } from './career.js';
 import { TEAMS, teamById, homeKit, awayKit, venueTier, badgeCanvas, stadiumStars, DIV_IDS, COUNTRIES, countryOfDiv, isTopDiv, divById } from './teams.js';
 import { Voice } from './voice.js';
 import { Flares } from './flares.js';
@@ -451,6 +451,8 @@ function setPlayer(x, z, yaw) {
   rig.position.x += x - headWorld.x;
   rig.position.z += z - headWorld.z;
   G.bodyYaw = yaw;
+  // you were just moved (free kick, kick-off…): your boots must not "swipe" through the ball on the way
+  if (typeof G !== 'undefined' && G) G.noKickT = 0.4;
 }
 
 // ---------- menu ----------
@@ -626,11 +628,11 @@ function careerSummary() {
     div: career.div, divName: career.divName, tables: Object.fromEntries(DIV_IDS.map((d) => [d, career.sortedTable(d)])), upDown: UP_DOWN,
     country: career.country, cupName: career.cupName, cupFinal: finalGround(career.cupCountry),
     goingUp: movers.up.includes(D.club), goingDown: movers.down.includes(D.club), last: D.history[D.history.length - 1] || null,
-    cupTie: career.cupTie(), cup: career.myCup, cupNext: !!(D.cup && !career.myCup), inCup: career.inCup, difficulty: D.difficulty || 'expert', levels: DIFFICULTY,
+    cupTie: career.specialTie(), cup: career.myCup, elite: eliteView(), inElite: career.inElite, cupNext: !!(D.cup && !career.myCup), inCup: career.inCup, difficulty: D.difficulty || 'expert', levels: DIFFICULTY,
     posName: positionById(D.player.pos).name, overall: overall(D.player), points: D.player.points, attrs: D.player.attrs, stats: D.seasonStats,
     news: D.news && D.news.season === D.season ? D.news : null, big: bigGame(),
     window: career.transferWindow, market: marketView(), joining: career.joining, transfers: D.transfers || [],
-    squad: mySquad(), oppSquad: (() => { const o = (career.cupTie() || next || {}).opponent; return o ? { team: o, players: career.squad(o.id), strength: D.strengths[o.id], shape: formationName(formationOf(o)) } : null; })(),
+    squad: mySquad(), oppSquad: (() => { const o = (career.specialTie() || next || {}).opponent; return o ? { team: o, players: career.squad(o.id), strength: D.strengths[o.id], shape: formationName(formationOf(o)) } : null; })(),
     myShape: career.myShape,
     ground: { name: club.ground || `${club.name} Stadium`, tier: career.groundTier(club.id), stars: career.groundStars(club.id), meter: career.groundMeter,
       info: TIER_INFO[career.groundTier(club.id)], ifNow: groundPoints(pos, false) } };
@@ -642,9 +644,17 @@ function mySquad() {
 }
 // where a country's cup final is played (its biggest ground)
 function finalGround(C) { const t = teamById(C.final); return t.ground || `${t.name}'s ground`; }
+const groundName = (id) => { const t = teamById(id); return t.ground || `${t.name}'s ground`; };
+// THE ELITE CUP for the menus: group tables + knockout ties
+function eliteView() {
+  const E = career.data.elite; if (!E) return null;
+  return { season: E.season, md: E.md, koRound: E.koRound, winner: E.winner ? teamById(E.winner) : null, final: groundName(E.final),
+    groups: E.groups.map((G) => ({ name: G.name, table: career.eliteTable(G) })), ko: E.ko, weeks: ELITE.md,
+    wasIn: E.groups.some((G) => G.ids.includes(career.data.club)) };
+}
 function matchLine() {
   const m = G.match, c = career.club, o = m.opponent;
-  return `${m.cup ? career.cupName + ' · ' : ''}${c.short} ${m.score[0]} – ${m.score[1]} ${o.short} · ${m.minute || 0}'`;
+  return `${m.compName ? m.compName + ' · ' : ''}${c.short} ${m.score[0]} – ${m.score[1]} ${o.short} · ${m.minute || 0}'`;
 }
 // ---------- TEAM TRAINING before big games (0.5) ----------
 // Cup ties, derbies, title deciders and games against the top sides start with 10 seconds of
@@ -652,10 +662,10 @@ function matchLine() {
 // a new ball after every shot. Then the whistle goes and the match kicks off.
 const cityOf = (t) => t.city || (/London/.test(t.name) ? 'London' : t.name.split(' ')[0]);
 function bigGame() {
-  const cupTie = career.cupTie(), fx = cupTie || career.nextFixture();
+  const cupTie = career.specialTie(), fx = cupTie || career.nextFixture();
   if (!fx) return null;
   const opp = fx.opponent, club = career.club, D = career.data;
-  if (cupTie) return { kind: 'cup', label: cupTie.final ? `${career.cupName} final` : `${career.cupName} tie` };
+  if (cupTie) return { kind: 'cup', label: cupTie.final ? `${cupTie.compName} final` : cupTie.comp === 'elite' ? `${cupTie.compName} · ${cupTie.round}` : `${cupTie.compName} tie` };
   if (cityOf(opp) === cityOf(club)) return { kind: 'derby', label: 'Derby day' };
   const T = career.sortedTable(), pos = (id) => T.findIndex((r) => r.team.id === id) + 1;
   if (D.week >= 4 && pos(opp.id) <= 2 && pos(club.id) <= 2) return { kind: 'title', label: 'Title decider' };
@@ -682,7 +692,7 @@ const KEEPER_KIT = { shirt: '#22c55e', shorts: '#111827', trim: '#14532d', secon
 // middle peg, team-mates sitting on the benches or looking at the tactics board, the plan for
 // today's opponent on the board. Walk out of the door (or press A) to go to the pitch.
 function startLockerRoom() {
-  const cupTie = career.cupTie(), fx = cupTie || career.nextFixture(); if (!fx) return;
+  const cupTie = career.specialTie(), fx = cupTie || career.nextFixture(); if (!fx) return;
   const club = career.club, D = career.data, kit = homeKit(club), mySlot = career.mySlot;
   const surname = (n) => n.split(' ').slice(1).join(' ') || n;
   const rated = career.squad(club.id, career.myShape);
@@ -696,7 +706,7 @@ function startLockerRoom() {
   const plan = [`${formationName(formationOf(opp))} · ${style.name}`, trait ? trait.name : 'No weak spots', `Team rating ★ ${D.strengths[opp.id]}`, `Danger man: #${danger.num} ${danger.name.split(' ').slice(1).join(' ')} (${danger.rating})`];
   if (oppPos > 0 && D.week > 0) plan.push(`${oppPos}${oppPos === 1 ? 'st' : oppPos === 2 ? 'nd' : oppPos === 3 ? 'rd' : 'th'} in the ${divById(D.divs[opp.id]).short}`);
   const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
-  const line = cupTie ? `${career.cupName} · ${cupTie.round}` : `Gameweek ${fx.week} · ${fx.isHome ? 'Home' : 'Away'}`;
+  const line = cupTie ? `${cupTie.compName} · ${cupTie.round}` : `Gameweek ${fx.week} · ${fx.isHome ? 'Home' : 'Away'}`;
   // our shape on the tactics board: [across, up the board, shirt number] for each player
   const shape = FORMATIONS[career.myShape].slots.map((sl, slot) => [0.5 + sl.p[1] * 0.5, 0.92 - (sl.p[0] + 0.95) * 0.64, NUMBERS[slot]]);
   loadMap('locker', false, { team: club, room: { colours: [club.c1, club.c2], clubName: club.name, badge: badgeCanvas(club, 256), shirts, shape, shapeName: formationName(career.myShape),
@@ -756,6 +766,7 @@ function leaveRoom() {
 // What did you just win? (league title on the last day, the cup final, promotion)
 function trophyWon(res) {
   const club = career.club, cup = career.cupName;
+  if (res.elite) return res.final && res.won ? { kind: 'elite', title: 'ELITE CUP WINNERS', sub: `${club.name.toUpperCase()} · SEASON ${career.data.season}`, plinth: 'ELITE CUP', label: 'Elite Cup', venue: res.venue } : null;
   if (res.cup) return res.final && res.won ? { kind: 'cup', title: `${cup.toUpperCase()} WINNERS`, sub: `${club.name.toUpperCase()} · SEASON ${career.data.season}`, plinth: cup.toUpperCase(), label: cup, country: career.cupCountry.id } : null;
   if (!career.seasonOver) return null;
   const pos = career.position(), div = career.div, up = career.movers().up.includes(club.id), dn = divById(div).name;
@@ -766,7 +777,7 @@ function trophyWon(res) {
 }
 function startCeremony(T) {
   const club = career.club, kit = homeKit(club);
-  const venue = T.kind === 'cup' ? teamById((COUNTRIES.find((c) => c.id === T.country) || career.country).final) : club;   // the cup is lifted at the final's ground
+  const venue = T.venue ? teamById(T.venue) : T.kind === 'cup' ? teamById((COUNTRIES.find((c) => c.id === T.country) || career.country).final) : club;   // the cup is lifted at the final's ground
   loadMap('stadium', false, { team: venue, tier: career.groundTier(venue.id) });
   CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false;
   const mats = kitMats(kit), gkMats = kitMats({ ...KEEPER_KIT, badge: kit.badge }), mySlot = career.mySlot;
@@ -833,9 +844,9 @@ function marketView() {
       style: (TEAM_STYLES[t.style] || TEAM_STYLES.balanced).name }; }) };
 }
 function startTraining(big) {
-  const cupTie = career.cupTie(), fx = cupTie || career.nextFixture(); if (!fx) return;
+  const cupTie = career.specialTie(), fx = cupTie || career.nextFixture(); if (!fx) return;
   const club = career.club, opp = fx.opponent, half = CONFIG.pitch.length / 2;
-  const homeTeam = cupTie && cupTie.final ? teamById(career.cupCountry.final) : fx.isHome ? club : opp;
+  const homeTeam = cupTie && cupTie.final ? teamById(cupTie.venue || career.cupCountry.final) : fx.isHome ? club : opp;
   G.weAreHome = !!fx.isHome;
   loadMap('stadium', false, { team: homeTeam, tier: career.groundTier(homeTeam.id), away: fx.isHome ? opp : club, awayEnd: fx.isHome ? 1 : -1 });
   CONFIG.role = 'outfield';   // everyone shoots in training (keepers too)
@@ -928,13 +939,13 @@ function trainingStep(dt) {
 }
 function beginMatch() {
   // a cup tie this gameweek comes first, then the league game
-  const cupTie = career.cupTie();
+  const cupTie = career.specialTie();   // an Elite Cup game, then a cup tie, then the league game
   const fx = cupTie || career.nextFixture(); if (!fx) return;
   const club = career.club, opp = fx.opponent, D = career.data;
   const kits = fx.isHome ? [homeKit(club), awayKit(club, opp)] : [awayKit(opp, club), homeKit(opp)];
   // matches are played at the home team's own stadium
   // (a cup final is at the country's biggest ground — England: Blue City Arena)
-  const homeTeam = cupTie && cupTie.final ? teamById(career.cupCountry.final) : fx.isHome ? club : opp;
+  const homeTeam = cupTie && cupTie.final ? teamById(cupTie.venue || career.cupCountry.final) : fx.isHome ? club : opp;
   // the visiting club brings its own fans (they have their own end and react to goals)
   const awayTeam = fx.isHome ? opp : club;
   G.weAreHome = !!fx.isHome;
@@ -987,7 +998,9 @@ function beginMatch() {
     onKickoff: (team) => { if (G.match) userToKickoff(team); },
     onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7),
   });
-  G.match.opponent = opp; G.match.isHome = fx.isHome; G.match.fx = fx; G.match.cup = cupTie ? cupTie.round : null;
+  G.match.opponent = opp; G.match.isHome = fx.isHome; G.match.fx = fx;
+  G.match.cup = cupTie && cupTie.knockout ? cupTie.round : null;   // knockout: a draw goes to penalties (Elite Cup group games can be draws)
+  G.match.comp = cupTie ? cupTie.comp : null; G.match.compName = cupTie ? cupTie.compName : null;
   // you start in your position (in your own half for kick-off)
   userToKickoff(0);
   // pre-match atmosphere: flares at both ends
@@ -1045,10 +1058,10 @@ function endMatch() {
   const perf = { goals: m.userStats.goals, assists: m.userStats.assists, rating };
   // the real shootout result (home pens, away pens), if there was one
   const pens = m.so && m.so.done ? (fx.isHome ? [m.so.score[0], m.so.score[1]] : [m.so.score[1], m.so.score[0]]) : null;
-  const res = m.cup ? career.finishCupMatch(hg, ag, perf, pens) : career.finishMatch(hg, ag, perf);
+  const res = m.comp === 'elite' ? career.finishEliteMatch(hg, ag, perf, pens) : m.cup ? career.finishCupMatch(hg, ag, perf, pens) : career.finishMatch(hg, ag, perf);
   G.fulltime = { home: teamById(fx.home), away: teamById(fx.away), hg, ag, outcome: res.outcome, rating,
     goals: m.userStats.goals, assists: m.userStats.assists, earned: res.earned, clean: res.clean, position: career.position(),
-    cup: res.cup ? { round: res.round, won: res.won, pens: res.pens, final: res.final } : null };
+    cup: res.cup || res.elite ? { round: res.round, won: res.won, pens: res.pens, final: res.final, name: m.compName, knockout: res.cup } : null };
   G.fulltime.coins = 0; // coins now come once a day (see dailyCoins), not per match
   G.fulltime.trophy = trophyWon(res);   // won something? the full-time screen offers the celebration
   stopMatch();
@@ -1139,7 +1152,7 @@ function stepVR(dt) {
       if (h.pressed(BTN.TRIGGER)) {
         if (gloves.near(side, ball)) {
           if (!inBox) flash('Hands only in your box', '#fca5a5', 1.2);
-          else if (gloves.tryGrab(side, ball, true)) { onTouch(1, false); sound.kick(0.25); }
+          else if (gloves.tryGrab(side, ball, true)) { onTouch(1, false, true); sound.kick(0.25); }
         } else dashPressed = true;
       }
       if (gloves.held === side && !h.down(BTN.TRIGGER)) { gloves.release(ball); onTouch(gloves[side].vel.length(), false); }
@@ -1196,7 +1209,7 @@ function stepVR(dt) {
     const last = G.lastGrip[side], jump = last.lengthSq() ? h.grip.position.distanceTo(last) : 0;
     last.copy(h.grip.position);
     if (h.grip.visible === false || jump > 0.35) f.ghostT = 0.25;
-    if (f.ghostT > 0) { f.ghostT -= dt; f.teleport(tgt, legQuat(h, side, qTmp), dt, power); }
+    if (f.ghostT > 0 || G.noKickT > 0) { if (f.ghostT > 0) f.ghostT -= dt; f.teleport(tgt, legQuat(h, side, qTmp), dt, power); }
     else f.setTarget(tgt, legQuat(h, side, qTmp), dt, power);
   }
 
@@ -1242,7 +1255,15 @@ function keepOnPitch() {
   rig.updateMatrixWorld(true);
   camera.getWorldPosition(headWorld);
   const mx = world.walls.x - 0.5, mz = world.walls.z - 0.5;
-  const cx = THREE.MathUtils.clamp(headWorld.x, -mx, mx), cz = THREE.MathUtils.clamp(headWorld.z, -mz, mz);
+  let cx = THREE.MathUtils.clamp(headWorld.x, -mx, mx), cz = THREE.MathUtils.clamp(headWorld.z, -mz, mz);
+  // KICK-OFF: stay in your own half until the ball is played (you attack +x). If THEY kick off,
+  // stay out of the centre circle too.
+  const R = G.match && G.match.restart;
+  if (R && R.kind === 'kickoff') {
+    cx = Math.min(cx, R.team === 0 ? -0.25 : -0.6);
+    const d = Math.hypot(cx, cz);
+    if (R.team !== 0 && d < 9.4) { const k = 9.4 / Math.max(d, 0.01); cx = Math.min(cx * k, -0.6); cz = d > 0.01 ? cz * k : 9.4; }
+  }
   rig.position.x += cx - headWorld.x; rig.position.z += cz - headWorld.z;
 }
 
@@ -1311,6 +1332,7 @@ function desktopKick(charge) {
 // ===================== shared =====================
 function physics(dt, withFeet) {
   if (G.match && menu.isOpen) return; // match paused
+  if (G.noKickT > 0) { G.noKickT -= dt; withFeet = false; }   // just moved: boots ignore the ball for a moment
   if (G.match) matchStep(dt);
   if (!G.match && G.mode !== 'menu' && false) return;
   // head velocity (for headers)
@@ -1344,10 +1366,10 @@ function physics(dt, withFeet) {
   else if (!G.match && !world.arena && !online.active && !G.ceremony) rules(dt);   // online practice on a big map: the ball's owner handles goals
 }
 
-function onTouch(speed, power) {
+function onTouch(speed, power, grab = false) {
   ball.lastTouch = G.time;
   if (online.active) online.localTouch(ball.vel.length());
-  if (G.match) G.match.userTouch(G.time);
+  if (G.match) G.match.userTouch(G.time, grab ? 99 : speed);   // a keeper's catch always counts
   if (speed > 3) { G.lastKick = ball.vel.length(); sound.kick(Math.min(1, speed / 20)); }
 }
 

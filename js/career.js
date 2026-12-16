@@ -160,6 +160,34 @@ export function simulateCup(home, away, strengths) {
   return { hg, ag, pens };
 }
 
+// ---------- THE ELITE CUP (0.5) — the best clubs of all 5 countries ----------
+// The top 5 of every top league (season 1: the 5 strongest clubs in each) = 25 clubs.
+// GROUP STAGE: 5 groups of 5 — one club from each country in every group — everyone plays the
+// other 4 once (5 matchdays, each club rests once). The 5 group winners + the 3 best runners-up
+// go into the QUARTER-FINALS, then SEMI-FINALS and the FINAL (one game; a draw = penalties).
+// The final is at one of the big grounds (a different country each season).
+export const ELITE = { name: 'Elite Cup', md: [5, 8, 11, 14, 17], ko: [{ name: 'Quarter-final', week: 24 }, { name: 'Semi-final', week: 28 }, { name: 'Final', week: 35 }],
+  finals: ['mblue', 'mwhi', 'dory', 'milb', 'mars'] };
+// a 5-team group: 5 matchdays of 2 games (one team rests each time)
+function groupFixtures(ids) {
+  const a = [...ids, null], rounds = [];
+  for (let r = 0; r < 5; r++) {
+    const games = [];
+    for (let i = 0; i < 3; i++) if (a[i] && a[5 - i]) games.push([a[i], a[5 - i]]);
+    rounds.push(games);
+    a.splice(1, 0, a.pop());
+  }
+  // home or away: every club gets 2 home games and 2 away games
+  const all = rounds.flat(), n = all.length, fair = [];
+  for (let m = 0; m < 1 << n; m++) {
+    const home = {}; all.forEach(([x, y], k) => { const h = m >> k & 1 ? y : x; home[h] = (home[h] || 0) + 1; });
+    if (ids.every((id) => home[id] === 2)) fair.push(m);
+  }
+  const pick = fair.length ? fair[Math.floor(Math.random() * fair.length)] : 0;
+  all.forEach((g, k) => { if (pick >> k & 1) g.reverse(); });
+  return rounds;
+}
+
 export class Career {
   constructor() { this.data = null; this.load(); }
 
@@ -194,6 +222,7 @@ export class Career {
       for (let w = 0; w < Math.min(D.week, 38); w++) this.playRound(div, w, null);
     }
     if (D.cup && !D.cup.country) D.cup.country = 'eng';
+    if (D.elite === undefined) { D.elite = null; if (D.week < ELITE.md[0] - 1) this.drawElite(this.eliteEntrants(true)); }   // too late this season? it starts next season
     if (!D.cup && D.week >= 2 && D.week < 38) this.drawCup();   // join this season's cup
     this.save();
   }
@@ -209,6 +238,7 @@ export class Career {
       careerStats: { apps: 0, goals: 0, assists: 0, trophies: 0, promotions: 0 },
       leagues: Object.fromEntries(DIV_IDS.map((d) => [d, newLeague(ids(d))])), history: [],
     };
+    this.drawElite(this.eliteEntrants(true));   // season 1: the strongest clubs
     this.save();
   }
 
@@ -220,6 +250,146 @@ export class Career {
   // your country's cup (if you moved abroad mid-season you join it next season)
   get cupCountry() { return this.country; }
   get cupName() { return this.country.cup; }
+  // ---------- THE ELITE CUP (0.5) ----------
+  // who gets in: the top 5 of each country's top league (season 1 / byStrength: the 5 strongest)
+  eliteEntrants(byStrength = false) {
+    const D = this.data;
+    return COUNTRIES.map((C) => {
+      const top = C.divs[0];
+      if (byStrength) return TEAMS.filter((t) => D.divs[t.id] === top).sort((a, b) => D.strengths[b.id] - D.strengths[a.id]).slice(0, 5).map((t) => t.id);
+      return this.sortedTable(top).slice(0, 5).map((r) => r.team.id);
+    });
+  }
+  // the draw: one club from each country in every group, every group gets one of each country's 1st…5th
+  drawElite(byCountry) {
+    const D = this.data, order = COUNTRIES.map((c, i) => i).sort(() => Math.random() - 0.5), shift = Math.floor(Math.random() * 5);
+    const groups = 'ABCDE'.split('').map((name, g) => {
+      const ids = order.map((c, k) => byCountry[c][(g + k + shift) % 5]).filter(Boolean);
+      const table = {}; for (const id of ids) table[id] = { p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0 };
+      return { name, ids, fixtures: groupFixtures(ids.sort(() => Math.random() - 0.5)), results: [], table };
+    });
+    D.elite = { season: D.season, md: 0, groups, ko: ELITE.ko.map((r) => ({ ...r, ties: [], done: false })), koRound: -1, winner: null,
+      final: ELITE.finals[(D.season - 1) % ELITE.finals.length] };
+  }
+  eliteTable(G) {
+    return G.ids.map((id) => ({ team: teamById(id), ...G.table[id], gd: G.table[id].gf - G.table[id].ga }))
+      .sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf || a.team.name.localeCompare(b.team.name));
+  }
+  // the Elite Cup round due this gameweek: { kind: 'md', md } or { kind: 'ko', R }
+  get eliteDue() {
+    const E = this.data.elite, wk = this.data.week + 1;
+    if (!E || E.winner) return null;
+    if (E.md < 5) return ELITE.md[E.md] === wk ? { kind: 'md', md: E.md } : null;
+    const R = E.ko[E.koRound];
+    return R && !R.done && R.week === wk ? { kind: 'ko', R } : null;
+  }
+  // your Elite Cup game this gameweek (or null)
+  eliteTie() {
+    const due = this.eliteDue, E = this.data.elite, me = this.data.club;
+    if (!due) return null;
+    let g = null, label = '', knockout = false, final = false;
+    if (due.kind === 'md') {
+      const G = E.groups.find((x) => x.ids.includes(me)); if (!G) return null;
+      g = G.fixtures[due.md].find(([h, a]) => h === me || a === me); if (!g) return null;   // (resting this matchday)
+      label = `Group ${G.name} · Matchday ${due.md + 1}`;
+    } else {
+      const t = due.R.ties.find((x) => (x.h === me || x.a === me) && !x.winner); if (!t) return null;
+      g = [t.h, t.a]; label = due.R.name; knockout = true; final = due.R.name === 'Final';
+    }
+    const isHome = g[0] === me;
+    return { comp: 'elite', compName: ELITE.name, round: label, isHome, home: g[0], away: g[1], opponent: teamById(isHome ? g[1] : g[0]), knockout, final, venue: final ? E.final : null };
+  }
+  get inElite() {
+    const E = this.data.elite, me = this.data.club;
+    if (!E) return false;
+    if (E.winner) return E.winner === me;
+    if (E.md < 5) return E.groups.some((G) => G.ids.includes(me));
+    const R = E.ko[E.koRound]; return !!R && R.ties.some((t) => t.h === me || t.a === me);
+  }
+  // play this gameweek's Elite Cup round. mine = your score { hg, ag, pens } if you played
+  playEliteRound(mine = null) {
+    const D = this.data, E = D.elite, due = this.eliteDue, me = D.club;
+    if (!due) return null;
+    let you = null;
+    if (due.kind === 'md') {
+      for (const G of E.groups) {
+        const res = [];
+        for (const [h, a] of G.fixtures[due.md]) {
+          const yours = mine && (h === me || a === me);
+          const sc = yours ? [mine.hg, mine.ag] : simulate(h, a, D.strengths);
+          const H = G.table[h], A = G.table[a];
+          H.p++; A.p++; H.gf += sc[0]; H.ga += sc[1]; A.gf += sc[1]; A.ga += sc[0];
+          if (sc[0] > sc[1]) { H.w++; A.l++; H.pts += 3; } else if (sc[0] < sc[1]) { A.w++; H.l++; A.pts += 3; } else { H.d++; A.d++; H.pts++; A.pts++; }
+          res.push({ h, a, hg: sc[0], ag: sc[1] });
+          if (yours) { const mg = h === me ? sc[0] : sc[1], tg = h === me ? sc[1] : sc[0]; you = { won: mg > tg, drew: mg === tg }; }
+        }
+        G.results[due.md] = res;
+      }
+      E.md++;
+      if (E.md === 5) {   // groups done: 5 winners + the 3 best runners-up → quarter-finals
+        const tabs = E.groups.map((G) => this.eliteTable(G));
+        const winners = tabs.map((T) => T[0].team.id);
+        const second = tabs.map((T, gi) => ({ ...T[1], gi })).sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf).slice(0, 3);
+        const groupOf = (id) => E.groups.findIndex((G) => G.ids.includes(id));
+        let pool = [...winners, ...second.map((r) => r.team.id)], pairs = null;
+        for (let tries = 0; tries < 60 && !pairs; tries++) {   // no team meets one from its own group
+          const sh = [...pool].sort(() => Math.random() - 0.5), ok = [];
+          for (let i = 0; i < 8; i += 2) ok.push([sh[i], sh[i + 1]]);
+          if (ok.every(([x, y]) => groupOf(x) !== groupOf(y))) pairs = ok;
+        }
+        if (!pairs) { const sh = [...pool].sort(() => Math.random() - 0.5); pairs = [0, 2, 4, 6].map((i) => [sh[i], sh[i + 1]]); }
+        E.koRound = 0; E.ko[0].ties = pairs.map(([h, a]) => ({ h, a, hg: null, ag: null, pens: null, winner: null }));
+      }
+    } else {
+      const R = due.R;
+      for (const t of R.ties) {
+        if (t.winner) continue;
+        const yours = mine && (t.h === me || t.a === me);
+        let res;
+        if (yours) {
+          res = { hg: mine.hg, ag: mine.ag, pens: null };
+          if (mine.hg === mine.ag) res.pens = mine.pens || ((Math.random() < 0.5 + (D.player.attrs.shooting - 60) / 200) === (t.h === me) ? [5, 4] : [4, 5]);
+        } else res = simulateCup(t.h, t.a, D.strengths);
+        Object.assign(t, res);
+        t.winner = res.hg > res.ag ? t.h : res.hg < res.ag ? t.a : res.pens[0] > res.pens[1] ? t.h : t.a;
+        if (yours) you = { won: t.winner === me, ...t };
+      }
+      R.done = true;
+      const winners = R.ties.map((t) => t.winner);
+      if (winners.length === 1) {
+        E.winner = winners[0]; E.winnerWeek = D.week + 1;
+        if (E.winner === me) D.careerStats.trophies++;
+        D.eliteWinners = [...(D.eliteWinners || []), { season: D.season, id: E.winner }];
+      } else {
+        E.koRound++;
+        E.ko[E.koRound].ties = [];
+        for (let i = 0; i < winners.length; i += 2) E.ko[E.koRound].ties.push({ h: winners[i], a: winners[i + 1], hg: null, ag: null, pens: null, winner: null });
+      }
+    }
+    this.save();
+    return you;
+  }
+  // after your Elite Cup match: points like a league game, +3 for a win / going through, +12 for lifting the cup
+  finishEliteMatch(hg, ag, perf, pens = null) {
+    const tie = this.eliteTie();
+    const you = this.playEliteRound({ hg, ag, pens }) || { won: false };
+    const mine = tie.isHome ? hg : ag, theirs = tie.isHome ? ag : hg;
+    const D = this.data, line = positionById(D.player.pos).line;
+    const clean = theirs === 0 && (line === 'GK' || line === 'DEF');
+    const outcome = tie.knockout ? (you.won ? 'W' : 'L') : mine > theirs ? 'W' : mine < theirs ? 'L' : 'D';
+    const earned = 2 + perf.goals * 3 + perf.assists * 2 + (outcome === 'W' ? 3 : outcome === 'D' ? 1 : 0) + (you.won && tie.final ? 12 : 0) + (clean ? 2 : 0);
+    D.player.points += earned;
+    D.careerStats.goals += perf.goals; D.careerStats.assists += perf.assists; D.careerStats.apps++;
+    this.save();
+    return { outcome, earned, mine, theirs, clean, pens: you.pens || null, won: !!you.won, round: tie.round, final: tie.final, cup: tie.knockout, elite: true, knockout: tie.knockout, venue: tie.venue };
+  }
+  // your next special game this gameweek: an Elite Cup game first, then the domestic cup
+  specialTie() {
+    const e = this.eliteTie(); if (e) return e;
+    const c = this.cupTie();
+    return c ? { ...c, comp: 'cup', compName: this.cupName, knockout: true, venue: c.final ? this.country.final : null } : null;
+  }
+
   // ---------- PLAYER RATINGS (0.5) ----------
   // a club's 11 players: { slot, num, pos, name, rating } — the better the club, the better the players.
   // Ratings follow the club's strength and move a point or so every season.
@@ -275,6 +445,7 @@ export class Career {
 
   // Called after you finish your match. perf = { goals, assists, rating }
   finishMatch(hg, ag, perf) {
+    if (this.eliteDue) this.playEliteRound();   // Elite Cup games you're not in (or one you skipped: it's played for you)
     if (this.cupRoundDue && !this.cupTie()) this.playCupRound();   // cup games you're not in
     const D = this.data, fx = this.nextFixture(), myDiv = this.div;
     let results = [];
@@ -365,6 +536,9 @@ export class Career {
     const cupN = D.cup ? (COUNTRIES.find((c) => c.id === (D.cup.country || 'eng')) || this.country).cup : this.cupName;
     for (const u of ups.slice(0, 2)) stories.push({ kind: 'upset', head: u.cup ? `${cupN.toUpperCase()} SHOCK!` : 'SHOCK RESULT!', teams: [u.w, u.l],
       text: `${name(u.w)} beat ${name(u.l)}${u.cup ? ` in the ${u.cup}` : ''}: ${score(u.r)}${u.r.pens ? ` (${u.r.pens[0]}–${u.r.pens[1]} on pens)` : ''}.` });
+    // ELITE CUP: the final was played this week
+    if (D.elite && D.elite.winner && D.elite.winnerWeek === gw) stories.push({ kind: 'title', head: 'ELITE CUP WINNERS!', teams: [D.elite.winner],
+      text: `${name(D.elite.winner)} are the best club in all of the 5 countries: they won the Elite Cup final at ${teamById(D.elite.final).ground || teamById(D.elite.final).name}.` });
     // 5) GOLDEN BOOT (your division) — you're in it too
     const boot = Object.entries(D.scorers).map(([k, g]) => { const [id, who] = k.split('|'); return { id, who, g }; })
       .filter((x) => D.divs[x.id] === myDiv);
@@ -446,6 +620,7 @@ export class Career {
   }
   // after your cup match: points like a league game (+3 bonus for going through, +10 for lifting the cup)
   finishCupMatch(hg, ag, perf, pens = null) {
+    if (this.eliteDue) this.playEliteRound();
     const tie = this.cupTie();
     const you = this.playCupRound({ hg, ag, pens });
     const mine = tie.isHome ? hg : ag, theirs = tie.isHome ? ag : hg;
@@ -551,12 +726,14 @@ export class Career {
   newSeason() {
     const D = this.data, pos = this.position(), div = this.div;
     const champions = pos === 1;
+    const eliteNext = this.eliteEntrants(false);   // this season's top 5s → next season's Elite Cup
+    const wonElite = !!(D.elite && D.elite.winner === D.club);
     const { up, down } = this.movers();      // (your country — returned for the menus)
     const promoted = up.includes(D.club), relegated = down.includes(D.club);
     const allUp = [], allDown = [];
     for (const C of COUNTRIES) { const m = this.movers(C); for (const id of m.up) { allUp.push(id); D.divs[id] = C.divs[0]; } for (const id of m.down) { allDown.push(id); D.divs[id] = C.divs[1]; } }
     const cupWinner = D.cup && D.cup.winner;
-    D.history.push({ season: D.season, club: D.club, div, pos, ...D.seasonStats, champions, promoted, relegated, cupWinner, wonCup: cupWinner === D.club });
+    D.history.push({ season: D.season, club: D.club, div, pos, ...D.seasonStats, champions, promoted, relegated, cupWinner, wonCup: cupWinner === D.club, wonElite });
     // YOUR STADIUM: this season's stadium points; at +3 it grows a size, at −3 it shrinks one
     const gid = D.club, pts = groundPoints(pos, cupWinner === D.club);
     D.grounds = D.grounds || {}; D.groundMeter = D.groundMeter || {};
@@ -585,6 +762,7 @@ export class Career {
     D.leagues = Object.fromEntries(DIV_IDS.map((d) => [d, newLeague(ids(d))]));
     D.seasonStats = { apps: 0, goals: 0, assists: 0, ratingSum: 0, cleanSheets: 0 };
     D.scorers = {}; D.news = null;   // new season: fresh Golden Boot race and news
+    this.drawElite(eliteNext);
     if (ground.change) {             // …which opens with the stadium story
       const t = teamById(gid), st = '★'.repeat(Math.floor(ground.stars)) + (ground.stars % 1 ? '½' : '');
       D.news = { season: D.season, gw: 0, seen: false, stories: [{ kind: ground.change > 0 ? 'star' : 'upset', head: ground.change > 0 ? 'STADIUM UPGRADE!' : 'STADIUM CUT BACK', teams: [gid],
