@@ -157,7 +157,7 @@ export class Foot {
     const full = F.powerGain * (0.8 + 0.45 * shoot);
     const gain = shin ? 1.0 : this.power ? full * 1.1 : THREE.MathUtils.lerp(F.touchGain, full * 0.88, hard);
     effV.subVectors(this.vel, rigVel).multiplyScalar(gain * F.swingGain);
-    if (!this.power) effV.y *= 0.4;                   // lifting your hand doesn't launch the ball upward
+    if (!this.power) effV.y *= 0.3;                   // lifting your hand doesn't launch the ball upward
     effV.add(rigVel);
 
     vrel.subVectors(ball.vel, effV);
@@ -175,7 +175,7 @@ export class Foot {
     // grass, hard hits rise a bit, power shots (laces) can lift more. Chips still work by
     // scooping under it with the boot under the floor (see 'scoop' below).
     const scoop = !this.power && !shin && this.center.y < 0.02 && n.y > 0.6; // toe under the ball, boot below the grass
-    const maxUp = shin ? 0.3 : this.power ? 0.42 : scoop ? 0.85 : THREE.MathUtils.lerp(0.12, 0.3, hard);
+    const maxUp = shin ? 0.25 : this.power ? 0.32 : scoop ? 0.7 : THREE.MathUtils.lerp(0.1, 0.22, hard);   // (0.6: a bit lower)
     nI.copy(n);
     if (nI.y > maxUp) { const hl = Math.hypot(nI.x, nI.z) || 1; const k = Math.sqrt(1 - maxUp * maxUp) / hl; nI.set(nI.x * k, maxUp, nI.z * k); }
     let vnI = vrel.dot(nI);

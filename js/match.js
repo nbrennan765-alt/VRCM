@@ -328,6 +328,8 @@ const SHADOW_MAT = (() => {
   return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false });
 })();
 
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
 export class Match {
   // opts: { scene, teams:[clubA, clubB], kits:[kitA, kitB], strengths:[sA, sB], userSlot, minutes, homeIs: 0|1, onGoal, onWhistle }
   constructor(opts) {
@@ -388,6 +390,8 @@ export class Match {
   }
 
   dispose() {
+    for (const p of this.players) this.endMood(p);
+    if (this.bubbles) { for (const t of this.bubbles.values()) t.dispose(); this.bubbles.clear(); }
     this.scene.remove(this.group);
     // shared materials (skins, hair, boots…) stay; per-kit + number materials are freed
     const shared = new Set([...SKINS, ...HAIRS, ...BOOTS, WHITE, SOLE, GK_GLOVE, SHADOW_MAT, EYE_W, EYE_P, BROW]);
@@ -449,6 +453,7 @@ export class Match {
       d.vel.set(px * 3, 0, pz * 3);
       this.userStats.skills = (this.userStats.skills || 0) + 1;
       this.say('SKILL! He went the wrong way');
+      if (Math.random() < 0.5) this.mood(d, 'arms', 'user', pick(['Hey!', 'Come back!', 'Not again!']), 1.4, 0.9);
       this.o.onSkill?.(true);
     } else {
       d.feintCD = time + 1.2;
@@ -553,6 +558,7 @@ export class Match {
     const team = victimIsUser ? 0 : victim.team;
     const spot = ball.pos.clone();
     if (!victimIsUser) { victim.fallT = 1.9; victim.fallDir = Math.random() < 0.5 ? -1 : 1; victim.vel.set(0, 0, 0); }
+    else if (Math.random() < 0.75) this.mood(offender, 'arms', 'user', pick(['I got the ball!', 'He dived!', 'No way, ref!', 'Get up!']), 2.2, 0.3);
     offender.cool = 1.4; offender.vel.multiplyScalar(0.3);
     const d = this.dir(team);
     const inBox = spot.x * d > L / 2 - 16.5 && Math.abs(spot.z) < 20.16;
@@ -665,6 +671,121 @@ export class Match {
   }
 
   say(t) { this.message = t; this.msgT = 2.2; }
+
+  goalMoods(team, aiScorer, youScored, time) {
+    const losers = 1 - team, u = this.lastUser;
+    const gk = this.players.find((p) => p.team === losers && p.gk);
+    if (gk) this.mood(gk, 'stomp', null, '', 1.4, 0.4);
+    if (team === 0) {
+      // we scored: a defender wants offside (at the ref), another has a go at the cheering fans
+      if (youScored && u && Math.random() < 0.55) { const d = this.nearestTo(1, u.pos, 25); if (d) this.mood(d, 'claim', 'ref', pick(['Offside!', 'Ref!', 'Handball!']), 2, 0.5); }
+      if (Math.random() < 0.45) { const o = this.players.filter((p) => p.team === 1 && !p.gk && !p.emote); if (o.length) this.mood(pick(o), 'wave', 'fans', pick(['Be quiet!', 'Calm down!']), 2.2, 1.6); }
+    } else {
+      // they scored: their scorer shushes our fans; if you gave the ball away, a team-mate lets you know
+      if (aiScorer && Math.random() < 0.45) this.mood(aiScorer, 'shush', 'fans', 'Shhh!', 2.2, 2.2);
+      const T = this.touches, mine = T.slice(-5).some((x) => x.user && time - x.t < 10);
+      if (mine && u && Math.random() < 0.6) { const m = this.nearestTo(0, u.pos, 35); if (m) { this.mood(m, Math.random() < 0.5 ? 'point' : 'arms', 'user', pick(['Wake up!', 'Come on!', 'Track back!']), 2, 0.8); this.moodCD = (this.clock || 0) + 9; } }
+    }
+  }
+
+  // ---------- MOODS (0.6): players get MAD — at you, at the ref and at the fans ----------
+  // A player turns to face who he's angry with, does a gesture and a speech bubble pops up
+  // over his head for a moment. Kinds: 'arms' (arms out: "come on!"), 'head' (hands on head),
+  // 'point', 'wave' (waving someone off), 'claim' (arm up: "offside!"), 'shush', 'stomp'.
+  // look: 'user' | 'ref' | 'fans' | null
+  mood(p, kind, look, text = '', dur = 1.8, delay = 0) {
+    if (!p || p.fallT > 0 || this.leaving.some((o) => o.p === p) || !this.players.includes(p)) return false;
+    this.endMood(p);
+    p.emote = { kind, look, text, dur, delay, t: 0, bubble: null };
+    return true;
+  }
+  endMood(p) {
+    const E = p.emote; if (!E) return;
+    if (E.bubble) { p.mesh.remove(E.bubble); E.bubble.material.dispose(); }
+    p.emote = null;
+  }
+  bubbleTex(text) {
+    this.bubbles = this.bubbles || new Map();
+    if (this.bubbles.has(text)) return this.bubbles.get(text);
+    const c = document.createElement('canvas'); c.width = 512; c.height = 168;
+    const g = c.getContext('2d');
+    g.font = '900 64px sans-serif';
+    const w = Math.min(496, g.measureText(text).width + 70), x0 = 256 - w / 2;
+    g.fillStyle = '#ffffff'; g.strokeStyle = '#111827'; g.lineWidth = 7;
+    g.beginPath(); g.roundRect(x0, 8, w, 120, 40); g.moveTo(236, 126); g.lineTo(256, 160); g.lineTo(276, 126); g.fill(); g.stroke();
+    g.fillStyle = '#ffffff'; g.fillRect(238, 118, 36, 10);
+    g.fillStyle = '#111827'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    let s = 64; while (g.measureText(text).width > w - 40 && s > 24) { s -= 4; g.font = `900 ${s}px sans-serif`; }
+    g.fillText(text, 256, 70);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    this.bubbles.set(text, t);
+    return t;
+  }
+  // where "the fans" are for this player: the nearest stand
+  fansSpot(p) {
+    const ex = Math.abs(p.pos.x) / (L / 2), ez = Math.abs(p.pos.z) / (W / 2);
+    return ez > ex * 0.8 ? new THREE.Vector3(p.pos.x, 0, Math.sign(p.pos.z || 1) * (W / 2 + 20)) : new THREE.Vector3(Math.sign(p.pos.x || 1) * (L / 2 + 20), 0, p.pos.z);
+  }
+  // the nearest AI player of a team to a spot (keepers left out)
+  nearestTo(team, spot, maxD = 30, not = null) {
+    let best = null, bd = maxD;
+    for (const p of this.players) {
+      if (p.team !== team || p.gk || p === not || p.fallT > 0 || p.emote) continue;
+      const d = Math.hypot(p.pos.x - spot.x, p.pos.z - spot.z); if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+  // a team-mate gets mad at YOU (not too often)
+  mateMad(kind, texts, chance = 0.6, dur = 1.8) {
+    const u = this.lastUser, now = this.clock || 0;
+    if (!u || now < (this.moodCD || 0) || Math.random() > chance) return;
+    const m = this.nearestTo(0, u.pos, 32);
+    if (m && this.mood(m, kind, 'user', pick(texts), dur)) this.moodCD = now + 9;
+  }
+  applyMoods(dt) {
+    for (const p of this.players) {
+      const E = p.emote; if (!E) continue;
+      if (E.delay > 0) { E.delay -= dt; continue; }
+      E.t += dt;
+      if (E.t > E.dur || p.fallT > 0) { this.endMood(p); continue; }
+      const { legs, arms, head } = p.mesh.userData, t = E.t;
+      const k = Math.min(1, t / 0.18, (E.dur - t) / 0.25);
+      // the speech bubble over his head
+      if (E.text && !E.bubble) {
+        E.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.bubbleTex(E.text), transparent: true, depthWrite: false }));
+        E.bubble.scale.set(1.5, 0.49, 1); E.bubble.position.set(0, 2.45, 0); E.bubble.renderOrder = 5;
+        p.mesh.add(E.bubble);
+      }
+      if (E.bubble) E.bubble.material.opacity = Math.min(1, t / 0.12, (E.dur - t) / 0.3);
+      // turn to face who he's mad at (not while sprinting)
+      const at = E.look === 'user' && this.lastUser ? this.lastUser.pos : E.look === 'ref' && this.ref ? this.ref.ref.pos : E.look === 'fans' ? (E.fans || (E.fans = this.fansSpot(p))) : null;
+      if (at && Math.hypot(p.vel.x, p.vel.z) < 3) {
+        const want = Math.atan2(at.x - p.pos.x, at.z - p.pos.z);
+        let dr = want - p.mesh.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
+        p.mesh.rotation.y += dr * Math.min(1, dt * 10);
+      }
+      const A = (a, x, y, z) => { a.rotation.x = THREE.MathUtils.lerp(a.rotation.x, x, k); a.rotation.y = THREE.MathUtils.lerp(a.rotation.y, y, k); a.rotation.z = THREE.MathUtils.lerp(a.rotation.z, z, k); };
+      const shake = t < 0.8 ? Math.sin(t * 16) * 0.3 * k : 0;
+      if (E.kind === 'arms') {          // arms out wide, palms up: "come ON!"
+        const b = Math.sin(t * 9) * 0.12;
+        A(arms[0], -0.55, 0, -1.05 - b); A(arms[1], -0.55, 0, 1.05 + b); head.rotation.y = shake;
+      } else if (E.kind === 'head') {   // hands on head
+        A(arms[0], -2.55, 0, 0.2); A(arms[1], -2.55, 0, -0.2); head.rotation.x = -0.15 * k;
+      } else if (E.kind === 'point') {  // pointing at him
+        A(arms[0], 0, 0, -0.1); A(arms[1], -1.5 + Math.sin(t * 12) * 0.12, 0, 0.05);
+      } else if (E.kind === 'wave') {   // waving them off
+        A(arms[0], 0, 0, -0.1); A(arms[1], -1.25, 0, 0.55 + Math.sin(t * 9) * 0.45); head.rotation.y = shake * 0.5;
+      } else if (E.kind === 'claim') {  // one arm straight up: "offside, ref!"
+        A(arms[0], 0, 0, -0.15); A(arms[1], -3.0, 0, 0.12);
+      } else if (E.kind === 'shush') {  // finger to his lips at the fans
+        A(arms[0], 0, 0, -0.1); A(arms[1], -2.2, 0, -0.55);
+      } else if (E.kind === 'stomp') {  // kicks the grass, head down
+        const kick = t > 0.15 && t < 0.55 ? Math.sin((t - 0.15) / 0.4 * Math.PI) : 0;
+        legs[1].hip.rotation.x = -0.9 * kick; legs[1].knee.rotation.x = 0.2 * kick;
+        A(arms[0], 0.1, 0, -0.25); A(arms[1], 0.1, 0, 0.25); head.rotation.x = 0.35 * k;
+      }
+    }
+  }
   // the whistle: the sound (main) + the referee's hand to his mouth
   whistle(kind) { this.o.onWhistle?.(kind); this.ref?.onWhistle(kind); }
 
@@ -678,7 +799,11 @@ export class Match {
     if (this.restart) this.restart.t = Math.max(this.restart.t, 5.2);   // the kick waits for the card
     const who = `${(this.o.names && this.o.names[p.team]) || (p.team === 0 ? 'Your' : 'Their')} #${NUMBERS[p.slot]}`;
     this.ref.showCard(p, kind,
-      () => this.say(kind === 'yellow' ? `YELLOW CARD · ${who}` : kind === 'second' ? `SECOND YELLOW! ${who} is sent off` : `RED CARD! ${who} is sent off`),
+      () => {
+        this.say(kind === 'yellow' ? `YELLOW CARD · ${who}` : kind === 'second' ? `SECOND YELLOW! ${who} is sent off` : `RED CARD! ${who} is sent off`);
+        this.mood(p, 'arms', 'ref', pick(['Ref!', 'Never!', 'What?!']), 1.5);
+        if (kind === 'yellow' && Math.random() < 0.6) setTimeout(() => this.mood(p, Math.random() < 0.5 ? 'wave' : 'arms', 'fans', pick(['Be quiet!', 'Leave it!', 'Calm down!']), 2.2), 1700);
+      },
       () => { if (kind !== 'yellow') this.sendOff(p); });
   }
   sendOff(p) {
@@ -724,6 +849,8 @@ export class Match {
     this.noOffsideTouch = false;
     this.offside = exempt ? null : this.offsideSnapshot(team, who);
     if (this.koTaker && (user || p !== this.koTaker)) this.koTaker = null; // someone else touched it: taker can play again
+    const before = this.lastTouch;
+    if (team === 1 && p && !p.gk && before.user && t - before.t < 3.5 && !this.restart) this.mateMad('arms', ['Come on!', 'Keep the ball!', 'Look up!', 'Hold it up!'], 0.55);
     this.lastTouch = { team, user, p, t };
     const prev = this.touches[this.touches.length - 1];
     if (!prev || prev.user !== user || prev.p !== p) this.touches.push({ team, user, p, t });
@@ -1029,6 +1156,7 @@ export class Match {
     if (!R && !this.held) this.checkBall(ball, time);
     this.ref.update(dt, ball, user);
     if (this.leaving.length) this.walkOff(dt, ball);
+    this.applyMoods(dt);
   }
 
   steer(p, target, maxSp, dt) {
@@ -1454,6 +1582,7 @@ export class Match {
       this.ref.onGoal();
       const aiScorer = last && last.team === team && !last.user && last.p && !last.p.gk ? last.p : null;
       this.startCelebration(team, aiScorer, scorer === 'you', late, side, this.lastUser);
+      this.goalMoods(team, aiScorer, scorer === 'you', time);
       this.frozen = true;
       this.restart = { kind: 'wait', team: 1 - team, spot: new THREE.Vector3(0, r, 0), t: 99, taker: null };
       // kick-off after the celebration (game time, so it also works when paused / in tests)
@@ -1462,6 +1591,7 @@ export class Match {
     }
     if (Math.abs(p.z) > W / 2 + r) {
       const team = 1 - this.lastTouch.team;
+      if (team === 1 && this.lastTouch.user) this.mateMad('arms', ['What was that?!', 'Come on!', 'Keep it in!'], 0.4);
       this.setRestart('throw', team, new THREE.Vector3(clamp(p.x, -L / 2 + 1, L / 2 - 1), r, Math.sign(p.z) * (W / 2 + 0.2)));
       return;
     }
@@ -1470,6 +1600,13 @@ export class Match {
       if (this.lastTouch.team === defending) {
         this.setRestart('corner', 1 - defending, new THREE.Vector3(Math.sign(p.x) * (L / 2 - 0.3), r, Math.sign(p.z || 1) * (W / 2 - 0.3)));
       } else {
+        // a shot that missed the target (near the goal): someone is not happy
+        const LT = this.lastTouch, near = Math.abs(p.z) < 16;
+        if (near && LT.user && defending === 1) this.mateMad(Math.random() < 0.5 ? 'head' : 'arms', ['I was open!', 'Pass it!', 'Hit the target!', 'Square it!'], 0.7, 2);
+        else if (near && LT.p && !LT.p.gk && LT.p.team !== defending) {
+          const shooter = LT.p;
+          if (this.mood(shooter, 'head', null, '', 1.3) && Math.random() < 0.45) setTimeout(() => this.mood(shooter, 'wave', 'fans', pick(['Be quiet!', 'Leave it!', 'Calm down!']), 2), 1400);
+        }
         this.setRestart('goalkick', defending, new THREE.Vector3(Math.sign(p.x) * (L / 2 - 5.5), r, Math.sign(p.z || 1) * 3));
       }
     }

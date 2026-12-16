@@ -25,6 +25,8 @@ import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, BUNDLES, PAYMENTS_ON, l
 import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } from './ids.js';
 import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS } from './match.js';
 import { Ceremony } from './ceremony.js';
+import { buildTunnel, TUNNEL } from './tunnel.js';
+import { pickRefKit } from './referee.js';
 import { FORMATIONS, formationOf, formationName } from './formations.js';
 import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
@@ -554,6 +556,7 @@ function frame(dt, cam = camera, draw = true) {
   else if (G.mode === 'desktop') stepDesktop(dt);
   if (G.mode !== 'menu') online.update(dt);
   if (G.mode !== 'menu' && G.room) roomStep(dt);
+  if (G.mode !== 'menu' && G.tunnel) tunnelStep(dt);
   if (G.mode !== 'menu' && G.ceremony) ceremonyStep(dt);
   if (G.mode === 'menu') { // menu: slow orbit camera
     const a = G.time * 0.05;
@@ -672,11 +675,12 @@ function bigGame() {
   if ((D.week >= 4 && pos(opp.id) <= 4) || (D.strengths[opp.id] || 0) >= 80) return { kind: 'top', label: `Big game v ${opp.name}` };
   return null;
 }
-// Career matches: LOCKER ROOM first (0.5), then team training (big games only), then the match
+// Career matches: LOCKER ROOM first (0.5), then team training (big games only), then the walk out
+// of the TUNNEL (0.6), then the match
 function startMatch(fromRoom = false) {
   if (!fromRoom) { startLockerRoom(); return; }
   if (!G.training) { const big = bigGame(); if (big) { startTraining(big); return; } }
-  beginMatch();
+  startTunnel();
 }
 // clean up the locker room / ceremony / training props (called whenever the map changes)
 function clearScenes() {
@@ -684,6 +688,7 @@ function clearScenes() {
   if (G.room) { for (const m of G.room.mates) scene.remove(m.mesh); G.room = null; }
   if (G.ceremony) { G.ceremony.dispose(); G.ceremony = null; }
   if (G.training) { scene.remove(G.training.keeper); G.training = null; }
+  if (G.tunnel) clearTunnel();
 }
 const KEEPER_KIT = { shirt: '#22c55e', shorts: '#111827', trim: '#14532d', second: '#16a34a', pattern: 'pin' };
 
@@ -762,6 +767,120 @@ function leaveRoom() {
   startMatch(true);
 }
 
+// ---------- THE TUNNEL (0.6) ----------
+// Both teams line up in the home club's tunnel (from the main stand out onto the pitch at the
+// halfway line), the referees at the front, you in your team's line. Walk out (left stick) and
+// the crowd roars, flares go off and both teams line up on the halfway line facing the main
+// stand. Then it's kick-off. Press A to skip.
+const sameStadium = (home, away) => world && world.id === 'home:' + home.id && (world.awayTeam ? world.awayTeam.id : null) === (away ? away.id : null);
+const LANE = 0.78, GAP = 0.62;
+function startTunnel() {
+  const cupTie = career.specialTie(), fx = cupTie || career.nextFixture(); if (!fx) { beginMatch(); return; }
+  const club = career.club, opp = fx.opponent, W2 = CONFIG.pitch.width / 2;
+  const homeTeam = cupTie && cupTie.final ? teamById(cupTie.venue || career.cupCountry.final) : fx.isHome ? club : opp;
+  const awayTeam = fx.isHome ? opp : club;
+  G.weAreHome = !!fx.isHome;
+  if (!sameStadium(homeTeam, awayTeam)) loadMap('stadium', false, { team: homeTeam, tier: career.groundTier(homeTeam.id), away: awayTeam, awayEnd: fx.isHome ? 1 : -1 });
+  else clearScenes();
+  CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false;
+  // the tunnel itself (the home club's), from just inside the advertising boards onto the pitch
+  const tun = buildTunnel({ team: homeTeam, ground: homeTeam.ground || null, badge: badgeCanvas(homeTeam, 256) });
+  const backZ = -(W2 + 3.9), mouthZ = backZ + TUNNEL.len;
+  tun.group.position.set(0, 0, backZ); scene.add(tun.group);
+  // the people: our line on the left (x < 0), theirs on the right, the referee + assistants in front
+  const kits = fx.isHome ? [homeKit(club), awayKit(club, opp)] : [awayKit(opp, club), homeKit(opp)];
+  const ourGk = kitMats({ ...KEEPER_KIT, badge: kits[0].badge }), theirGk = kitMats({ shirt: '#f97316', shorts: '#111827', trim: '#7c2d12', second: '#fb923c', pattern: 'pin', badge: kits[1].badge });
+  const mats = [kitMats(kits[0]), kitMats(kits[1])];
+  const refKit = pickRefKit([kits[0].shirt, kits[1].shirt]), refMats = kitMats(refKit);
+  const people = [], lineZ = mouthZ + 9.5;
+  const order = [...Array(11).keys()].filter((s) => s !== career.mySlot);
+  order.splice(2, 0, 'you');                    // you walk out third in our line
+  let ourSpot = 0;
+  order.forEach((slot, i) => {
+    const x = -1.7 - ourSpot++ * 0.85;         // line-up spot: our half of the row
+    if (slot === 'you') { people.youSpot = new THREE.Vector3(x, 0, lineZ); people.youIdx = i; return; }
+    const m = buildPlayer(slot === 0 ? ourGk : mats[0], slot, slot === 0);
+    people.push({ mesh: m, team: 0, idx: i, x: -LANE, z: mouthZ - 1.0 - i * GAP, spot: new THREE.Vector3(x, 0, lineZ) });
+  });
+  for (let i = 0; i < 11; i++) {
+    const slot = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10][i], m = buildPlayer(slot === 0 ? theirGk : mats[1], slot, slot === 0);
+    people.push({ mesh: m, team: 1, idx: i, x: LANE, z: mouthZ - 1.0 - i * GAP, spot: new THREE.Vector3(1.7 + i * 0.85, 0, lineZ) });
+  }
+  [-0.6, 0, 0.6].forEach((dx, i) => {
+    const m = buildPlayer(refMats, 5, false, { noNumber: true });
+    people.push({ mesh: m, team: 2, idx: -1, x: dx * 0.9, z: mouthZ - 0.35 - (i === 1 ? 0 : 0.25), spot: new THREE.Vector3(dx, 0, lineZ) });
+  });
+  for (const P of people) { P.pos = new THREE.Vector3(P.x, 0, P.z); P.startZ = P.z; P.ph = Math.random() * 6; P.mesh.position.copy(P.pos); P.mesh.rotation.y = 0; scene.add(P.mesh); }
+  // a gold ring on the grass: your spot in the line-up
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.42, 32), new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.9, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(people.youSpot.x, 0.02, lineZ); ring.visible = false; scene.add(ring);
+  G.tunnel = { tun, people, ring, phase: 'wait', t: 0, walkT: 0, outT: 0, backZ, mouthZ, lineZ, homeTeam, awayTeam, startZ: mouthZ - 1.0 - people.youIdx * GAP, youOut: false };
+  setPlayer(-LANE, G.tunnel.startZ, Math.PI);   // facing the pitch (+z)
+  ball.place(0, 0); ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);   // the match ball waits on the centre spot
+  G.fulltime = null; menu.close(); loco.stop();
+  sound.crowd(0.35);   // muffled in the tunnel
+  world.screen?.show(homeTeam.short + ' v ' + awayTeam.short, 'TEAMS COMING OUT');
+  flash('THE TUNNEL · walk out onto the pitch with your team!', '#fde047', 4);
+}
+function tunnelStep(dt) {
+  const T = G.tunnel; T.t += dt;
+  if (T.phase === 'wait' && (T.t > 2.5 || headWorld.z > T.startZ + 0.4)) { T.phase = 'walk'; sound.whistle('one'); }
+  if (T.phase !== 'wait') T.walkT += dt;
+  // you come out of the tunnel: the noise hits you
+  if (!T.youOut && headWorld.z > T.mouthZ + 0.3) {
+    T.youOut = true; T.ring.visible = true;
+    sound.crowd(1); sound.roar(); sound.cheer(); world.celebrate(null);
+    flares.burst(1, world.flare, 8, 10); flares.burst(-1, world.flare, 8, 10);
+    flash('Line up with your team · stand on the gold ring', '#fde047', 4);
+  }
+  if (T.youOut) T.outT += dt;
+  const yourZ = headWorld.z, inside = (z) => z < T.mouthZ + 0.8;
+  let ready = 0;
+  for (const P of T.people) {
+    const was = P.pos.clone();
+    if (!P.out) {
+      // walk along the lane; the ones behind you in our line wait for you
+      let z = Math.max(P.z, P.startZ + (T.phase === 'wait' ? 0 : T.walkT * 1.3));
+      if (P.team === 0 && P.idx > T.people.youIdx && inside(yourZ)) z = Math.min(z, Math.max(P.z, yourZ - 0.55 - (P.idx - T.people.youIdx - 1) * GAP));
+      P.z = z; P.pos.set(P.x, 0, z);
+      if (z > T.mouthZ + 1.2) P.out = true;
+    } else {
+      // out on the pitch: walk to your spot in the line-up
+      const d = P.spot.clone().sub(P.pos); d.y = 0; const L = d.length();
+      if (L > 0.03) P.pos.addScaledVector(d, Math.min(1, (2.0 * dt) / L)); else P.there = true;
+      if (P.there) ready++;
+    }
+    // walking legs + facing
+    const v = P.pos.clone().sub(was), sp = v.length() / Math.max(dt, 1e-4);
+    const { legs, arms } = P.mesh.userData;
+    P.ph += sp * dt * 2.6;
+    const sw = Math.min(1, sp / 1.6) * 0.45;
+    legs[0].hip.rotation.x = Math.sin(P.ph) * sw; legs[1].hip.rotation.x = -Math.sin(P.ph) * sw;
+    legs[0].knee.rotation.x = Math.max(0, -Math.sin(P.ph)) * sw; legs[1].knee.rotation.x = Math.max(0, Math.sin(P.ph)) * sw;
+    arms[0].rotation.set(-Math.sin(P.ph) * sw * 0.7, 0, -0.08); arms[1].rotation.set(Math.sin(P.ph) * sw * 0.7, 0, 0.08);
+    const want = P.there ? Math.PI : sp > 0.2 ? Math.atan2(v.x, v.z) : P.mesh.rotation.y;   // lined up: facing the main stand
+    let dr = want - P.mesh.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
+    P.mesh.rotation.y += dr * Math.min(1, dt * 6);
+    P.mesh.position.copy(P.pos);
+  }
+  T.ring.material.opacity = 0.55 + Math.sin(T.t * 5) * 0.35;
+  // kick-off once everyone is lined up (you on your ring, or after a while)
+  const youThere = Math.hypot(headWorld.x - T.people.youSpot.x, headWorld.z - T.people.youSpot.z) < 0.9;
+  if (T.youOut && ready >= T.people.length && (youThere || T.outT > 14)) { T.endT = (T.endT || 0) + dt; if (T.endT > 1.5) endTunnel(); }
+  else if (!T.youOut && T.walkT > 30) endTunnel();   // stayed in the tunnel: off we go anyway
+}
+function clearTunnel() {
+  const T = G.tunnel; if (!T) return;
+  for (const P of T.people) scene.remove(P.mesh);
+  T.tun.dispose(); scene.remove(T.ring); T.ring.geometry.dispose(); T.ring.material.dispose();
+  G.tunnel = null;
+}
+function endTunnel() {
+  if (!G.tunnel) return;
+  clearTunnel();
+  beginMatch(true);
+}
+
 // ---------- TITLE CELEBRATIONS (0.5) ----------
 // What did you just win? (league title on the last day, the cup final, promotion)
 function trophyWon(res) {
@@ -818,6 +937,7 @@ function endCeremony() {
 // A (VR) / C (test mode) in the locker room or at a celebration
 function sceneAction() {
   if (G.room) { leaveRoom(); return; }
+  if (G.tunnel) { endTunnel(); return; }
   const C = G.ceremony; if (!C) return;
   if (C.state === 'walk') {
     if (C.near(headWorld)) { C.grab(); flash(G.mode === 'vr' ? 'Now LIFT IT over your head!' : 'Up it goes…', '#fde047', 2); }
@@ -829,6 +949,7 @@ function sceneAction() {
 function sceneLine() {
   const b = G.mode === 'vr' ? 'A' : 'C';
   if (G.room) return `Walk out of the door (or press ${b}) to play`;
+  if (G.tunnel) return G.tunnel.youOut ? `Line up on the gold ring · kick-off soon (${b} = start now)` : `Walk out of the tunnel with your team (${b} = skip)`;
   const C = G.ceremony, T = C.info;
   if (C.state === 'walk') return C.near(headWorld) ? `Press ${b} to pick up the trophy!` : `${T.title}! Walk up to the trophy`;
   if (C.state === 'held') return G.mode === 'vr' ? 'LIFT IT OVER YOUR HEAD! (raise both hands)' : 'Lifting the trophy…';
@@ -888,7 +1009,7 @@ function trainingStep(dt) {
   }
   if (T.phase === 'done' && T.t <= 0) {
     scene.remove(K); G.training = null;
-    beginMatch();
+    startTunnel();
     return;
   }
   // the shot: a kick that sends the ball off the spot
@@ -937,7 +1058,7 @@ function trainingStep(dt) {
   arms[0].rotation.x = arms[1].rotation.x = THREE.MathUtils.lerp(arms[0].rotation.x, diving ? -2.8 : -0.6, dt * 8);
   K.position.set(half - 0.7, diving ? 0.25 : 0, T.kz);
 }
-function beginMatch() {
+function beginMatch(keepWorld = false) {
   // a cup tie this gameweek comes first, then the league game
   const cupTie = career.specialTie();   // an Elite Cup game, then a cup tie, then the league game
   const fx = cupTie || career.nextFixture(); if (!fx) return;
@@ -950,7 +1071,8 @@ function beginMatch() {
   const awayTeam = fx.isHome ? opp : club;
   G.weAreHome = !!fx.isHome;
   // away fans sit behind the goal the AWAY team defends (your team always attacks +x)
-  loadMap('stadium', false, { team: homeTeam, tier: career.groundTier(homeTeam.id), away: awayTeam, awayEnd: fx.isHome ? 1 : -1 });
+  if (!(keepWorld && sameStadium(homeTeam, awayTeam))) loadMap('stadium', false, { team: homeTeam, tier: career.groundTier(homeTeam.id), away: awayTeam, awayEnd: fx.isHome ? 1 : -1 });
+  else clearScenes();
   // your career stats drive how you play
   savedRatings = { ...CONFIG.ratings, touchGain: CONFIG.feet.touchGain, radius: CONFIG.feet.radius, dash: CONFIG.move.dashBoost };
   Object.assign(CONFIG.ratings, D.player.attrs);
@@ -1114,7 +1236,7 @@ function stepVR(dt) {
   const carry = carrying();
 
   if (G.match && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) G.match.callForBall();
-  else if ((G.room || G.ceremony) && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) sceneAction();
+  else if ((G.room || G.ceremony || G.tunnel) && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) sceneAction();
   if (nearStore() && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) openMenu('shop');
 
   // --- goalkeepers: Y switches between gloves and feet ---
@@ -1257,6 +1379,9 @@ function keepOnPitch() {
   camera.getWorldPosition(headWorld);
   const mx = world.walls.x - 0.5, mz = world.walls.z - 0.5;
   let cx = THREE.MathUtils.clamp(headWorld.x, -mx, mx), cz = THREE.MathUtils.clamp(headWorld.z, -mz, mz);
+  // in the tunnel: between its walls (and not through the back wall)
+  const TU = G.tunnel;
+  if (TU && headWorld.z < TU.mouthZ + 0.1) { cx = THREE.MathUtils.clamp(headWorld.x, -TUNNEL.wid / 2 + 0.3, TUNNEL.wid / 2 - 0.3); cz = Math.max(headWorld.z, TU.backZ + 0.35); }
   // KICK-OFF: stay in your own half until the ball is played (you attack +x). If THEY kick off,
   // stay out of the centre circle too.
   const R = G.match && G.match.restart;
@@ -1303,7 +1428,7 @@ function stepDesktop(dt) {
 
   if (ev.reset && !G.match) ballToFeet();
   if (ev.call && G.match) G.match.callForBall();
-  else if (ev.call && (G.room || G.ceremony)) sceneAction();
+  else if (ev.call && (G.room || G.ceremony || G.tunnel)) sceneAction();
   if (ev.call && nearStore() && !menu.isOpen) openMenu('shop');
   if (ev.kick !== null) desktopKick(ev.kick);
   physics(dt, true);
@@ -1364,7 +1489,7 @@ function physics(dt, withFeet) {
   }
   if (gloves.held) gloves.carry(ball);
   if (G.training) trainingStep(dt);
-  else if (!G.match && !world.arena && !online.active && !G.ceremony) rules(dt);   // online practice on a big map: the ball's owner handles goals
+  else if (!G.match && !world.arena && !online.active && !G.ceremony && !G.tunnel) rules(dt);   // online practice on a big map: the ball's owner handles goals
 }
 
 function onTouch(speed, power, grab = false) {
@@ -1480,7 +1605,7 @@ function hudUpdate(dt, { carry, isKeeper, inBox }) {
     lastKick: G.lastKick, calibProgress: calib.progress || 0, message, messageColor: color,
     hint: online.active ? online.hudLine()
       : G.training ? trainingLine()
-      : G.room || G.ceremony ? sceneLine()
+      : G.room || G.ceremony || G.tunnel ? sceneLine()
       : G.match ? `${matchLine()} · ${G.match.lastTouch.team === 0 && G.match.isOffside(0, { pos: headWorld }) ? 'YOU ARE OFFSIDE · step back' : 'A: call for ball'}`
       : G.mode === 'desktop'
       ? (isKeeper ? 'Q / DASH in your box · KICK near the ball' : 'Hold KICK near the ball · look up to lift it')
@@ -1609,6 +1734,8 @@ window.__world = () => world;
 window.__cupSim = (h, a, st) => simulateCup(h, a, st);
 window.__sim = (secs) => { for (let t = 0; t < secs; t += 1 / 60) { G.time += 1 / 60; headInfo(); physics(1 / 60, true); } };
 window.__view = (x, z, yaw, pitch, h) => { G.viewH = h; setPlayer(x, z, yaw); desk.pitch = pitch; ball.place(x + -Math.sin(yaw) * 2, z + -Math.cos(yaw) * 2); };
+window.__endTunnel = () => endTunnel();
+window.__tunnel = () => G.tunnel;
 window.__vr = { get input() { return input; }, step: (dt) => stepVR(dt), rig };
 window.__frame = (dt, cam, draw) => frame(dt, cam, draw);   // trailer / tests: fixed-step frames
 window.__desk = desk;
