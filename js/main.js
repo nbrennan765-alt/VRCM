@@ -657,7 +657,7 @@ function eliteView() {
 }
 function matchLine() {
   const m = G.match, c = career.club, o = m.opponent;
-  return `${m.compName ? m.compName + ' · ' : ''}${c.short} ${m.score[0]} – ${m.score[1]} ${o.short} · ${m.minute || 0}'`;
+  return `${m.compName ? m.compName + ' · ' : ''}${c.short} ${m.score[0]} – ${m.score[1]} ${o.short} · ${m.minuteText || (m.minute || 0) + "'"}`;
 }
 // ---------- TEAM TRAINING before big games (0.5) ----------
 // Cup ties, derbies, title deciders and games against the top sides start with 10 seconds of
@@ -1194,10 +1194,14 @@ function matchStep(dt) {
   if (!G.match) return;
   userObj.pos.set(headWorld.x, 0, headWorld.z); userObj.vel.copy(rigVel);
   G.match.update(dt, ball, userObj, G.time);
+  // added time (0.6): the big screens show it too, then LAST ATTACK!
+  const ST = G.match.stoppage, LA = G.match.lastAttack;
+  if (ST && G.shownStoppage !== ST) { G.shownStoppage = ST; world.screen.show(`+${ST.added}`, 'MINUTES ADDED TIME'); G.screenHoldT = 6; }
+  if (LA && G.shownLA !== LA) { G.shownLA = LA; world.screen.show('LAST ATTACK!', `${career.club.short} ${G.match.score[0]} – ${G.match.score[1]} ${G.match.opponent.short}`); G.screenHoldT = 4; }
   // the big screens: GOAL! for a few seconds, then the score (only redrawn when it changes)
   if (G.screenHoldT > 0) G.screenHoldT -= dt;
   else if (G.match.so) world.screen.show(`${G.match.so.score[0]} – ${G.match.so.score[1]}`, 'PENALTIES');
-  else world.screen.show(`${G.match.score[0]} – ${G.match.score[1]}`, `${career.club.short} v ${G.match.opponent.short} · ${G.match.minute || 0}'`);
+  else world.screen.show(`${G.match.score[0]} – ${G.match.score[1]}`, `${career.club.short} v ${G.match.opponent.short} · ${G.match.minuteText}`);
   if (G.match.msgT > 0 && G.match.message) flash(G.match.message, '#fde047', 0.3);
   if (G.match.finished) endMatch();
 }

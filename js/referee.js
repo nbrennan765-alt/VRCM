@@ -109,6 +109,24 @@ class Official {
   }
 }
 
+// the ADDED-TIME BOARD (0.6): a light-up board the fourth official holds over his head
+function addedBoard() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 160;
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const face = new THREE.MeshBasicMaterial({ map: tex }), frame = new THREE.MeshLambertMaterial({ color: 0x1f2937 });
+  const board = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.38, 0.05), [frame, frame, frame, frame, face, face]);
+  board.draw = (n) => {
+    const g = c.getContext('2d');
+    g.fillStyle = '#050505'; g.fillRect(0, 0, 256, 160);
+    g.fillStyle = '#e5e7eb'; g.font = '800 22px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('ADDED TIME', 128, 22);
+    g.fillStyle = '#22c55e'; g.shadowColor = '#22c55e'; g.shadowBlur = 16; g.font = '900 104px monospace';
+    g.fillText(`+${n}`, 128, 96); g.shadowBlur = 0;
+    tex.needsUpdate = true;
+  };
+  return board;
+}
+
 export class Referees {
   // H: { buildPlayer, kitMats, L, W }
   constructor(match, H, avoidColours) {
@@ -132,10 +150,20 @@ export class Referees {
     });
     this.all = [this.ref, ...this.ars];
     for (const o of this.all) match.group.add(o.mesh);
+    // the FOURTH OFFICIAL (0.6): by the halfway line, holds up the added-time board
+    this.fourth = new Official(H, mats, null);
+    this.fourth.pos.set(0, 0, -(this.W / 2 + 2.2));
+    this.board = addedBoard(); this.board.visible = false; this.board.position.set(0, 2.36, 0.08);
+    this.fourth.mesh.add(this.board);
+    match.group.add(this.fourth.mesh);
+    this.boardT = 0;
     this.ref.pos.set(2, 0, 11);
     this.spray = []; this.sprayKick = null;   // vanishing spray marks
     this.books = [];                      // bookings waiting: [{ p, kind, onShow, onDone, t }]
   }
+
+  // added time: the fourth official holds up the board for a few seconds
+  showAdded(n) { this.board.draw(n); this.board.visible = true; this.boardT = 9; }
 
   // ---------- decisions (called by the match) ----------
   whistlePoint(dir, dur = 2.2) { this.ref.signal({ kind: 'whistle', dur: 0.55 }, { kind: 'point', dir, dur }); }
@@ -193,6 +221,18 @@ export class Referees {
 
   // ---------- every frame ----------
   update(dt, ball, user) {
+    // the fourth official: stands still facing the pitch (board up when there's added time)
+    const F = this.fourth;
+    if (F) {
+      F.vel.set(0, 0, 0); F.animate(dt, _w.set(F.pos.x, 0, 0));
+      if (this.boardT > 0) {
+        this.boardT -= dt;
+        const { arms } = F.mesh.userData;
+        arms[0].rotation.set(Math.PI - 0.12, 0, -0.32); arms[1].rotation.set(Math.PI - 0.12, 0, 0.32);
+        for (const e of F.elbows) e.rotation.x = 0;
+        if (this.boardT <= 0) this.board.visible = false;
+      }
+    }
     const M = this.m, L = this.L, W = this.W, R = M.restart, b = ball.pos;
     const others = [...M.players, user];
     const ref = this.ref, tgt = new THREE.Vector3();

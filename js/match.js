@@ -340,6 +340,9 @@ export class Match {
     this.clock = 0;                        // real seconds played
     this.length = opts.minutes * 60;       // real seconds for 90 minutes
     this.half = 1;
+    // 0.6: the game clock in match minutes, ADDED TIME at the end of each half and the LAST ATTACK
+    this.gameMin = 0; this.stoppage = null; this.lastAttack = null; this.addedNow = 0;
+    this.halfEvents = { goals: 0, cards: 0, fouls: 0 };
     this.finished = false;
     this.frozen = true;                    // ball held still (kick-offs, restarts)
     this.restart = null;                   // { kind, team, spot, t, taker }
@@ -395,7 +398,10 @@ export class Match {
     this.scene.remove(this.group);
     // shared materials (skins, hair, boots…) stay; per-kit + number materials are freed
     const shared = new Set([...SKINS, ...HAIRS, ...BOOTS, WHITE, SOLE, GK_GLOVE, SHADOW_MAT, EYE_W, EYE_P, BROW]);
-    this.group.traverse((o) => { if (o.material && !shared.has(o.material)) { o.material.map?.dispose(); o.material.dispose?.(); } });
+    this.group.traverse((o) => {
+      if (!o.material) return;
+      for (const mt of Array.isArray(o.material) ? o.material : [o.material]) if (!shared.has(mt)) { mt.map?.dispose(); mt.dispose?.(); }
+    });
   }
 
   dir(team) { return team === 0 ? 1 : -1; }
@@ -556,6 +562,7 @@ export class Match {
   // a mistimed tackle: the player who had the ball falls over (AI), whistle, free kick
   // to the fouled team — or a PENALTY if it happened in the penalty box.
   foul(offender, victim, victimIsUser, ball) {
+    this.halfEvents.fouls++;
     const team = victimIsUser ? 0 : victim.team;
     const spot = ball.pos.clone();
     if (!victimIsUser) { victim.fallT = 1.9; victim.fallDir = Math.random() < 0.5 ? -1 : 1; victim.vel.set(0, 0, 0); }
@@ -672,6 +679,64 @@ export class Match {
   }
 
   say(t) { this.message = t; this.msgT = 2.2; }
+
+  // ---------- ADDED TIME + THE LAST ATTACK (0.6) ----------
+  get minuteText() { return this.addedNow ? `${this.minute}+${this.addedNow}'` : `${this.minute || 0}'`; }
+  startStoppage(base) {
+    const H = this.halfEvents;
+    let n = Math.round(1 + H.goals * 0.5 + H.cards * 0.5 + H.fouls * 0.12 + Math.random() * 1.2);
+    n = base === 45 ? THREE.MathUtils.clamp(n, 1, 4) : THREE.MathUtils.clamp(n + 1, 2, 6);
+    this.stoppage = { base, added: n, end: base + n };
+    this.say(`+${n} MINUTE${n > 1 ? 'S' : ''} OF ADDED TIME`);
+    this.ref.showAdded(n);
+  }
+  // is a set piece a chance to score? (penalty, corner, free kick or long throw near their goal)
+  dangerRestart(R) {
+    const deep = R.spot.x * this.dir(R.team);
+    return R.kind === 'penalty' || R.kind === 'corner' || (R.kind === 'free' && deep > L / 2 - 35) || (R.kind === 'throw' && deep > L / 2 - 22);
+  }
+  // which team (if any) is attacking right now
+  attacking(ball) {
+    const R = this.restart;
+    if (R) return this.dangerRestart(R) ? R.team : null;
+    const T = this.lastTouch.team;
+    if (T !== 0 && T !== 1) return null;
+    return ball.pos.x * this.dir(T) > 12 ? T : null;   // the ball is well into their half
+  }
+  // added time is up: blow now? (not while an attack is on — the ref lets it finish)
+  timeUp(dt, ball) {
+    if (this.celeb || this.pendingKickoff) return false;              // a goal: let them celebrate, blow at the kick-off
+    if (this.restart && this.restart.kind === 'kickoff') return true;
+    let LA = this.lastAttack;
+    if (!LA) {
+      const A = this.attacking(ball);
+      if (A === null) return true;
+      LA = this.lastAttack = { team: A, t: 0, touchT: this.lastTouch.t };
+      this.say(A === 0 ? 'LAST ATTACK! Score now!' : 'LAST ATTACK! Stop them!');
+      return false;
+    }
+    LA.t += dt;
+    if (LA.t > 15) return true;                                       // it can't go on for ever
+    const R = this.restart;
+    if (R) return !(R.team === LA.team && this.dangerRestart(R));     // their ball → over; our corner / free kick → take it
+    if (this.lastTouch.team !== LA.team && this.lastTouch.t !== LA.touchT) return true;   // they won it (or the keeper has it)
+    if (ball.pos.x * this.dir(LA.team) < 0) return true;              // back in our own half
+    return false;
+  }
+  endHalf(ball) {
+    this.lastAttack = null; this.stoppage = null; this.addedNow = 0;
+    this.halfEvents = { goals: 0, cards: 0, fouls: 0 };
+    if (this.half === 1) {
+      this.halfTimeDone = true; this.half = 2; this.gameMin = 45;
+      this.say('Half-time'); this.whistle('half');
+      this.kickoff(1);
+      return;
+    }
+    this.gameMin = 90;
+    // a cup tie level after 90 minutes goes to a PENALTY SHOOTOUT — and you take our kicks
+    if (this.cup && this.score[0] === this.score[1]) { this.whistle('full'); this.startShootout(ball); return; }
+    this.finished = true; this.frozen = true; this.say('Full time'); this.whistle('full');
+  }
 
   goalMoods(team, aiScorer, youScored, time) {
     const losers = 1 - team, u = this.lastUser;
@@ -819,7 +884,7 @@ export class Match {
   book(p, card) {
     p.yellows = (p.yellows || 0) + (card === 'yellow' ? 1 : 0);
     const kind = card === 'red' ? 'red' : p.yellows >= 2 ? 'second' : 'yellow';
-    this.cards.push({ team: p.team, slot: p.slot, kind, minute: this.minute || 0 });
+    this.cards.push({ team: p.team, slot: p.slot, kind, minute: this.minute || 0 }); this.halfEvents.cards++;
     if (this.restart) this.restart.t = Math.max(this.restart.t, 5.2);   // the kick waits for the card
     const who = `${(this.o.names && this.o.names[p.team]) || (p.team === 0 ? 'Your' : 'Their')} #${NUMBERS[p.slot]}`;
     this.ref.showCard(p, kind,
@@ -1032,18 +1097,17 @@ export class Match {
     this.msgT = Math.max(0, this.msgT - dt);
     this.callT = Math.max(0, (this.callT || 0) - dt);
     // clock (stops during kick-off waits)
-    if (!(this.restart && this.restart.kind === 'kickoff')) this.clock += dt;
-    const minute = Math.min(90, Math.floor((this.clock / this.length) * 90));
-    if (this.half === 1 && minute >= 45 && !this.halfTimeDone) {
-      this.halfTimeDone = true; this.half = 2; this.say('Half-time'); this.whistle('half');
-      this.kickoff(1);
+    if (!(this.restart && this.restart.kind === 'kickoff')) { this.clock += dt; this.gameMin += (dt / this.length) * 90; }
+    const baseEnd = this.half === 1 ? 45 : 90;
+    // 45 / 90 minutes up: ADDED TIME (the fourth official holds up the board)
+    if (!this.stoppage && this.gameMin >= baseEnd) this.startStoppage(baseEnd);
+    // added time up: the ref blows — unless there's an attack on, then he lets the LAST ATTACK finish
+    if (this.stoppage && this.gameMin >= this.stoppage.end && this.timeUp(dt, ball)) {
+      this.endHalf(ball);
+      if (this.finished || this.so) return;
     }
-    if (minute >= 90) {
-      // a cup tie level after 90 minutes goes to a PENALTY SHOOTOUT — and you take our kicks
-      if (this.cup && this.score[0] === this.score[1]) { this.whistle('full'); this.startShootout(ball); return; }
-      this.finished = true; this.frozen = true; this.say('Full time'); this.whistle('full'); return;
-    }
-    this.minute = minute;
+    this.minute = Math.min(this.half === 1 ? 45 : 90, Math.floor(this.gameMin));
+    this.addedNow = this.stoppage ? Math.max(1, Math.ceil(this.gameMin - this.stoppage.base)) : 0;
 
     if (this.pendingKickoff) {
       this.pendingKickoff.t -= dt;
@@ -1604,7 +1668,7 @@ export class Match {
     const side = ball.goalSide ? ball.goalSide() : (Math.abs(p.x) > L / 2 + r && Math.abs(p.z) < GW / 2 && p.y < GH ? Math.sign(p.x) : 0);
     if (side) {
       const team = side > 0 ? 0 : 1;
-      this.score[team]++;
+      this.score[team]++; this.halfEvents.goals++;
       // credit: who scored / assisted (for your stats)
       const last = this.touches[this.touches.length - 1];
       let scorer = '', assist = false;
