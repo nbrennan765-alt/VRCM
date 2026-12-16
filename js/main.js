@@ -25,6 +25,7 @@ import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, BUNDLES, PAYMENTS_ON, l
 import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } from './ids.js';
 import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS } from './match.js';
 import { Ceremony } from './ceremony.js';
+import { FORMATIONS, formationOf, formationName } from './formations.js';
 import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match, DIFFICULTY, levelStrength, teamStyle } from './match.js';
@@ -629,14 +630,15 @@ function careerSummary() {
     posName: positionById(D.player.pos).name, overall: overall(D.player), points: D.player.points, attrs: D.player.attrs, stats: D.seasonStats,
     news: D.news && D.news.season === D.season ? D.news : null, big: bigGame(),
     window: career.transferWindow, market: marketView(), joining: career.joining, transfers: D.transfers || [],
-    squad: mySquad(), oppSquad: (() => { const o = (career.cupTie() || next || {}).opponent; return o ? { team: o, players: career.squad(o.id), strength: D.strengths[o.id] } : null; })(),
+    squad: mySquad(), oppSquad: (() => { const o = (career.cupTie() || next || {}).opponent; return o ? { team: o, players: career.squad(o.id), strength: D.strengths[o.id], shape: formationName(formationOf(o)) } : null; })(),
+    myShape: career.myShape,
     ground: { name: club.ground || `${club.name} Stadium`, tier: career.groundTier(club.id), stars: career.groundStars(club.id), meter: career.groundMeter,
       info: TIER_INFO[career.groundTier(club.id)], ifNow: groundPoints(pos, false) } };
 }
 // your club's squad with YOU in your position (your rating = your overall)
 function mySquad() {
-  const D = career.data, slot = positionById(D.player.pos).slot;
-  return { team: career.club, strength: D.strengths[D.club], players: career.squad(D.club).map((p) => p.slot === slot ? { ...p, name: prefs.name || 'You', rating: overall(D.player), you: true, star: false } : p) };
+  const D = career.data, slot = career.mySlot;
+  return { team: career.club, strength: D.strengths[D.club], shape: formationName(career.myShape), players: career.squad(D.club, career.myShape).map((p) => p.slot === slot ? { ...p, name: prefs.name || 'You', rating: overall(D.player), you: true, star: false } : p) };
 }
 // where a country's cup final is played (its biggest ground)
 function finalGround(C) { const t = teamById(C.final); return t.ground || `${t.name}'s ground`; }
@@ -681,9 +683,9 @@ const KEEPER_KIT = { shirt: '#22c55e', shorts: '#111827', trim: '#14532d', secon
 // today's opponent on the board. Walk out of the door (or press A) to go to the pitch.
 function startLockerRoom() {
   const cupTie = career.cupTie(), fx = cupTie || career.nextFixture(); if (!fx) return;
-  const club = career.club, D = career.data, kit = homeKit(club), mySlot = positionById(D.player.pos).slot;
+  const club = career.club, D = career.data, kit = homeKit(club), mySlot = career.mySlot;
   const surname = (n) => n.split(' ').slice(1).join(' ') || n;
-  const rated = career.squad(club.id);
+  const rated = career.squad(club.id, career.myShape);
   const shirts = squadOf(club.id).map((p, slot) => {
     const you = slot === mySlot, name = you ? (prefs.name || 'You') : surname(p.name), num = NUMBERS[slot];
     return { you, num, name, slot, rating: you ? overall(D.player) : rated[slot].rating, canvas: hangingShirt(slot === 0 ? { ...KEEPER_KIT } : kit, name, num) };
@@ -691,11 +693,13 @@ function startLockerRoom() {
   const opp = fx.opponent, style = TEAM_STYLES[opp.style] || TEAM_STYLES.balanced, trait = TEAM_TRAITS[opp.trait];
   const T = career.sortedTable(D.divs[opp.id]), oppPos = T.findIndex((r) => r.team.id === opp.id) + 1;
   const danger = career.squad(opp.id).reduce((a, p) => (p.rating > a.rating ? p : a));
-  const plan = [style.name, trait ? trait.name : 'No weak spots', `Team rating ★ ${D.strengths[opp.id]}`, `Danger man: #${danger.num} ${danger.name.split(' ').slice(1).join(' ')} (${danger.rating})`];
+  const plan = [`${formationName(formationOf(opp))} · ${style.name}`, trait ? trait.name : 'No weak spots', `Team rating ★ ${D.strengths[opp.id]}`, `Danger man: #${danger.num} ${danger.name.split(' ').slice(1).join(' ')} (${danger.rating})`];
   if (oppPos > 0 && D.week > 0) plan.push(`${oppPos}${oppPos === 1 ? 'st' : oppPos === 2 ? 'nd' : oppPos === 3 ? 'rd' : 'th'} in the ${divById(D.divs[opp.id]).short}`);
   const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
   const line = cupTie ? `${career.cupName} · ${cupTie.round}` : `Gameweek ${fx.week} · ${fx.isHome ? 'Home' : 'Away'}`;
-  loadMap('locker', false, { team: club, room: { colours: [club.c1, club.c2], clubName: club.name, badge: badgeCanvas(club, 256), shirts,
+  // our shape on the tactics board: [across, up the board, shirt number] for each player
+  const shape = FORMATIONS[career.myShape].slots.map((sl, slot) => [0.5 + sl.p[1] * 0.5, 0.92 - (sl.p[0] + 0.95) * 0.64, NUMBERS[slot]]);
+  loadMap('locker', false, { team: club, room: { colours: [club.c1, club.c2], clubName: club.name, badge: badgeCanvas(club, 256), shirts, shape, shapeName: formationName(career.myShape),
     oppBadge: badgeCanvas(opp, 256), oppName: opp.name, line, plan, boot: design } });
   CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false;
   // team-mates: six sit on the benches under their pegs, the rest stand at the tactics board
@@ -765,7 +769,7 @@ function startCeremony(T) {
   const venue = T.kind === 'cup' ? teamById((COUNTRIES.find((c) => c.id === T.country) || career.country).final) : club;   // the cup is lifted at the final's ground
   loadMap('stadium', false, { team: venue, tier: career.groundTier(venue.id) });
   CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false;
-  const mats = kitMats(kit), gkMats = kitMats({ ...KEEPER_KIT, badge: kit.badge }), mySlot = positionById(career.data.player.pos).slot;
+  const mats = kitMats(kit), gkMats = kitMats({ ...KEEPER_KIT, badge: kit.badge }), mySlot = career.mySlot;
   const mates = [];
   for (let s = 0; s < 11; s++) if (s !== mySlot) mates.push(buildPlayer(s === 0 ? gkMats : mats, s, s === 0));
   G.ceremony = new Ceremony(scene, { kind: T.kind, title: T.title, sub: T.sub, plinthText: T.plinth, colours: [club.c1, club.c2, club.alt || '#ffffff'], badge: badgeCanvas(club, 256), mates });
@@ -947,7 +951,7 @@ function beginMatch() {
   const pos = positionById(D.player.pos);
   CONFIG.role = pos.id === 'GK' ? 'keeper' : 'outfield';
   G.match = new Match({
-    scene, kits, userSlot: pos.slot, minutes: 6, ai: DIFFICULTY[D.difficulty || 'expert'], names: [club.short, opp.short],
+    scene, kits, userSlot: career.mySlot, minutes: 6, formations: [career.myShape, formationOf(opp)], ai: DIFFICULTY[D.difficulty || 'expert'], names: [club.short, opp.short],
     styles: [{ style: club.style, trait: club.trait, id: club.id }, { style: opp.style, trait: opp.trait, id: opp.id }],   // each club plays its own way
     strengths: [levelStrength(D.strengths[club.id], DIFFICULTY[D.difficulty || 'expert'].mine), levelStrength(D.strengths[opp.id], DIFFICULTY[D.difficulty || 'expert'].theirs)],
     // PLAYER RATINGS (0.5): every player is his own rating (the team strength above ± how much better/worse he is)
@@ -998,7 +1002,7 @@ function beginMatch() {
 // back to your formation position for a kick-off (your own half). If you're the striker and
 // it's our kick-off, you stand at the ball to take it.
 function userToKickoff(team) {
-  const m = G.match, slot = positionById(career.data.player.pos).slot;
+  const m = G.match, slot = career.mySlot;
   const v = new THREE.Vector3();
   m.homePos(0, slot, v);
   if (team === 0 && slot === 9) setPlayer(-0.9, 0, -Math.PI / 2);

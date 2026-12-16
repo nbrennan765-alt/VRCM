@@ -15,6 +15,7 @@ import { VERSION, NEWS } from './news.js';
 const teamObj = (id) => teamById(id);
 const teamName = (id) => (teamById(id) || { name: id }).name;
 import { POSITIONS, ATTRS } from './career.js';
+import { formationOf, formationName } from './formations.js';
 import { TEAM_STYLES, TEAM_TRAITS } from './match.js';
 
 const CW = 1024, CH = 704;              // canvas pixels
@@ -534,8 +535,8 @@ export class Menu {
     if (this.screen === 'newpos') {
       title('New career', 'Step 2 of 3 · Choose your position');
       POSITIONS.forEach((p, i) => {
-        const x = 56 + (i % 3) * 312, y = 180 + Math.floor(i / 3) * 128;
-        btn(p.id, x, y, 288, 108, () => { A.pickPos(p.id); this.go('newclub'); }, { sub: p.name, size: 40 });
+        const x = 56 + (i % 4) * 230, y = 176 + Math.floor(i / 4) * 124;
+        btn(p.id, x, y, 214, 108, () => { A.pickPos(p.id); this.go('newclub'); }, { sub: p.name, size: 40 });
       });
       text('You start at 60 overall. Your AI teammates play every other position.', 58, 590, 22, '#93c5fd', 'left', '400');
       backTo('newlevel');
@@ -575,7 +576,7 @@ export class Menu {
         text(C.cupTie ? `${C.cupName.toUpperCase()} · ${C.cupTie.round}${C.cupTie.final ? ` at ${C.cupFinal}` : ` · ${N.isHome ? 'Home' : 'Away'}`}` : `Gameweek ${C.next.week} · ${C.next.isHome ? 'Home' : 'Away'}`, nx + 24, ny + 28, 22, C.cupTie ? '#facc15' : '#93c5fd', 'left', C.cupTie ? '900' : '600');
         const home = N.isHome ? C.club : N.opponent, away = N.isHome ? N.opponent : C.club;
         badge(home, nx + 30, ny + 40, 104); text(home.name, nx + 146, ny + 92, 26, '#fff', 'left', '800');
-        const plays = (t) => `${(TEAM_STYLES[t.style] || TEAM_STYLES.balanced).name}${TEAM_TRAITS[t.trait] ? ' · ' + TEAM_TRAITS[t.trait].name : ''}`;
+        const plays = (t) => `${formationName(t.id === C.club.id ? C.myShape : formationOf(t))} · ${(TEAM_STYLES[t.style] || TEAM_STYLES.balanced).name}${TEAM_TRAITS[t.trait] ? ' · ' + TEAM_TRAITS[t.trait].name : ''}`;
         textFit(plays(home), nx + 146, ny + 122, 270, 18, '#93c5fd', 'left', '600');
         textFit(plays(N.isHome ? N.opponent : C.club), CW - nx - 146, ny + 122, 270, 18, '#93c5fd', 'right', '600');
         text('v', CW / 2, ny + 92, 34, '#facc15', 'center', '900');
@@ -633,11 +634,11 @@ export class Menu {
     if (this.screen === 'squad' && C) {
       const opp = this.squadTab === 'opp' && C.oppSquad, S = opp ? C.oppSquad : C.squad;
       textFit(S.team.name, 56, 58, 520, 44, '#fff', 'left', '900');
-      text(`Team rating ${S.strength} · average player ${Math.round(S.players.reduce((a, p) => a + p.rating, 0) / 11)}`, 58, 100, 22, '#93c5fd', 'left', '600');
+      text(`${S.shape} · Team rating ${S.strength} · average player ${Math.round(S.players.reduce((a, p) => a + p.rating, 0) / 11)}`, 58, 100, 22, '#93c5fd', 'left', '600');
       badge(S.team, 548, 20, 96);
       btn('Your team', CW - 56 - 330, 24, 160, 60, () => { this.squadTab = 'mine'; this.draw(); }, { selected: !opp, size: 22 });
       if (C.oppSquad) btn(`v ${C.oppSquad.team.short}`, CW - 56 - 160, 24, 160, 60, () => { this.squadTab = 'opp'; this.draw(); }, { selected: !!opp, size: 22 });
-      const LC = { GK: '#ca8a04', LB: '#2563eb', CB: '#2563eb', RB: '#2563eb', CM: '#16a34a', CDM: '#16a34a', LW: '#dc2626', ST: '#dc2626', RW: '#dc2626' };
+      const LC = { GK: '#ca8a04', LB: '#2563eb', CB: '#2563eb', RB: '#2563eb', LWB: '#2563eb', RWB: '#2563eb', CM: '#16a34a', CDM: '#16a34a', CAM: '#16a34a', LM: '#16a34a', RM: '#16a34a', LW: '#dc2626', ST: '#dc2626', RW: '#dc2626' };
       const rc = (r) => (r >= 85 ? '#facc15' : r >= 75 ? '#22c55e' : r >= 65 ? '#60a5fa' : '#94a3b8');
       text('#', 92, 140, 18, '#93c5fd', 'right', '700'); text('Pos', 140, 140, 18, '#93c5fd', 'center', '700'); text('Player', 190, 140, 18, '#93c5fd', 'left', '700'); text('Rating', CW - 76, 140, 18, '#93c5fd', 'right', '700');
       S.players.forEach((p, i) => {

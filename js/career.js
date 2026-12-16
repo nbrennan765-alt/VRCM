@@ -8,6 +8,7 @@
 // Everything is saved on the headset (localStorage).
 // ============================================================
 import { TEAMS, teamById, DIVISIONS, DIV_IDS, COUNTRIES, isTopDiv, countryOfDiv, divById, venueTier } from './teams.js';
+import { FORMATIONS, formationOf, shapeFor, slotFor } from './formations.js';
 
 // ---------- made-up squads for the other clubs (for the news: same names all season) ----------
 const FIRST = ['Alfie', 'Ben', 'Callum', 'Danny', 'Eli', 'Finn', 'George', 'Harvey', 'Isaac', 'Jake', 'Kai', 'Leon', 'Mason', 'Owen', 'Piers', 'Reece',
@@ -80,6 +81,7 @@ export const POSITIONS = [
   { id: 'RB', name: 'Right back', slot: 4, line: 'DEF' },
   { id: 'CDM', name: 'Defensive mid', slot: 6, line: 'MID' },
   { id: 'CM', name: 'Centre mid', slot: 5, line: 'MID' },
+  { id: 'CAM', name: 'Attacking mid', slot: 6, line: 'MID' },   // 0.5 (your team plays a shape with a No. 10 in it)
   { id: 'LW', name: 'Left wing', slot: 8, line: 'FWD' },
   { id: 'ST', name: 'Striker', slot: 9, line: 'FWD' },
   { id: 'RW', name: 'Right wing', slot: 10, line: 'FWD' },
@@ -221,13 +223,17 @@ export class Career {
   // ---------- PLAYER RATINGS (0.5) ----------
   // a club's 11 players: { slot, num, pos, name, rating } — the better the club, the better the players.
   // Ratings follow the club's strength and move a point or so every season.
-  squad(id) {
-    const D = this.data, base = D.strengths[id] ?? teamById(id).strength, sq = squadOf(id);
+  squad(id, shape = formationOf(teamById(id))) {
+    const D = this.data, base = D.strengths[id] ?? teamById(id).strength, sq = squadOf(id), F = FORMATIONS[shape].slots;
     return sq.map((p, slot) => {
       const drift = (hashS(id + ':' + slot + ':s' + D.season) % 3) - 1;
-      return { slot, num: SHIRT[slot], pos: SLOT_POS[slot], name: p.name, rating: Math.max(45, Math.min(97, Math.round(base + p.off + drift))), star: slot === sq.star };
+      return { slot, num: SHIRT[slot], pos: F[slot].label, name: p.name, rating: Math.max(45, Math.min(97, Math.round(base + p.off + drift))), star: slot === sq.star };
     });
   }
+  // ---------- FORMATIONS (0.5) ----------
+  // the shape your team plays (the club's own, or one with your position in it) and your slot in it
+  get myShape() { return shapeFor(this.club, this.data.player.pos); }
+  get mySlot() { const i = slotFor(this.myShape, this.data.player.pos); return i >= 0 ? i : positionById(this.data.player.pos).slot; }
   // ---------- YOUR STADIUM (0.5) ----------
   groundTier(id) { return (this.data.grounds && this.data.grounds[id]) || venueTier(teamById(id)); }
   groundStars(id) { return TIER_STARS[this.groundTier(id)] || 1; }

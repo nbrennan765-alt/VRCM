@@ -12,6 +12,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { Referees } from './referee.js';
+import { FORMATIONS } from './formations.js';
 import { CONFIG } from './config.js';
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width, G = 9.81;
@@ -349,6 +350,8 @@ export class Match {
     this.message = ''; this.msgT = 0;
     this.style = [teamStyle(opts.styles && opts.styles[0]), teamStyle(opts.styles && opts.styles[1])];
     this.players = [];
+    // FORMATIONS (0.5): each team lines up in its own shape (4-3-3, 4-4-2, 4-2-3-1, 3-5-2, 5-3-2, 4-1-2-1-2)
+    this.form = [0, 1].map((t) => (FORMATIONS[(opts.formations && opts.formations[t]) || '433'] || FORMATIONS['433']).slots);
     const mats = opts.kits.map(kitMats);
     const gkMats = [kitMats({ shirt: '#22c55e', shorts: '#111827', trim: '#14532d', second: '#16a34a', pattern: 'pin', badge: opts.kits[0].badge }),
                     kitMats({ shirt: '#facc15', shorts: '#111827', trim: '#111827', second: '#eab308', pattern: 'pin', badge: opts.kits[1].badge })];
@@ -361,7 +364,7 @@ export class Match {
         const ai = (opts.ai || DIFFICULTY.expert)[team === 0 ? 'mine' : 'theirs'];
         const mesh = buildPlayer(slot === 0 ? gkMats[team] : mats[team], slot, slot === 0);
         this.group.add(mesh);
-        const p = { team, slot, line: LINE[slot], gk: slot === 0, mesh, skill: s, ai, rating: opts.ratings ? opts.ratings[team][slot] : Math.round(s),
+        const p = { team, slot, line: this.form[team][slot].line, gk: slot === 0, mesh, skill: s, ai, rating: opts.ratings ? opts.ratings[team][slot] : Math.round(s),
           // speed in line with your own jog 3.6 / sprint ~6 m/s
           speed: (4.6 + (s - 60) * 0.05) * rnd(0.96, 1.04) * ai.speed, pos: new THREE.Vector3(), vel: new THREE.Vector3(), cool: 0, phase: Math.random() * 6 };
         this.players.push(p);
@@ -394,7 +397,7 @@ export class Match {
   dir(team) { return team === 0 ? 1 : -1; }
   // formation position for a player (world coordinates), optionally shifted by the game state
   homePos(team, slot, out, ball, attacking) {
-    const d = this.dir(team), [fx, fz] = FORMATION[slot];
+    const d = this.dir(team), F = this.form[team][slot], [fx, fz] = F.p, line = F.line;
     let x = fx * (L / 2 - 2), z = fz * (W / 2 - 4);
     if (ball) {
       const bx = ball.x * d, bz = ball.z * d;
@@ -402,15 +405,15 @@ export class Match {
       const K = L / 115;   // the lines were tuned on a 115 m pitch: scale them to the pitch we have
       x += bx * 0.5 + (attacking ? 13 * K + st.push : -3 * K + st.drop);
       z += (bz - z) * 0.22;
-      const maxX = { GK: -L / 2 + 2, DEF: 8 * K, MID: 30 * K, FWD: L / 2 - 8 }[LINE[slot]];
+      const maxX = { GK: -L / 2 + 2, DEF: 8 * K, MID: 30 * K, FWD: L / 2 - 8 }[line];
       x = clamp(x, -L / 2 + 4, maxX);
       // defenders hold a line (about the edge of the box) instead of standing on the goal line —
       // they only drop deeper when the ball is closer to goal than that
-      if (LINE[slot] === 'DEF') x = Math.max(x, Math.min(-L / 2 + 18, bx - 3), -L / 2 + 6);
+      if (line === 'DEF') x = Math.max(x, Math.min(-L / 2 + 18, bx - 3), -L / 2 + 6);
       // forwards play on the shoulder of the last defender when we attack…
-      if (this.offLine && attacking && LINE[slot] === 'FWD') x = Math.min(maxX, Math.max(x, this.offLine[team] - 1.3));
+      if (this.offLine && attacking && line === 'FWD') x = Math.min(maxX, Math.max(x, this.offLine[team] - 1.3));
       // …and try to stay onside (mostly — now and then one drifts too far)
-      if (this.offLine && slot !== 0) x = Math.min(x, this.offLine[team] - 0.8 + (LINE[slot] === 'FWD' ? this.drift(team, slot) : 0));
+      if (this.offLine && slot !== 0) x = Math.min(x, this.offLine[team] - 0.8 + (line === 'FWD' ? this.drift(team, slot) : 0));
     }
     return out.set(x * d, 0, z * d);
   }
@@ -833,7 +836,7 @@ export class Match {
         const open = Math.min(...opps.map((o) => Math.hypot(o.pos.x - m.pos.x, o.pos.z - m.pos.z)));
         let s = progress * 0.8 * st.forward + Math.min(open, 8) * 1.2 * st.open - dist * 0.06 * st.short + (m === user ? 3 : 0) + rnd(0, 3);
         if (slot === st.target) s += st.targetBonus * (open > 2.5 ? 1 : 0.5);          // the one player they always look for
-        if (st.wide && (slot === 8 || slot === 10 || slot === 1 || slot === 4)) s += st.wide;
+        if (st.wide && Math.abs(this.form[p.team][slot].p[1]) > 0.5) s += st.wide;     // a wide player in his team's shape
         if (this.laneBlocked(p.team, ball.pos, m.pos)) s -= st.target >= 0 ? 2 : 6;   // long-ball teams just go over the top
         if (m.gk) s -= 12;
         if (s > bestS) { bestS = s; best = m; }

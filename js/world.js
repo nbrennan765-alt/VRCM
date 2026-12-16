@@ -739,11 +739,14 @@ function lockerRoom(scene, ctx, venue) {
     q.beginPath(); q.moveTo(px + 10, py + ph / 2); q.lineTo(px + pw - 10, py + ph / 2); q.stroke();
     q.beginPath(); q.arc(px + pw / 2, py + ph / 2, 70, 0, Math.PI * 2); q.stroke();
     q.strokeRect(px + pw / 2 - 150, py + 10, 300, 110); q.strokeRect(px + pw / 2 - 150, py + ph - 120, 300, 110);
-    // our 4-3-3, attacking up the board
-    const XI = [[0.5, 0.92, 1], [0.15, 0.74, 2], [0.38, 0.78, 5], [0.62, 0.78, 4], [0.85, 0.74, 3], [0.3, 0.55, 8], [0.5, 0.6, 6], [0.7, 0.55, 10], [0.2, 0.3, 11], [0.5, 0.24, 9], [0.8, 0.3, 7]];
+    // our shape (formation), attacking up the board
+    const XI = R.shape || [[0.5, 0.92, 1], [0.15, 0.74, 2], [0.38, 0.78, 5], [0.62, 0.78, 4], [0.85, 0.74, 3], [0.3, 0.55, 8], [0.5, 0.6, 6], [0.7, 0.55, 10], [0.2, 0.3, 11], [0.5, 0.24, 9], [0.8, 0.3, 7]];
+    q.fillStyle = '#111827'; q.font = '900 34px sans-serif'; q.textAlign = 'left'; q.textBaseline = 'alphabetic';
+    q.fillText(`OUR SHAPE: ${R.shapeName || '4-3-3'}`, px, 46);
+    // runs: the front players go forward, the wide ones cut in
     q.strokeStyle = '#ef4444'; q.lineWidth = 5; q.setLineDash([16, 12]);
-    for (const [a, b, d, e] of [[0.2, 0.3, 0.3, 0.12], [0.8, 0.3, 0.7, 0.12], [0.5, 0.6, 0.5, 0.36]]) {
-      q.beginPath(); q.moveTo(px + a * pw, py + b * ph); q.lineTo(px + d * pw, py + e * ph); q.stroke();
+    for (const [a, b] of XI.filter(([, b]) => b < 0.36)) {
+      q.beginPath(); q.moveTo(px + a * pw, py + b * ph); q.lineTo(px + (a + (0.5 - a) * 0.25) * pw, py + Math.max(0.08, b - 0.16) * ph); q.stroke();
     }
     q.setLineDash([]);
     for (const [a, b, n] of XI) {
