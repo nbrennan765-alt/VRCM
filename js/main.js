@@ -505,6 +505,14 @@ ui.vrBtn.addEventListener('click', async () => {
     if (!calib.data.restQ) setTimeout(() => flash('New boots! Stand straight, arms by your sides, hold A + X to calibrate', '#fde047', 6), 2500);
     if (!calib.data.done) flash('First time? Settings › Recalibrate, or hold A + X', '#93c5fd', 6);
     session.addEventListener('end', toMenu);
+    // 0.6: when you press the Meta button (or take the headset off) the game PAUSES: no time
+    // passes, nothing moves and the sound stops, until you come back (online games carry on)
+    session.addEventListener('visibilitychange', () => {
+      const away = session.visibilityState !== 'visible';
+      G.osPaused = away;
+      const ac = sound.ctx;
+      if (ac) { try { away ? ac.suspend() : ac.resume(); } catch (e) { /* ignore */ } }
+    });
   } catch (e) {
     ui.status.textContent = 'Couldn’t start VR here (' + (e.name || 'error') + '). If this page is inside a preview window, open the hosted link directly in the Meta Quest Browser.';
   }
@@ -550,6 +558,7 @@ const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 1 / 30)));
 // one whole game frame (also used by the test/trailer tools with a fixed dt and their own camera)
 function frame(dt, cam = camera, draw = true) {
+  if (G.osPaused && G.mode === 'vr' && !online.active) { if (draw) renderer.render(scene, cam); return; }   // paused by the system menu
   G.time += dt;
   updateLoading(dt);
   if (G.mode === 'vr') stepVR(dt);

@@ -17,6 +17,7 @@ export const NEWS = [
       'THE LAST ATTACK: when added time is up the ref lets an attack finish first ("LAST ATTACK! Score now!") · corners, free kicks near goal and penalties still get taken · it ends when the other team wins the ball, it goes back into your own half, or there is a goal',
       'THE BALL: curls about a third less (about 2 m instead of 3 m on a normal curler) and hard kicks don\'t fly up as high',
       'FIX: free kicks, corners and penalties no longer get taken by accident the moment you arrive at the ball · your boots ignore the ball for a moment after you are moved to the spot, and only a real kick takes it (not a boot resting on the ball)',
+      'FIX: pressing the Meta button (or taking the headset off) now pauses the game and the sound until you come back (online games carry on)',
       'FIX: the What\'s new screen now shows every word (long lines wrap onto the next line, with Next and Prev buttons if there is a lot to read)',
       'FIX: at a kick-off you can no longer walk over the halfway line before the ball is played · when the other team kicks off you also have to stay out of the centre circle',
     ],
