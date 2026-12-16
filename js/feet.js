@@ -150,11 +150,13 @@ export class Foot {
     // Like VRFS: you don't need the trigger to strike it hard. Soft touches stay soft
     // (good for dribbling), but a fast swing hits nearly as hard as a power shot.
     // Holding the trigger (power stance) only adds a little more.
-    const swing = v1.subVectors(this.vel, rigVel).length();
-    const hard = THREE.MathUtils.smoothstep(swing, 3.0, 11.0); // boot speed (hand speed × reach boost)
+    // the boot you see moves 1:1 with your hand, but a leg swings faster than an arm:
+    // the kick uses your swing × swingGain (your body's own running speed counts 1:1)
+    const swing = v1.subVectors(this.vel, rigVel).length() * F.swingGain;
+    const hard = THREE.MathUtils.smoothstep(swing, 3.0, 11.0);
     const full = F.powerGain * (0.8 + 0.45 * shoot);
     const gain = shin ? 1.0 : this.power ? full * 1.1 : THREE.MathUtils.lerp(F.touchGain, full * 0.88, hard);
-    effV.subVectors(this.vel, rigVel).multiplyScalar(gain);
+    effV.subVectors(this.vel, rigVel).multiplyScalar(gain * F.swingGain);
     if (!this.power) effV.y *= 0.4;                   // lifting your hand doesn't launch the ball upward
     effV.add(rigVel);
 
@@ -240,9 +242,10 @@ export class Foot {
 }
 
 // Body yaw convention: forward = (-sin yaw, 0, -cos yaw), right = (cos yaw, 0, -sin yaw)
-// VRFS-style reach: each boot is placed relative to YOUR BODY (under your head), and how far
-// your hand moves from its resting spot is boosted, so reaching your arm forward sends the
-// boot well out in front of you (and back / to the side the same way).
+// 0.6 — EXACT, like VRFS: each boot copies its controller 1:1. Your resting hand spot (from
+// calibration) = the boot's resting spot (hip-width, a little in front of you), and from there
+// every centimetre your hand moves — forward, back, sideways, up or down — the boot moves the
+// same centimetre, straight away, with no dead zone and no boost.
 export function footTarget(out, ctrlWorld, bodyYaw, calib, side, power, headWorld) {
   const rx = Math.cos(bodyYaw), rz = -Math.sin(bodyYaw);
   const fx = -Math.sin(bodyYaw), fz = -Math.cos(bodyYaw);
@@ -251,28 +254,15 @@ export function footTarget(out, ctrlWorld, bodyYaw, calib, side, power, headWorl
   // hand position relative to your head, in body directions
   const dx = ctrlWorld.x - headWorld.x, dz = ctrlWorld.z - headWorld.z;
   const lat = dx * rx + dz * rz, fwd = dx * fx + dz * fz;
-  // boot = its natural spot (hip-width, a little in front) + boosted hand movement
-  const footLat = sgn * 0.16 * calib.spacingTrim + (lat - rest.lat) * F.sideGain;   // natural stance: feet ~32 cm apart (like VRFS)
-  const footFwd = 0.24 + (fwd - rest.fwd) * F.reachGain;   // boots rest a little in front of you, where you see them (like VRFS)
+  // boot = its natural spot (feet ~32 cm apart, a little in front, where you see them) + your hand's movement, 1:1
+  const footLat = sgn * 0.16 * calib.spacingTrim + (lat - rest.lat);
+  const footFwd = 0.24 + (fwd - rest.fwd);
   out.x = headWorld.x + rx * footLat + fx * footFwd;
   out.z = headWorld.z + rz * footLat + fz * footFwd;
-  // small hand movements don't lift the boot (it stays planted on the grass, like VRFS);
-  // past the dead zone it rises — up high for volleys and overhead kicks too
-  const raw = ctrlWorld.y - calib.restY[side] + calib.heightTrim, DZ = 0.07;
-  const lift = raw <= DZ ? 0 : raw < DZ * 2 ? (raw - DZ) * (raw - DZ) / DZ : raw - DZ;
-  // like VRFS, push your hand lower than its resting height and the boot goes UNDER the
-  // floor (handy for getting a toe under the ball / scooping it up)
-  const sink = raw < -0.06 ? Math.max(-0.3, (raw + 0.06) * 1.2) : 0;   // small dips (or tracking wobble) don't sink it
-  out.y = F.radius + lift * F.heightScale + sink;
-  // never inside your head: a boot passing your face is kept at least 55 cm out in front
-  // (so raising your hands sends the boots up past your face and over your head, like VRFS)
-  if (headWorld && out.y > headWorld.y - 0.6 && out.y < headWorld.y + 0.35) {
-    const hx = out.x - headWorld.x, hz = out.z - headWorld.z, hd = Math.hypot(hx, hz), MIN = 0.55;
-    if (hd < MIN) {
-      if (hd < 1e-3) { out.x = headWorld.x + fx * MIN; out.z = headWorld.z + fz * MIN; }
-      else { out.x = headWorld.x + (hx / hd) * MIN; out.z = headWorld.z + (hz / hd) * MIN; }
-    }
-  }
+  // up and down 1:1 too: lift your hand 20 cm = boot 20 cm off the grass; lower it and the boot
+  // goes under the floor, like VRFS (handy for getting a toe under the ball to scoop it)
+  out.y = F.radius + (ctrlWorld.y - calib.restY[side] + calib.heightTrim);
+  if (out.y < -0.35) out.y = -0.35;   // (not so far down that it gets lost)
   return out;
 }
 

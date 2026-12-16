@@ -1316,7 +1316,7 @@ function desktopKick(charge) {
   if (Math.hypot(dx, dz) > 1.6 || ball.pos.y > 0.6) { flash('Get closer to the ball to kick', '#fca5a5'); return; }
   const dir = new THREE.Vector3(fwd.x, 0, fwd.z).normalize();
   const lift = THREE.MathUtils.clamp(desk.pitch + 0.45, 0, 0.9); // look up = more lift
-  const swing = (2 + charge * 6.5) * CONFIG.feet.reachGain;          // like a boot swing in VR (hand speed x reach boost), m/s
+  const swing = (2 + charge * 6.5) * CONFIG.feet.reachGain / CONFIG.feet.swingGain;   // a VR hand swing (the boot's kick multiplies it by swingGain), m/s
   const footY = ball.pos.y - 0.015 - lift * 0.1;                     // strike below centre to lift it
   yawQuat(desk.yaw, f.q); f.power = charge > 0.35; f.cool = 0;
   f.prev.set(ball.pos.x - dir.x * 0.4, footY, ball.pos.z - dir.z * 0.4);

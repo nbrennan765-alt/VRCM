@@ -9,6 +9,7 @@ export const NEWS = [
     title: 'Version 0.6',
     items: [
       'THE ELITE CUP: a new competition for the best clubs from all 5 countries · the top 5 of every top league get in (25 clubs) · in season 1 it is the 5 strongest clubs in each league, like Manchester Red and Barcelona United · GROUP STAGE: 5 groups of 5, one club from each country in every group, 4 games each (2 home, 2 away) in Gameweeks 5, 8, 11, 14 and 17 · the 5 group winners and the 3 best runners-up go to the QUARTER-FINALS (GW 24), then SEMI-FINALS (GW 28) and the FINAL (GW 35) at one of the big grounds · knockout games that end level go to penalties · new Elite Cup button and screen (groups + knockouts) on the career screen · win it and lift the new Elite Cup trophy · next season it is the top 5 from the final tables',
+      'BETTER LEG MOVEMENT',
       'FIX: free kicks, corners and penalties no longer get taken by accident the moment you arrive at the ball · your boots ignore the ball for a moment after you are moved to the spot, and only a real kick takes it (not a boot resting on the ball)',
       'FIX: the What\'s new screen now shows every word (long lines wrap onto the next line, with Next and Prev buttons if there is a lot to read)',
       'FIX: at a kick-off you can no longer walk over the halfway line before the ball is played · when the other team kicks off you also have to stay out of the centre circle',
