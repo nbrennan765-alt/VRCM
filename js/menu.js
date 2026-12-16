@@ -1016,14 +1016,31 @@ export class Menu {
 
     // ---------- What's new ----------
     if (this.screen === 'news') {
-      const N = NEWS[0];
+      const N = NEWS[0], maxW = CW - 88 - 56, lh = 25, top = 178, bottom = CH - 124;
       title("What's new", `${N.title} · the latest changes in VRCM`);
-      N.items.forEach((t, i) => {
-        const y = 180 + i * 26;
-        g.fillStyle = ACCENT; g.beginPath(); g.arc(70, y, 5, 0, Math.PI * 2); g.fill();
-        text(t, 88, y, 19, t.startsWith('COMING') ? '#facc15' : '#e0e7ff', 'left', t.startsWith('COMING') ? '900' : '500');
-      });
-      back();
+      // wrap every item to the width of the screen, then split into pages if it is too long
+      const pages = [[]]; let y = top;
+      for (const t of N.items) {
+        const coming = t.startsWith('COMING'), weight = coming ? '900' : '500';
+        g.font = `${weight} 19px sans-serif`;
+        const lines = []; let line = '';
+        for (const w of t.split(' ')) { const tryLine = line ? line + ' ' + w : w; if (line && g.measureText(tryLine).width > maxW) { lines.push(line); line = w; } else line = tryLine; }
+        if (line) lines.push(line);
+        if (y + lines.length * lh > bottom && pages[pages.length - 1].length) { pages.push([]); y = top; }
+        lines.forEach((l, k) => pages[pages.length - 1].push({ t: l, y: y + k * lh, bullet: k === 0, coming, weight }));
+        y += lines.length * lh + 10;
+      }
+      const pg = Math.min(this.newsPage || 0, pages.length - 1);
+      for (const r of pages[pg]) {
+        if (r.bullet) { g.fillStyle = ACCENT; g.beginPath(); g.arc(70, r.y, 5, 0, Math.PI * 2); g.fill(); }
+        text(r.t, 88, r.y, 19, r.coming ? '#facc15' : '#e0e7ff', 'left', r.weight);
+      }
+      if (pages.length > 1) {
+        text(`Page ${pg + 1} of ${pages.length}`, CW / 2, CH - 68, 22, '#93c5fd', 'center', '700');
+        if (pg > 0) btn('‹ Prev', CW - 56 - 380, CH - 104, 180, 72, () => { this.newsPage = pg - 1; this.draw(); }, { size: 26 });
+        if (pg < pages.length - 1) btn('Next ›', CW - 56 - 180, CH - 104, 180, 72, () => { this.newsPage = pg + 1; this.draw(); }, { size: 26 });
+      }
+      btn('‹ Back', 56, CH - 104, 200, 72, () => { this.newsPage = 0; this.go('main'); }, { size: 30 });
     }
 
     // ---------- VRCM Store ----------
