@@ -23,7 +23,8 @@ import { Gloves } from './gloves.js';
 import { checkName } from './names.js';
 import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, BUNDLES, PAYMENTS_ON, localCurrency, bootDesignById } from './shop.js';
 import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } from './ids.js';
-import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS } from './match.js';
+import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS, bubbleTexture } from './match.js';
+import { managerOf, buildManager, teamTalk } from './managers.js';
 import { Ceremony } from './ceremony.js';
 import { buildTunnel, TUNNEL } from './tunnel.js';
 import { pickRefKit } from './referee.js';
@@ -644,7 +645,8 @@ function careerSummary() {
     posName: positionById(D.player.pos).name, overall: overall(D.player), points: D.player.points, attrs: D.player.attrs, stats: D.seasonStats,
     news: D.news && D.news.season === D.season ? D.news : null, big: bigGame(),
     window: career.transferWindow, market: marketView(), joining: career.joining, transfers: D.transfers || [],
-    squad: mySquad(), oppSquad: (() => { const o = (career.specialTie() || next || {}).opponent; return o ? { team: o, players: career.squad(o.id), strength: D.strengths[o.id], shape: formationName(formationOf(o)) } : null; })(),
+    squad: { ...mySquad(), manager: managerOf(club).name },
+    oppSquad: (() => { const o = (career.specialTie() || next || {}).opponent; return o ? { team: o, players: career.squad(o.id), strength: D.strengths[o.id], shape: formationName(formationOf(o)), manager: managerOf(o).name } : null; })(),
     myShape: career.myShape,
     ground: { name: club.ground || `${club.name} Stadium`, tier: career.groundTier(club.id), stars: career.groundStars(club.id), meter: career.groundMeter,
       info: TIER_INFO[career.groundTier(club.id)], ifNow: groundPoints(pos, false) } };
@@ -694,7 +696,7 @@ function startMatch(fromRoom = false) {
 // clean up the locker room / ceremony / training props (called whenever the map changes)
 function clearScenes() {
   if (!G) return;   // (first map load happens before G exists)
-  if (G.room) { for (const m of G.room.mates) scene.remove(m.mesh); G.room = null; }
+  if (G.room) { for (const m of G.room.mates) scene.remove(m.mesh); clearBoss(G.room); G.room = null; }
   if (G.ceremony) { G.ceremony.dispose(); G.ceremony = null; }
   if (G.training) { scene.remove(G.training.keeper); G.training = null; }
   if (G.tunnel) clearTunnel();
@@ -738,7 +740,14 @@ function startLockerRoom() {
     scene.add(m);
     mates.push({ mesh: m, pos, sit, ph: Math.random() * 6.28, baseYaw: m.rotation.y });
   });
-  G.room = { mates, t: 0, door: world.door, fx };
+  // the MANAGER (0.6) gives the team talk by the tactics board
+  const boss = buildManager({ buildPlayer, kitMats }, club);
+  boss.position.set(-5.5, 0, 2.45); boss.rotation.y = Math.PI / 2 - 0.25;   // next to the board, facing the room
+  scene.add(boss);
+  const bub = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
+  bub.scale.set(1.6, 0.52, 1); bub.position.set(0, 2.42, 0); bub.visible = false; boss.add(bub);
+  const talk = teamTalk({ opp: opp.name, shape: formationName(career.myShape), you: prefs.name || 'You', line: positionById(D.player.pos).line, big: !!cupTie || !!bigGame() });
+  G.room = { mates, t: 0, door: world.door, fx, boss: { mesh: boss, bub, lines: talk, i: -1, t: 1.2, tex: [] } };
   setPlayer(0, 1.2, 0);                    // in the middle, looking at your own shirt
   ball.place(0.9, 0.2); ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);
   G.fulltime = null; menu.close(); loco.stop();
@@ -765,13 +774,36 @@ function roomStep(dt) {
       head.rotation.y = Math.sin(R.t * 0.3 + m.ph) * 0.35;
     }
   }
+  // the manager's team talk: one line at a time, then again from the start
+  const B = R.boss;
+  if (B) {
+    B.t -= dt;
+    if (B.t <= 0) {
+      B.i++;
+      if (B.i >= B.lines.length) { B.i = -1; B.t = 7; B.bub.visible = false; }
+      else {
+        B.t = 3.3;
+        const tx = bubbleTexture(B.lines[B.i], B.i === B.lines.length - 1); B.tex.push(tx);
+        B.bub.material.map = tx; B.bub.material.needsUpdate = true; B.bub.visible = true;
+      }
+    }
+    const { arms, head } = B.mesh.userData, talking = B.i >= 0;
+    arms[0].rotation.set(talking ? -0.7 + Math.sin(R.t * 3.1) * 0.3 : -0.05, 0, talking ? -0.3 : -0.12);
+    arms[1].rotation.set(talking ? -0.5 + Math.sin(R.t * 2.3 + 1) * 0.3 : -0.05, 0, talking ? 0.3 : 0.12);
+    head.rotation.set(talking ? Math.sin(R.t * 2) * 0.06 : 0, Math.sin(R.t * 0.5) * 0.4, 0);
+  }
   // through the door = out to the pitch
   const D = R.door;
   if (D && headWorld.x > D.x && Math.abs(headWorld.z) < D.z) leaveRoom();
 }
+function clearBoss(R) {
+  const B = R && R.boss; if (!B) return;
+  scene.remove(B.mesh); for (const t of B.tex) t.dispose(); B.bub.material.dispose(); R.boss = null;
+}
 function leaveRoom() {
   if (!G.room) return;
   for (const m of G.room.mates) scene.remove(m.mesh);
+  clearBoss(G.room);
   G.room = null;
   startMatch(true);
 }
@@ -1094,6 +1126,7 @@ function beginMatch(keepWorld = false) {
   CONFIG.role = pos.id === 'GK' ? 'keeper' : 'outfield';
   G.match = new Match({
     scene, kits, userSlot: career.mySlot, minutes: 6, formations: [career.myShape, formationOf(opp)], ai: DIFFICULTY[D.difficulty || 'expert'], names: [club.short, opp.short],
+    teams: [club, opp],   // (0.6: each club's manager + dugout)
     styles: [{ style: club.style, trait: club.trait, id: club.id }, { style: opp.style, trait: opp.trait, id: opp.id }],   // each club plays its own way
     strengths: [levelStrength(D.strengths[club.id], DIFFICULTY[D.difficulty || 'expert'].mine), levelStrength(D.strengths[opp.id], DIFFICULTY[D.difficulty || 'expert'].theirs)],
     // PLAYER RATINGS (0.5): every player is his own rating (the team strength above ± how much better/worse he is)

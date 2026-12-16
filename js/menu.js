@@ -687,7 +687,7 @@ export class Menu {
     if (this.screen === 'squad' && C) {
       const opp = this.squadTab === 'opp' && C.oppSquad, S = opp ? C.oppSquad : C.squad;
       textFit(S.team.name, 56, 58, 520, 44, '#fff', 'left', '900');
-      text(`${S.shape} · Team rating ${S.strength} · average player ${Math.round(S.players.reduce((a, p) => a + p.rating, 0) / 11)}`, 58, 100, 22, '#93c5fd', 'left', '600');
+      textFit(`${S.manager ? `Manager: ${S.manager} · ` : ''}${S.shape} · Team ${S.strength} · avg ${Math.round(S.players.reduce((a, p) => a + p.rating, 0) / 11)}`, 58, 100, 480, 22, '#93c5fd', 'left', '600');
       badge(S.team, 548, 20, 96);
       btn('Your team', CW - 56 - 330, 24, 160, 60, () => { this.squadTab = 'mine'; this.draw(); }, { selected: !opp, size: 22 });
       if (C.oppSquad) btn(`v ${C.oppSquad.team.short}`, CW - 56 - 160, 24, 160, 60, () => { this.squadTab = 'opp'; this.draw(); }, { selected: !!opp, size: 22 });

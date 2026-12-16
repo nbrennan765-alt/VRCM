@@ -10,6 +10,7 @@
 // Rules: kick-off, goals, throw-ins, corners, goal kicks, half-time,
 // full time. (No offside or fouls yet.)
 // ============================================================
+import { buildManager, buildDugout } from './managers.js';
 import * as THREE from 'three';
 import { Referees } from './referee.js';
 import { FORMATIONS } from './formations.js';
@@ -300,17 +301,17 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
   for (const s of [-1, 1]) {
     const hip = new THREE.Group(); hip.position.set(s * 0.1, 0.95, 0); root.add(hip);
     add(hip, GEO.shortLeg, m.shorts, 0, 0.06, 0);
-    add(hip, GEO.thigh, skin);
+    add(hip, GEO.thigh, opts.trousers || skin);   // (managers: long trousers)
     const knee = new THREE.Group(); knee.position.y = -0.44; hip.add(knee);
-    add(knee, GEO.shin, sockMat);
-    add(knee, GEO.sockTop, m.sockTop || sockMat, 0, 0.02, 0);   // turnover in the trim colour (the stripes are painted on)
+    add(knee, GEO.shin, opts.trousers || sockMat);
+    add(knee, GEO.sockTop, opts.trousers || m.sockTop || sockMat, 0, 0.02, 0);   // turnover in the trim colour (the stripes are painted on)
     const foot = new THREE.Group(); foot.position.y = -0.42; knee.add(foot);
     add(foot, GEO.boot, boot); add(foot, GEO.sole, SOLE); add(foot, GEO.bootStripe, WHITE);
     legs.push({ hip, knee });
     const sh = new THREE.Group(); sh.position.set(s * 0.24, 1.5, 0); root.add(sh);
-    add(sh, GEO.sleeve, m.sleeve || m.shirt); add(sh, GEO.upperArm, skin);
+    add(sh, GEO.sleeve, m.sleeve || m.shirt); add(sh, GEO.upperArm, opts.jacket || skin);   // (managers: long sleeves)
     const elbow = new THREE.Group(); elbow.position.y = -0.3; elbow.rotation.x = -0.35; sh.add(elbow);
-    add(elbow, GEO.foreArm, gk ? (m.shoulders || m.shirt) : skin);
+    add(elbow, GEO.foreArm, opts.jacket || (gk ? (m.shoulders || m.shirt) : skin));
     add(elbow, gk ? GEO.glove : GEO.hand, gk ? GK_GLOVE : skin, 0, -0.3, 0);
     sh.rotation.z = s * 0.1; arms.push(sh);
   }
@@ -327,6 +328,23 @@ const SHADOW_MAT = (() => {
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
   return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false });
 })();
+
+// a speech bubble (white = mad / talking, green = encouraging), as a texture for a Sprite
+export function bubbleTexture(text, good = false) {
+  const bg = good ? '#dcfce7' : '#ffffff', fg = good ? '#14532d' : '#111827';   // encouragement = green
+  const c = document.createElement('canvas'); c.width = 512; c.height = 168;
+  const g = c.getContext('2d');
+  g.font = '900 64px sans-serif';
+  const w = Math.min(496, g.measureText(text).width + 70), x0 = 256 - w / 2;
+  g.fillStyle = bg; g.strokeStyle = good ? '#16a34a' : '#111827'; g.lineWidth = 7;
+  g.beginPath(); g.roundRect(x0, 8, w, 120, 40); g.moveTo(236, 126); g.lineTo(256, 160); g.lineTo(276, 126); g.fill(); g.stroke();
+  g.fillStyle = bg; g.fillRect(238, 118, 36, 10);
+  g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+  let s = 64; while (g.measureText(text).width > w - 40 && s > 24) { s -= 4; g.font = `900 ${s}px sans-serif`; }
+  g.fillText(text, 256, 70);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
@@ -379,6 +397,31 @@ export class Match {
     // REFEREES (0.5): the referee + 2 assistants (kit clashes with nobody; the ball bounces off the ref)
     this.cards = []; this.leaving = [];
     this.ref = new Referees(this, { buildPlayer, kitMats, L, W }, [opts.kits[0].shirt, opts.kits[1].shirt, '#22c55e', '#facc15']);
+    // MANAGERS (0.6): each club's manager stands in his technical area in front of the dugout,
+    // with three subs on the bench. Ours is on the left of the halfway line, theirs on the right.
+    this.managers = [];
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 });
+    if (opts.teams) for (let team = 0; team < 2; team++) {
+      const club = opts.teams[team]; if (!club) continue;
+      const home = team === 0 ? -11 : 11, zD = -(W / 2 + 3.3);
+      const dug = buildDugout(club); dug.position.set(home, 0, zD); this.group.add(dug);
+      for (let i = 0; i < 3; i++) {
+        const sub = buildPlayer(mats[team], 1, false, { noNumber: true });
+        const { legs, arms, head } = sub.userData;
+        legs[0].hip.rotation.x = legs[1].hip.rotation.x = -1.5; legs[0].knee.rotation.x = legs[1].knee.rotation.x = 1.5;
+        arms[0].rotation.set(-0.75, 0, 0.12); arms[1].rotation.set(-0.75, 0, -0.12); head.rotation.y = (i - 1) * 0.3;
+        sub.position.set(home + dug.userData.seatX(2 + i * 2), -0.43, zD + dug.userData.seatZ + 0.12);
+        this.group.add(sub);
+      }
+      // the technical area: a white box on the grass in front of the dugout
+      for (const [w, d, x, z] of [[6.2, 0.06, 0, -(W / 2 + 1)], [0.06, 1.9, -3.1, -(W / 2 + 1.95)], [0.06, 1.9, 3.1, -(W / 2 + 1.95)]]) {
+        const ln = new THREE.Mesh(new THREE.PlaneGeometry(w, d), lineMat); ln.rotation.x = -Math.PI / 2; ln.position.set(home + x, 0.015, z); this.group.add(ln);
+      }
+      const mesh = buildManager({ buildPlayer, kitMats }, club);
+      const M = { team, mesh, pos: new THREE.Vector3(home, 0, -(W / 2 + 1.7)), vel: new THREE.Vector3(), home, ph: Math.random() * 6,
+        talkT: 10 + Math.random() * 15, emote: null, isManager: true, info: mesh.userData.manager };
+      mesh.position.copy(M.pos); this.group.add(mesh); this.managers.push(M);
+    }
     this.colliders.push({ p: this.ref.ref, a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.2, soft: true, bounce: 0.3 });
     // MARKING (0.4): how well each team marks — from how good the team is (and the difficulty).
     // 1 = tight man-marking that sticks to you, 0.1 = loose, lazy and late.
@@ -393,7 +436,7 @@ export class Match {
   }
 
   dispose() {
-    for (const p of this.players) this.endMood(p);
+    for (const p of [...this.players, ...(this.managers || [])]) this.endMood(p);
     if (this.bubbles) { for (const t of this.bubbles.values()) t.dispose(); this.bubbles.clear(); }
     this.scene.remove(this.group);
     // shared materials (skins, hair, boots…) stay; per-kit + number materials are freed
@@ -567,6 +610,8 @@ export class Match {
     const spot = ball.pos.clone();
     if (!victimIsUser) { victim.fallT = 1.9; victim.fallDir = Math.random() < 0.5 ? -1 : 1; victim.vel.set(0, 0, 0); }
     else if (Math.random() < 0.75) this.mood(offender, 'arms', 'user', pick(['I got the ball!', 'He dived!', 'No way, ref!', 'Get up!']), 2.2, 0.3);
+    const boss = this.manager(offender.team);
+    if (boss && Math.random() < 0.45) this.mood(boss, 'arms', 'ref', pick(['Never a foul!', 'Ref!', 'Come on, ref!']), 1.8, 0.5);
     offender.cool = 1.4; offender.vel.multiplyScalar(0.3);
     const d = this.dir(team);
     const inBox = spot.x * d > L / 2 - 16.5 && Math.abs(spot.z) < 20.16;
@@ -736,10 +781,20 @@ export class Match {
     // a cup tie level after 90 minutes goes to a PENALTY SHOOTOUT — and you take our kicks
     if (this.cup && this.score[0] === this.score[1]) { this.whistle('full'); this.startShootout(ball); return; }
     this.finished = true; this.frozen = true; this.say('Full time'); this.whistle('full');
+    const d = this.score[0] - this.score[1];
+    for (const M of this.managers || []) {
+      const mine = M.team === 0 ? d : -d;
+      if (mine > 0) this.mood(M, 'pump', null, pick(['Get in!', 'Great win!', 'YES!']), 3, 0.3, M.team === 0);
+      else if (mine < 0) this.mood(M, 'head', null, '', 2.5, 0.3);
+      else this.mood(M, 'clap', null, '', 2, 0.3);
+    }
   }
 
   goalMoods(team, aiScorer, youScored, time) {
     const losers = 1 - team, u = this.lastUser;
+    const MW = this.manager(team), ML = this.manager(losers);
+    if (MW) this.mood(MW, 'pump', null, pick(['YES!', 'Get in!', 'Come on!']), 2.6, 0.2, team === 0);
+    if (ML) this.mood(ML, Math.random() < 0.5 ? 'head' : 'arms', null, pick(['No!', 'Wake up!', 'Defend!']), 2.4, 0.6);
     const gk = this.players.find((p) => p.team === losers && p.gk);
     if (gk) this.mood(gk, 'stomp', null, '', 1.4, 0.4);
     if (team === 0) {
@@ -766,7 +821,7 @@ export class Match {
   // 'point', 'wave' (waving someone off), 'claim' (arm up: "offside!"), 'shush', 'stomp'.
   // look: 'user' | 'ref' | 'fans' | null
   mood(p, kind, look, text = '', dur = 1.8, delay = 0, good = false) {
-    if (!p || p.fallT > 0 || this.leaving.some((o) => o.p === p) || !this.players.includes(p)) return false;
+    if (!p || p.fallT > 0 || this.leaving.some((o) => o.p === p) || !(this.players.includes(p) || (this.managers && this.managers.includes(p)))) return false;
     this.endMood(p);
     p.emote = { kind, look, text, dur, delay, t: 0, bubble: null, good };
     return true;
@@ -779,21 +834,8 @@ export class Match {
   bubbleTex(text, good = false) {
     this.bubbles = this.bubbles || new Map();
     const key = (good ? 'g:' : 'b:') + text;
-    if (this.bubbles.has(key)) return this.bubbles.get(key);
-    const bg = good ? '#dcfce7' : '#ffffff', fg = good ? '#14532d' : '#111827';   // encouragement = green
-    const c = document.createElement('canvas'); c.width = 512; c.height = 168;
-    const g = c.getContext('2d');
-    g.font = '900 64px sans-serif';
-    const w = Math.min(496, g.measureText(text).width + 70), x0 = 256 - w / 2;
-    g.fillStyle = bg; g.strokeStyle = good ? '#16a34a' : '#111827'; g.lineWidth = 7;
-    g.beginPath(); g.roundRect(x0, 8, w, 120, 40); g.moveTo(236, 126); g.lineTo(256, 160); g.lineTo(276, 126); g.fill(); g.stroke();
-    g.fillStyle = bg; g.fillRect(238, 118, 36, 10);
-    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
-    let s = 64; while (g.measureText(text).width > w - 40 && s > 24) { s -= 4; g.font = `900 ${s}px sans-serif`; }
-    g.fillText(text, 256, 70);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    this.bubbles.set(key, t);
-    return t;
+    if (!this.bubbles.has(key)) this.bubbles.set(key, bubbleTexture(text, good));
+    return this.bubbles.get(key);
   }
   // where "the fans" are for this player: the nearest stand
   fansSpot(p) {
@@ -813,6 +855,11 @@ export class Match {
   mateMad(kind, texts, chance = 0.6, dur = 1.8) {
     const u = this.lastUser, now = this.clock || 0;
     if (!u || now < (this.moodCD || 0) || Math.random() > chance) return;
+    const boss = this.manager(0);
+    if (boss && !boss.emote && Math.random() < 0.35) {   // the manager has a go from the touchline
+      if (this.mood(boss, 'arms', 'user', pick(['Come on!', 'Concentrate!', 'Keep it simple!', 'Switch on!']), dur)) this.moodCD = now + 9;
+      return;
+    }
     const m = this.nearestTo(0, u.pos, 32);
     if (m && this.mood(m, kind, 'user', pick(texts), dur)) this.moodCD = now + 9;
   }
@@ -820,12 +867,46 @@ export class Match {
   mateGood(kind, texts, chance = 0.5, dur = 1.8, delay = 0, who = null) {
     const u = this.lastUser, now = this.clock || 0;
     if (!u || now < (this.goodCD || 0) || Math.random() > chance) return false;
-    const m = who || this.nearestTo(0, u.pos, 32);
-    if (m && this.mood(m, kind, 'user', pick(texts), dur, delay, true)) { this.goodCD = now + 7; return true; }
+    const boss = this.manager(0);
+    const m = who || (boss && !boss.emote && Math.random() < 0.3 ? boss : this.nearestTo(0, u.pos, 32));   // sometimes the manager says it
+    if (m && this.mood(m, m === boss ? 'clap' : kind, 'user', pick(texts), dur, delay, true)) { this.goodCD = now + 7; return true; }
     return false;
   }
+  manager(team) { return this.managers && this.managers.find((m) => m.team === team); }
+  // MANAGERS (0.6): walk about the technical area following the play, and shout instructions
+  updateManagers(dt, ball) {
+    if (!this.managers) return;
+    for (const M of this.managers) {
+      const tx = THREE.MathUtils.clamp(M.home + (ball.pos.x - M.home) * 0.12, M.home - 2.7, M.home + 2.7);
+      const tz = -(W / 2 + 1.7 + 0.35 * Math.sin((this.clock || 0) * 0.15 + M.ph));
+      const dx = tx - M.pos.x, dz = tz - M.pos.z, d = Math.hypot(dx, dz), sp = d > 0.3 ? Math.min(1.3, d) : 0;
+      M.vel.set(d > 0.01 ? (dx / d) * sp : 0, 0, d > 0.01 ? (dz / d) * sp : 0);
+      M.pos.addScaledVector(M.vel, dt);
+      M.mesh.position.set(M.pos.x, 0, M.pos.z);
+      const { legs, arms, head } = M.mesh.userData;
+      M.ph += sp * dt * 2.6;
+      const sw = Math.min(1, sp / 1.3) * 0.4;
+      legs[0].hip.rotation.x = Math.sin(M.ph) * sw; legs[1].hip.rotation.x = -Math.sin(M.ph) * sw;
+      legs[0].knee.rotation.x = Math.max(0, -Math.sin(M.ph)) * sw; legs[1].knee.rotation.x = Math.max(0, Math.sin(M.ph)) * sw;
+      arms[0].rotation.set(-Math.sin(M.ph) * sw * 0.6, 0, -0.12); arms[1].rotation.set(Math.sin(M.ph) * sw * 0.6, 0, 0.12);
+      head.rotation.set(0, 0, 0);
+      const want = Math.atan2(ball.pos.x - M.pos.x, ball.pos.z - M.pos.z);
+      let dr = want - M.mesh.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
+      M.mesh.rotation.y += dr * Math.min(1, dt * 4);
+      // instructions from the touchline now and then (what he shouts depends on the score)
+      if (this.finished || this.restart || this.celeb || M.emote) continue;
+      M.talkT -= dt;
+      if (M.talkT > 0) continue;
+      M.talkT = 16 + Math.random() * 22;
+      const diff = this.score[M.team] - this.score[1 - M.team], late = (this.minute || 0) >= 70;
+      const lines = diff > 0 ? (late ? ['Keep it tight!', 'See it out!', 'Stay calm!'] : ['Keep the ball!', 'Good, lads!', 'Stay switched on!'])
+        : diff < 0 ? (late ? ['Push up!', 'Everyone forward!', 'Come on!'] : ['Press them!', 'Get forward!', 'Win it back!'])
+        : ['Press them!', 'Width!', 'Pass and move!', 'Stay compact!', 'Talk to each other!'];
+      this.mood(M, 'point', null, pick(lines), 2.4);
+    }
+  }
   applyMoods(dt) {
-    for (const p of this.players) {
+    for (const p of this.managers ? [...this.players, ...this.managers] : this.players) {
       const E = p.emote; if (!E) continue;
       if (E.delay > 0) { E.delay -= dt; continue; }
       E.t += dt;
@@ -1092,7 +1173,7 @@ export class Match {
   // ---------- main update (call before ball physics) ----------
   update(dt, ball, user, time) {
     this.lastUser = user; this.ballRef = ball;
-    if (this.finished) { this.ref.update(dt, ball, user); return; }
+    if (this.finished) { this.ref.update(dt, ball, user); this.updateManagers(dt, ball); this.applyMoods(dt); return; }
     if (this.so) { this.shootout(dt, ball, user, time); return; }
     this.msgT = Math.max(0, this.msgT - dt);
     this.callT = Math.max(0, (this.callT || 0) - dt);
@@ -1257,6 +1338,7 @@ export class Match {
     if (!R && !this.held) this.checkBall(ball, time);
     this.ref.update(dt, ball, user);
     if (this.leaving.length) this.walkOff(dt, ball);
+    this.updateManagers(dt, ball);
     this.applyMoods(dt);
   }
 
