@@ -1228,6 +1228,7 @@ export class Menu {
       g.fillStyle = '#93c5fd'; g.font = '20px sans-serif'; g.textAlign = 'left';
       g.fillText('2K = sharpest picture · Normal = smoother if it ever lags (next time you enter VR)', 160, 430);
       g.fillText('Boots wrong? Stand up straight, arms by your sides, and press Recalibrate (or hold A + X).', 160, 470);
+      g.fillText('Play inverted (controllers upside down)? Hold them that way when you calibrate.', 160, 500);
       btn(st.voiceOn ? 'Voice chat: On' : 'Voice chat: Off', 276, CH - 104, 372, 72, () => A.adjust('voice', 0), { selected: st.voiceOn, size: 26 });
       btn('Recalibrate', CW - 56 - 300, CH - 104, 300, 72, () => A.recalibrate(), { primary: true, size: 30 });
       back();

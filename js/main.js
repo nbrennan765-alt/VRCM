@@ -1204,7 +1204,7 @@ function stepVR(dt) {
       continue;
     }
     const power = G.powerLatch[side];
-    footTarget(tgt, v, G.bodyYaw, calib.data, side, power, headWorld); // VRFS-style boosted reach from your body
+    footTarget(tgt, v, G.bodyYaw, calib.data, side); // the boot goes with the controller (straight under it), like VRFS
     // tracking glitch guard: controller pose lost, or it jumped further than a hand can move in one frame
     const last = G.lastGrip[side], jump = last.lengthSq() ? h.grip.position.distanceTo(last) : 0;
     last.copy(h.grip.position);

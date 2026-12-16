@@ -241,27 +241,19 @@ export class Foot {
   }
 }
 
-// Body yaw convention: forward = (-sin yaw, 0, -cos yaw), right = (cos yaw, 0, -sin yaw)
-// 0.6 — EXACT, like VRFS: each boot copies its controller 1:1. Your resting hand spot (from
-// calibration) = the boot's resting spot (hip-width, a little in front of you), and from there
-// every centimetre your hand moves — forward, back, sideways, up or down — the boot moves the
-// same centimetre, straight away, with no dead zone and no boost.
-export function footTarget(out, ctrlWorld, bodyYaw, calib, side, power, headWorld) {
-  const rx = Math.cos(bodyYaw), rz = -Math.sin(bodyYaw);
-  const fx = -Math.sin(bodyYaw), fz = -Math.cos(bodyYaw);
-  const sgn = side === 'left' ? -1 : 1;
-  const rest = (calib.restRel && calib.restRel[side]) || { lat: sgn * 0.2, fwd: 0.08 };
-  // hand position relative to your head, in body directions
-  const dx = ctrlWorld.x - headWorld.x, dz = ctrlWorld.z - headWorld.z;
-  const lat = dx * rx + dz * rz, fwd = dx * fx + dz * fz;
-  // boot = its natural spot (feet ~32 cm apart, a little in front, where you see them) + your hand's movement, 1:1
-  const footLat = sgn * 0.16 * calib.spacingTrim + (lat - rest.lat);
-  const footFwd = 0.24 + (fwd - rest.fwd);
-  out.x = headWorld.x + rx * footLat + fx * footFwd;
-  out.z = headWorld.z + rz * footLat + fz * footFwd;
-  // up and down 1:1 too: lift your hand 20 cm = boot 20 cm off the grass; lower it and the boot
-  // goes under the floor, like VRFS (handy for getting a toe under the ball to scoop it)
-  out.y = F.radius + (ctrlWorld.y - calib.restY[side] + calib.heightTrim);
+// 0.6 — the boot goes WITH THE CONTROLLER, like VRFS (nothing is tied to your head or body):
+// the boot sits straight under its controller, always the same distance below it as when you
+// stand with your boot on the floor (set by calibration, A + X). Move the controller anywhere —
+// forward, back, sideways, out in front or up over your head — and the boot moves exactly the
+// same way. Its angle copies the controller too (see legQuat in main.js), so it works however
+// you hold the controllers, the right way up or upside down (inverted): just calibrate holding
+// them the way you play.
+export function footTarget(out, ctrlWorld, bodyYaw, calib, side) {
+  out.x = ctrlWorld.x;
+  out.z = ctrlWorld.z;
+  // lower the controller below its resting height and the boot goes under the floor, like VRFS
+  // (handy for getting a toe under the ball to scoop it)
+  out.y = F.radius + (ctrlWorld.y - calib.restY[side] + (calib.heightTrim || 0));
   if (out.y < -0.35) out.y = -0.35;   // (not so far down that it gets lost)
   return out;
 }

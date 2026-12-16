@@ -2,10 +2,12 @@
 // calibration.js — lines your virtual boots up with your body.
 //
 // HOW TO CALIBRATE (in the headset):
-//   1. Stand up straight, arms relaxed and hanging by your sides.
+//   1. Stand up straight, arms relaxed and hanging by your sides, holding the
+//      controllers the way you play (the right way up OR upside down / inverted).
 //   2. Hold A + X together for 1.5 seconds.
-//   → The controllers' current height becomes "foot on the floor",
-//     and the boots are placed hip-width apart under you.
+//   → The controllers' current height becomes "foot on the floor" and the way you
+//     hold them becomes "boot flat". From then on each boot goes with its controller
+//     (straight under it), like VRFS.
 //
 // FINE-TUNING (any time):
 //   Hold X + push the LEFT stick up/down   → raise/lower boots
@@ -95,7 +97,7 @@ export class Calibration {
     this.data.headY = headWorld.y; // standing height → leg length
     const fixed = this.sanitize(headWorld.y);
     this.save();
-    this.flash(fixed ? 'Stand up straight, arms by your sides, then hold A + X again' : 'Calibrated! Your boots are set.');
+    this.flash(fixed ? 'Stand up straight, arms by your sides, then hold A + X again' : 'Calibrated! Your boots now follow your controllers.');
   }
 
   // A calibration done crouching, or with the controllers near the floor, would make your
