@@ -241,20 +241,21 @@ export class Foot {
   }
 }
 
-// 0.6 — the boot goes WITH THE CONTROLLER, like VRFS (nothing is tied to your head or body):
-// the boot sits straight under its controller, always the same distance below it as when you
-// stand with your boot on the floor (set by calibration, A + X). Move the controller anywhere —
-// forward, back, sideways, out in front or up over your head — and the boot moves exactly the
-// same way. Its angle copies the controller too (see legQuat in main.js), so it works however
-// you hold the controllers, the right way up or upside down (inverted): just calibrate holding
-// them the way you play.
-export function footTarget(out, ctrlWorld, bodyYaw, calib, side) {
-  out.x = ctrlWorld.x;
-  out.z = ctrlWorld.z;
-  // lower the controller below its resting height and the boot goes under the floor, like VRFS
-  // (handy for getting a toe under the ball to scoop it)
-  out.y = F.radius + (ctrlWorld.y - calib.restY[side] + (calib.heightTrim || 0));
-  if (out.y < -0.35) out.y = -0.35;   // (not so far down that it gets lost)
+// 0.6 — the boot is FIXED TO ITS CONTROLLER, like VRFS (nothing is tied to your head or body).
+// Think of the controller as your knee and the boot hanging off it on a stiff leg: when you
+// calibrate (stand straight, arms down, A + X) the boot is flat on the floor straight under the
+// controller. From then on the boot keeps exactly that same distance AND angle to the controller,
+// whatever you do: swing your arm forward and the boot swings out in front of you, raise your
+// arm up and the boot goes up over your head, tilt the controller and the boot tilts with it.
+// It works however you hold the controllers (the right way up or upside down / inverted):
+// just calibrate holding them the way you play.
+//   legQ = the boot's rotation (controller rotation × calibrated rest rotation, see main.js)
+const LEG = new THREE.Vector3();
+export function footTarget(out, ctrlWorld, legQ, calib, side) {
+  const len = Math.max(0.2, calib.restY[side] - F.radius + (calib.heightTrim || 0));   // controller → boot, set by calibration
+  LEG.set(0, -len, 0).applyQuaternion(legQ);   // "down the leg", turned with the controller
+  out.copy(ctrlWorld).add(LEG);
+  if (out.y < -0.35) out.y = -0.35;   // (it can go under the floor, like VRFS — but not so far it gets lost)
   return out;
 }
 

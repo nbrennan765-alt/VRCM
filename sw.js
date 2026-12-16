@@ -10,7 +10,17 @@ self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
   self.clients.claim();
 });
+// Always ask the server for the NEWEST game files (no 10-minute-old copies after an update).
+// "no-cache" still uses the saved copy when nothing has changed, so it stays quick.
+const FRESH = /\.(js|css|html|json|webmanifest)$/;
 self.addEventListener('fetch', (e) => {
-  if (e.request.mode !== 'navigate') return;   // game files: normal network loading
-  e.respondWith(fetch(e.request).catch(() => caches.match('offline.html')));
+  const req = e.request;
+  if (req.mode === 'navigate') {
+    e.respondWith(fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).catch(() => fetch(req)).catch(() => caches.match('offline.html')));
+    return;
+  }
+  const url = new URL(req.url);
+  if (req.method === 'GET' && url.origin === self.location.origin && FRESH.test(url.pathname)) {
+    e.respondWith(fetch(req, { cache: 'no-cache' }).catch(() => fetch(req)));
+  }
 });

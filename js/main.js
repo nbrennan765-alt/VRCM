@@ -1204,13 +1204,14 @@ function stepVR(dt) {
       continue;
     }
     const power = G.powerLatch[side];
-    footTarget(tgt, v, G.bodyYaw, calib.data, side); // the boot goes with the controller (straight under it), like VRFS
+    const lq = legQuat(h, side, qTmp);
+    footTarget(tgt, v, lq, calib.data, side); // the boot is fixed to the controller like the end of a leg, like VRFS
     // tracking glitch guard: controller pose lost, or it jumped further than a hand can move in one frame
     const last = G.lastGrip[side], jump = last.lengthSq() ? h.grip.position.distanceTo(last) : 0;
     last.copy(h.grip.position);
     if (h.grip.visible === false || jump > 0.35) f.ghostT = 0.25;
-    if (f.ghostT > 0 || G.noKickT > 0) { if (f.ghostT > 0) f.ghostT -= dt; f.teleport(tgt, legQuat(h, side, qTmp), dt, power); }
-    else f.setTarget(tgt, legQuat(h, side, qTmp), dt, power);
+    if (f.ghostT > 0 || G.noKickT > 0) { if (f.ghostT > 0) f.ghostT -= dt; f.teleport(tgt, lq, dt, power); }
+    else f.setTarget(tgt, lq, dt, power);
   }
 
   physics(dt, true);

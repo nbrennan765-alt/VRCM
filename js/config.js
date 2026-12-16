@@ -49,9 +49,10 @@ export const CONFIG = {
     powerGain: 1.1,         // controller speed × this in power-kick mode (scaled by shooting)
     touchBounce: 0.55,      // how bouncy normal contact is
     softTouchSpeed: 2.9,    // boot speeds under this count as a "soft touch" (dribbling control)
-    // 0.6: the boots follow your controllers EXACTLY (1:1, like VRFS) — move your hand 10 cm, the boot moves 10 cm.
-    // Real legs swing faster than arms, so the KICK uses your swing speed × swingGain (the boot you see stays 1:1).
-    swingGain: 2.1,
+    // 0.6: each boot is FIXED to its controller like the end of a leg (like VRFS), so swinging your arm
+    // swings the boot out in a big arc, about 2× faster than your hand, like a real leg. swingGain tops
+    // the kick up a little so a full swing hits as hard as before.
+    swingGain: 1.25,
     heightScale: 2.2,       // (old, before 0.6: boots moved 2.2× your hand; kept for old settings only)
     reachGain: 2.2,         // (old, before 0.6; the desktop kick still uses it to match a VR swing)
     shinRadius: 0.048,      // the sock/shin can touch the ball too (like VRFS)
