@@ -511,7 +511,14 @@ if (navigator.xr && navigator.xr.isSessionSupported) {
 // Launched as the Meta Quest Store app (start_url has ?pwa=1): go straight into VR if the headset allows it
 try {
   if (new URLSearchParams(location.search).get('pwa') === '1' && navigator.xr) {
-    navigator.xr.isSessionSupported('immersive-vr').then((ok) => { if (ok) setTimeout(() => { if (G.mode === 'menu') ui.vrBtn.click(); }, 600); }).catch(() => {});
+    // (0.7) the app asks for the microphone first (once), so voice chat works when you go online
+    const askMic = async () => {
+      if (prefs.voice === false || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+      try { if ((await navigator.permissions.query({ name: 'microphone' })).state !== 'prompt') return; } catch (e) { /* can't tell: ask */ }
+      try { const s = await Promise.race([navigator.mediaDevices.getUserMedia({ audio: true }), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 20000))]); s.getTracks().forEach((t) => t.stop()); } catch (e) { /* not allowed: voice chat will say so */ }
+      showMicBtn();
+    };
+    navigator.xr.isSessionSupported('immersive-vr').then(async (ok) => { if (!ok) return; await askMic(); setTimeout(() => { if (G.mode === 'menu') ui.vrBtn.click(); }, 600); }).catch(() => {});
   }
 } catch (e) { /* not a Store launch */ }
 
@@ -545,6 +552,31 @@ ui.vrBtn.addEventListener('click', async () => {
     ui.status.textContent = 'Couldn’t start VR here (' + (e.name || 'error') + '). If this page is inside a preview window, open the hosted link directly in the Meta Quest Browser.';
   }
 });
+// ---------- VOICE CHAT: allow the microphone (0.7) ----------
+// Ask for the microphone here, on the flat start page, before VR: inside VR (and in the Quest app)
+// the "allow the microphone?" question doesn't always show up, and then voice chat gets no mic.
+// Once it's allowed, it stays allowed.
+const micBtn = document.getElementById('allow-mic');
+async function showMicBtn() {
+  if (!micBtn) return;
+  if (prefs.voice === false || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { micBtn.hidden = true; return; }
+  let state = 'prompt';
+  try { state = (await navigator.permissions.query({ name: 'microphone' })).state; } catch (e) { /* can't tell: show the button */ }
+  micBtn.hidden = false;
+  micBtn.disabled = state === 'granted';
+  micBtn.textContent = state === 'granted' ? '🎤 Microphone allowed ✓ (voice chat is ready)' : state === 'denied' ? '🎤 Microphone blocked: allow VRCM in Quest Settings › Privacy & safety › App permissions › Microphone' : '🎤 Allow microphone (for voice chat)';
+}
+if (micBtn) micBtn.addEventListener('click', async () => {
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+    s.getTracks().forEach((t) => t.stop());
+    micBtn.textContent = '🎤 Microphone allowed ✓ (voice chat is ready)'; micBtn.disabled = true;
+  } catch (e) {
+    micBtn.textContent = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? '🎤 Microphone blocked: allow VRCM in Quest Settings › Privacy & safety › App permissions › Microphone' : `🎤 No microphone found (${(e && e.name) || 'error'})`;
+  }
+});
+showMicBtn();
+window.__showMicBtn = showMicBtn;
 ui.testBtn.addEventListener('click', () => {
   sound.unlock();
   G.mode = 'desktop'; desk.active = true; desk.pitch = -0.12;

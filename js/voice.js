@@ -32,7 +32,7 @@ export class Voice {
       this.micError = '';
     } catch (e) {
       this.mic = null;
-      this.micError = e && e.name === 'NotAllowedError' ? 'Microphone blocked · allow it in the headset settings' : 'No microphone found';
+      this.micError = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? 'Microphone blocked · allow VRCM in Quest Settings › Privacy & safety › App permissions › Microphone' : `No microphone found (${(e && e.name) || 'error'})`;
     }
     this.asking = false;
     this.applyMic();

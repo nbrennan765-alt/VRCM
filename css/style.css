@@ -66,3 +66,7 @@ a.discord:active { filter: brightness(0.9); }
 
 .legal { margin: 14px 0 0; text-align: center; font-size: 14px; }
 .legal a { color: #94a3b8; }
+/* 0.7: the "allow microphone" button on the start page (voice chat) */
+#allow-mic[hidden] { display: none; }
+#allow-mic { background: #14532d; color: #dcfce7; border: 2px solid #22c55e; font-size: 18px; line-height: 1.15; padding: 8px 12px; }
+#allow-mic:disabled { opacity: 0.9; cursor: default; }

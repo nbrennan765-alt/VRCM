@@ -15,6 +15,7 @@ export const NEWS = [
       'SUBSTITUTIONS: both managers make 3 changes in the second half (a losing team often makes one at half-time) · when the ball is out of play the fourth official holds up the board (red number off, green number on) · the player walks off to the dugout and the sub gets up off the bench and runs on wearing his own number',
       'BADGES: a red OWNER badge with a gold crown, and CONTENT CREATOR badges in 4 levels: grey (lowest), gold ★, blue ★★, red ★★★ (highest) · the higher the level, the more it glows · player lists show the highest badges first · they show over your head online, next to your name in the room and voice chat lists, and on your own menus · turn yours off and on in Settings (Badge: On / Off)',
       'GIFTS: the owner can send a player gifts (boots, balls, hats) with a message · they get a "You got a gift!" screen the next time they open the menu · tap Wear them now to put them on',
+      'VOICE CHAT FIX: the Quest app now asks for your microphone (tap Allow) · on the website there is an Allow microphone button on the start page · if the mic is blocked, the game tells you where to turn it on',
       'FIGHTS: every 3rd career match (and every derby against your rivals) a bad foul turns into a fight · the two players go chest to chest, pushing and shoving, and team-mates from both sides run in (some pull them apart, some join in) · the managers shout at the ref, the crowd roars · the ref splits them up and shows the cards (sometimes a red!)',
     ],
   },

@@ -62,6 +62,7 @@ export class Online {
     const V = this.voice, room = this.room;
     if (!V || !room || !V.enabled) return;
     V.startMic().then((mic) => {
+      if (!mic && V.micError) this.h.flash(`Voice chat: ${V.micError}`, '#fca5a5', 6);   // (0.7) say why, so it can be fixed
       if (!mic || this.room !== room) return;
       room.addStream(mic);              // to everyone here now (newcomers get it when they join)
       this.h.redraw();
