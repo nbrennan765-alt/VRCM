@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { openRoom } from './net.js';
 import { RemotePlayer, ONLINE_KITS, PRACTICE_KIT } from './remote.js';
 import { arenaGoal } from './arena.js';
-import { badgeOf } from './badges.js';
+import { badgeOf, badgeRank } from './badges.js';
 
 export const MODES = { '1v1': 2, '2v2': 4, '3v3': 6 };
 export const REGIONS = { eu: 'Europe', na: 'North America' };
@@ -567,7 +567,9 @@ export class Online {
   roster() {
     const V = this.voice;
     const list = [{ id: this.self, name: this.h.me().name, pid: this.h.me().pid, nb: this.h.me().nb, me: true }, ...[...this.info].map(([id, i]) => ({ id, name: i.name, pid: i.pid, nb: i.nb }))];
-    return list.map((p) => ({ ...p, team: this.teamOf(p.id), host: p.id === this.hostId(), badge: p.nb ? null : badgeOf(p.pid),
-      key: p.pid || p.id, muted: !!(V && !p.me && V.isMuted(p.pid || p.id)), talking: !!(V && !p.me && V.talking(p.id)), hasVoice: !!(V && V.peers.has(p.id)) }));
+    return list.map((p) => ({ ...p, team: this.teamOf(p.id), host: p.id === this.hostId(), badge: p.nb ? null : badgeOf(p.pid), rank: p.nb ? 0 : badgeRank(badgeOf(p.pid)),
+      key: p.pid || p.id, muted: !!(V && !p.me && V.isMuted(p.pid || p.id)), talking: !!(V && !p.me && V.talking(p.id)), hasVoice: !!(V && V.peers.has(p.id)) }))
+      // (0.7) you first, then the highest badges: owner, red, blue, gold, grey
+      .sort((a, b) => (b.me ? 1 : 0) - (a.me ? 1 : 0) || b.rank - a.rank);
   }
 }
