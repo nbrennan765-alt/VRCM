@@ -614,8 +614,8 @@ export class Menu {
       const N = C.news;
       text('FC NEWS', 56, 52, 40, '#fff', 'left', '900');
       text(N ? `Gameweek ${N.gw} · Season ${C.season}` : 'No news yet', 250, 52, 24, '#93c5fd', 'left', '600');
-      const COL = { title: '#facc15', you: '#93c5fd', star: '#86efac', upset: '#fca5a5', boot: '#fdba74', transfer: '#c4b5fd' };
-      const BG = { title: 'rgba(250,204,21,0.16)', upset: 'rgba(239,68,68,0.13)', star: 'rgba(34,197,94,0.11)', transfer: 'rgba(139,92,246,0.18)' };
+      const COL = { title: '#facc15', you: '#93c5fd', star: '#86efac', upset: '#fca5a5', boot: '#fdba74', transfer: '#c4b5fd', rumour: '#f9a8d4' };
+      const BG = { title: 'rgba(250,204,21,0.16)', upset: 'rgba(239,68,68,0.13)', star: 'rgba(34,197,94,0.11)', transfer: 'rgba(139,92,246,0.18)', rumour: 'rgba(236,72,153,0.13)' };
       if (!N) text('Play a match and the news will tell you about the star players, shock results and the title race.', 56, 140, 24, '#cbd5e1');
       (N ? N.stories : []).forEach((st, i) => {
         const y = 80 + i * 86, h = 80;

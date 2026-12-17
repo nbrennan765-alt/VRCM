@@ -9,6 +9,7 @@
 // ============================================================
 import { TEAMS, teamById, DIVISIONS, DIV_IDS, COUNTRIES, isTopDiv, countryOfDiv, divById, venueTier } from './teams.js';
 import { FORMATIONS, formationOf, shapeFor, slotFor } from './formations.js';
+import { managerOf } from './managers.js';
 
 // ---------- made-up squads for the other clubs (for the news: same names all season) ----------
 const FIRST = ['Alfie', 'Ben', 'Callum', 'Danny', 'Eli', 'Finn', 'George', 'Harvey', 'Isaac', 'Jake', 'Kai', 'Leon', 'Mason', 'Owen', 'Piers', 'Reece',
@@ -546,7 +547,64 @@ export class Career {
     boot.sort((a, b) => b.g - a.g);
     if (boot[0] && boot[0].g >= 3) stories.push({ kind: 'boot', head: 'GOLDEN BOOT', teams: [boot[0].id],
       text: `${boot[0].who === 'You' ? 'YOU lead' : `${boot[0].who} (${name(boot[0].id)}) leads`} the scoring charts with ${boot[0].g} goals${boot[1] ? `, ahead of ${boot[1].who === 'You' ? 'you' : boot[1].who} on ${boot[1].g}` : ''}.` });
-    D.news = { season: D.season, gw, stories: stories.slice(0, 6), seen: false };
+    // 6) TRANSFER RUMOURS (0.6): always kept (the other stories make room for them)
+    let rumours = [];
+    try { rumours = this.makeRumours(perf); } catch (e) { console.warn('rumours', e); }
+    D.news = { season: D.season, gw, stories: [...stories.slice(0, 6 - rumours.length), ...rumours], seen: false };
+  }
+
+  // ---------- TRANSFER RUMOURS (0.6) ----------
+  // Clubs talk about YOU when you play well (goals, assists, a high rating; more near a window).
+  // The clubs in the rumours are the ones most likely to make you an offer when the window opens.
+  // Also: big clubs after other teams' top scorers, and clubs after your own team-mates.
+  makeRumours(perf) {
+    const D = this.data, S = D.strengths, out = [], gw = D.week + 1, SS = D.seasonStats;
+    const R = D.rumours && D.rumours.season === D.season ? D.rumours : (D.rumours = { season: D.season, you: [] });
+    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    const name = (id) => teamById(id).name, sur = (n) => n.split(' ').slice(1).join(' ') || n;
+    const win = gw < 19 ? 'January window' : gw < 22 ? 'transfer window' : 'summer window';
+    // about YOU
+    let chance = 0.12 + perf.goals * 0.18 + perf.assists * 0.08 + (perf.rating >= 7.5 ? 0.2 : 0) + ((gw >= 14 && gw <= 21) || gw >= 32 ? 0.15 : 0);
+    if (this.joining) chance = 0;   // (already signed for a new club)
+    if (Math.random() < Math.min(0.8, chance)) {
+      const level = overall(D.player) + 4 + Math.min(8, Math.floor((SS.goals + SS.assists) / 3)) + (perf.goals >= 2 ? 3 : 0);
+      const cands = TEAMS.filter((t) => t.id !== D.club && S[t.id] != null)
+        .map((t) => ({ id: t.id, fit: Math.abs(S[t.id] - level) + Math.random() * 6 })).sort((a, b) => a.fit - b.fit).slice(0, 6);
+      const c = cands.length ? pick(cands) : null;
+      if (c) {
+        const t = teamById(c.id), again = R.you.some((r) => r.id === c.id), cn = countryOfDiv(D.divs[c.id]);
+        R.you.push({ id: c.id, gw });
+        const why = perf.goals >= 3 ? 'after your hat-trick' : perf.goals === 2 ? 'after your two goals' : perf.goals ? 'after your goal this week' : perf.rating >= 7.5 ? 'after another big game' : SS.goals ? `(${SS.goals} goals this season)` : 'this week';
+        const texts = again ? [`${t.name} are still keen on YOU. They could bid in the ${win}.`, `${t.name} scouts came back to watch YOU again.`]
+          : [`${t.name} scouts watched YOU ${why}.`, `${t.name} boss ${managerOf(t).name} is a big fan of YOU.`, `${t.name} could make an offer for YOU in the ${win}.`,
+            cn.id !== this.country.id ? `${t.name} want to take YOU to ${cn.name}!` : `${t.name} are keeping an eye on YOU ${why}.`];
+        out.push({ kind: 'rumour', you: true, head: `RUMOUR: ${t.name.toUpperCase()} WANT YOU`, teams: [c.id, D.club],
+          text: pick(texts) + (gw >= 19 && gw < 22 ? ' The window is open: check Transfers!' : '') });
+      }
+    }
+    // other players
+    if (Math.random() < 0.6) {
+      if (Math.random() < 0.3) {
+        // one of your team-mates
+        const sq = this.squad(D.club).filter((p) => p.slot !== this.mySlot).sort((a, b) => b.rating - a.rating).slice(0, 4);
+        const big = TEAMS.filter((t) => t.id !== D.club && S[t.id] > S[D.club] + 2);
+        if (sq.length && big.length) {
+          const p = pick(sq), b = pick(big);
+          out.push({ kind: 'rumour', head: 'HANDS OFF!', teams: [b.id, D.club], text: pick([`${b.name} want your team-mate ${p.name} (${p.rating}). Your club say he is NOT for sale.`, `${b.name} are watching your team-mate ${p.name}. Will he leave?`]) });
+        }
+      } else {
+        // a top scorer from another club
+        const sc = Object.entries(D.scorers || {}).map(([k, g]) => { const [id, who] = k.split('|'); return { id, who, g }; })
+          .filter((x) => x.g >= 2 && x.id !== D.club && teamById(x.id)).sort((a, b) => b.g - a.g).slice(0, 5);
+        const x = sc.length ? pick(sc) : null, big = x ? TEAMS.filter((t) => t.id !== D.club && t.id !== x.id && S[t.id] >= S[x.id] + 4) : [];
+        if (x && big.length) {
+          const b = pick(big);
+          out.push({ kind: 'rumour', head: `RUMOUR: ${b.name.toUpperCase()} WANT ${sur(x.who).toUpperCase()}`, teams: [b.id, x.id],
+            text: pick([`${b.name} want ${x.who} from ${name(x.id)}. He has ${x.g} goals this season.`, `${x.who} (${name(x.id)}, ${x.g} goals) could join ${b.name} in the ${win}.`, `${name(x.id)} say ${x.who} is NOT for sale. ${b.name} want him.`]) });
+        }
+      }
+    }
+    return out.slice(0, 2);
   }
 
   // ---------- THE CUP (your country's) ----------
@@ -681,7 +739,8 @@ export class Career {
   makeOffers(W) {
     const D = this.data, ovr = overall(D.player);
     const level = ovr + 4 + Math.min(8, Math.floor((D.seasonStats.goals + D.seasonStats.assists) / 3));   // goals + assists get you noticed
-    const pool = TEAMS.filter((t) => t.id !== D.club).map((t) => ({ id: t.id, div: this.divNext(t.id, W), fit: Math.abs(D.strengths[t.id] - level) + Math.random() * 7 }));
+    const linked = D.rumours && D.rumours.season === D.season ? D.rumours.you.map((r) => r.id) : [];   // (0.6: the rumours often come true)
+    const pool = TEAMS.filter((t) => t.id !== D.club).map((t) => ({ id: t.id, div: this.divNext(t.id, W), fit: Math.abs(D.strengths[t.id] - level) + Math.random() * 7 - (linked.includes(t.id) ? 7 : 0) }));
     const best = (list) => list.sort((a, b) => a.fit - b.fit)[0];
     const cOf = (p) => countryOfDiv(p.div).id;
     const here = this.country.id, myDiv = this.divNext(D.club, W), other = this.country.divs.find((d) => d !== myDiv);
@@ -695,7 +754,7 @@ export class Career {
       const s = D.strengths[p.id], cn = countryOfDiv(p.div).name;
       const why = s >= ovr + 8 ? (isTopDiv(p.div) ? `A big club in ${cn}. They think you can be a star.` : 'They think you can become a star here.')
         : s <= ovr - 4 ? 'You would be their best player.' : 'They want you in their starting XI.';
-      return { id: p.id, div: p.div, why };
+      return { id: p.id, div: p.div, why: linked.includes(p.id) ? `The rumours were true! ${why}` : why };
     });
   }
   // sign for one of the clubs that made an offer

@@ -24,7 +24,7 @@ import { checkName } from './names.js';
 import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, BUNDLES, PAYMENTS_ON, localCurrency, bootDesignById } from './shop.js';
 import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } from './ids.js';
 import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS, bubbleTexture } from './match.js';
-import { managerOf, buildManager, teamTalk } from './managers.js';
+import { managerOf, buildManager, teamTalk, halfTimeTalk } from './managers.js';
 import { Ceremony } from './ceremony.js';
 import { buildTunnel, TUNNEL } from './tunnel.js';
 import { pickRefKit } from './referee.js';
@@ -190,7 +190,7 @@ avatarReady = true;
 buildAvatar();
 const menu = new Menu(scene, {
   state: () => ({
-    inMatch: G.match ? matchLine() : null,
+    inMatch: G.match || G.halfMatch ? (G.halfMatch ? 'HALF-TIME · ' : '') + matchLine() : null,
     career: career.exists ? careerSummary() : null,
     fulltime: G.fulltime,
     inVR: G.mode === 'vr',
@@ -667,7 +667,7 @@ function eliteView() {
     wasIn: E.groups.some((G) => G.ids.includes(career.data.club)) };
 }
 function matchLine() {
-  const m = G.match, c = career.club, o = m.opponent;
+  const m = G.match || G.halfMatch, c = career.club, o = m.opponent;
   return `${m.compName ? m.compName + ' · ' : ''}${c.short} ${m.score[0]} – ${m.score[1]} ${o.short} · ${m.minuteText || (m.minute || 0) + "'"}`;
 }
 // ---------- TEAM TRAINING before big games (0.5) ----------
@@ -707,7 +707,7 @@ const KEEPER_KIT = { shirt: '#22c55e', shorts: '#111827', trim: '#14532d', secon
 // Your club's dressing room before every career match: your shirt (your name + number) on the
 // middle peg, team-mates sitting on the benches or looking at the tactics board, the plan for
 // today's opponent on the board. Walk out of the door (or press A) to go to the pitch.
-function startLockerRoom() {
+function startLockerRoom(ht = null) {   // ht = the match, paused at HALF-TIME (0.6)
   const cupTie = career.specialTie(), fx = cupTie || career.nextFixture(); if (!fx) return;
   const club = career.club, D = career.data, kit = homeKit(club), mySlot = career.mySlot;
   const surname = (n) => n.split(' ').slice(1).join(' ') || n;
@@ -722,7 +722,7 @@ function startLockerRoom() {
   const plan = [`${formationName(formationOf(opp))} · ${style.name}`, trait ? trait.name : 'No weak spots', `Team rating ★ ${D.strengths[opp.id]}`, `Danger man: #${danger.num} ${danger.name.split(' ').slice(1).join(' ')} (${danger.rating})`];
   if (oppPos > 0 && D.week > 0) plan.push(`${oppPos}${oppPos === 1 ? 'st' : oppPos === 2 ? 'nd' : oppPos === 3 ? 'rd' : 'th'} in the ${divById(D.divs[opp.id]).short}`);
   const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
-  const line = cupTie ? `${cupTie.compName} · ${cupTie.round}` : `Gameweek ${fx.week} · ${fx.isHome ? 'Home' : 'Away'}`;
+  const line = ht ? `HALF-TIME · ${club.short} ${ht.score[0]} – ${ht.score[1]} ${opp.short}` : cupTie ? `${cupTie.compName} · ${cupTie.round}` : `Gameweek ${fx.week} · ${fx.isHome ? 'Home' : 'Away'}`;
   // our shape on the tactics board: [across, up the board, shirt number] for each player
   const shape = FORMATIONS[career.myShape].slots.map((sl, slot) => [0.5 + sl.p[1] * 0.5, 0.92 - (sl.p[0] + 0.95) * 0.64, NUMBERS[slot]]);
   loadMap('locker', false, { team: club, room: { colours: [club.c1, club.c2], clubName: club.name, badge: badgeCanvas(club, 256), shirts, shape, shapeName: formationName(career.myShape),
@@ -746,13 +746,34 @@ function startLockerRoom() {
   scene.add(boss);
   const bub = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
   bub.scale.set(1.6, 0.52, 1); bub.position.set(0, 2.42, 0); bub.visible = false; boss.add(bub);
-  const talk = teamTalk({ opp: opp.name, shape: formationName(career.myShape), you: prefs.name || 'You', line: positionById(D.player.pos).line, big: !!cupTie || !!bigGame() });
-  G.room = { mates, t: 0, door: world.door, fx, boss: { mesh: boss, bub, lines: talk, i: -1, t: 1.2, tex: [] } };
+  const you = prefs.name || 'You', myLine = positionById(D.player.pos).line;
+  let talk;
+  if (ht) {
+    // HALF-TIME: about the score, the cards and how YOU played
+    const reds = (t) => ht.cards.filter((c) => c.team === t && c.kind !== 'yellow').length;
+    talk = halfTimeTalk({ us: ht.score[0], them: ht.score[1], you, line: myLine, goals: ht.userStats.goals, assists: ht.userStats.assists, touches: ht.userStats.touches,
+      booked: ht.cards.some((c) => c.team === 0 && c.slot === ht.o.userSlot && c.kind === 'yellow'), ourReds: reds(0), theirReds: reds(1),
+      cup: cupTie ? { final: !!cupTie.final, knockout: !!ht.cup } : null });
+  } else {
+    // before the match: lots of different lines (the opponent, the table, last week, derby/cup, home/away, how they play, you)
+    let last = null;
+    if (D.week >= 1 && !cupTie) {
+      const r = (career.league().results || [])[D.week - 1], g = r && r.find((x) => x.h === club.id || x.a === club.id);
+      if (g) { const us = g.h === club.id ? g.hg : g.ag, th = g.h === club.id ? g.ag : g.hg; last = us > th ? 'W' : us < th ? 'L' : 'D'; }
+    }
+    const sameDiv = D.divs[opp.id] === career.div, SS = D.seasonStats || { goals: 0, apps: 0 };
+    talk = teamTalk({ opp: opp.name, shape: formationName(career.myShape), you, line: myLine, big: bigGame(), cup: cupTie ? { name: cupTie.compName, final: !!cupTie.final } : null,
+      home: !!fx.isHome, ourPos: sameDiv ? career.position() : 0, oppPos: sameDiv ? oppPos : 0, week: D.week, last,
+      diff: (D.strengths[club.id] || 0) - (D.strengths[opp.id] || 0), style: opp.style, trait: opp.trait,
+      danger: danger.name.split(' ').slice(1).join(' ') || danger.name, goals: SS.goals || 0, apps: SS.apps || 0,
+      rumour: (() => { const N = D.news, st = N && N.season === D.season && N.gw === D.week && N.stories.find((x) => x.kind === 'rumour' && x.you); return st ? teamById(st.teams[0]).name : null; })() });
+  }
+  G.room = { mates, t: 0, door: world.door, fx, ht: !!ht, mood: ht ? Math.sign(ht.score[0] - ht.score[1]) : 0, boss: { mesh: boss, bub, lines: talk, i: -1, t: ht ? 0.8 : 1.2, tex: [] } };
   setPlayer(0, 1.2, 0);                    // in the middle, looking at your own shirt
   ball.place(0.9, 0.2); ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);
   G.fulltime = null; menu.close(); loco.stop();
   sound.crowd(world.crowd);
-  flash(`LOCKER ROOM · v ${opp.name}`, '#fde047', 4);
+  flash(ht ? `HALF-TIME TEAM TALK · ${club.short} ${ht.score[0]} – ${ht.score[1]} ${opp.short}` : `LOCKER ROOM · v ${opp.name}`, '#fde047', 4);
 }
 function roomStep(dt) {
   const R = G.room; R.t += dt;
@@ -764,7 +785,7 @@ function roomStep(dt) {
       legs[0].hip.rotation.x = legs[1].hip.rotation.x = -1.5;
       legs[0].knee.rotation.x = legs[1].knee.rotation.x = 1.5 + Math.sin(R.t * 9 + m.ph) * 0.04 * (m.ph > 4 ? 1 : 0);   // one or two tap a foot
       arms[0].rotation.set(-0.75, 0, 0.12); arms[1].rotation.set(-0.75, 0, -0.12);
-      head.rotation.y = Math.sin(R.t * 0.35 + m.ph) * 0.55; head.rotation.x = 0.08 + Math.sin(R.t * 0.5 + m.ph) * 0.06;
+      head.rotation.y = Math.sin(R.t * 0.35 + m.ph) * (R.mood < 0 ? 0.2 : 0.55); head.rotation.x = 0.08 + (R.mood < 0 ? 0.4 : 0) + Math.sin(R.t * 0.5 + m.ph) * 0.06;   // losing at half-time: heads down
     } else {
       // standing at the board: shifting weight, the odd stretch
       const st = Math.max(0, Math.sin(R.t * 0.4 + m.ph * 3)) > 0.93;
@@ -782,15 +803,25 @@ function roomStep(dt) {
       B.i++;
       if (B.i >= B.lines.length) { B.i = -1; B.t = 7; B.bub.visible = false; }
       else {
-        B.t = 3.3;
-        const tx = bubbleTexture(B.lines[B.i], B.i === B.lines.length - 1); B.tex.push(tx);
+        const Ln = B.lines[B.i], txt = typeof Ln === 'string' ? Ln : Ln.t, md = typeof Ln === 'string' ? '' : Ln.m;
+        B.t = Math.max(2.6, Math.min(4, 1.4 + txt.length * 0.07)); B.md = md;   // longer lines stay up longer
+        const tx = bubbleTexture(txt, md === 'good' ? true : md === 'mad' ? 'mad' : false); B.tex.push(tx);
         B.bub.material.map = tx; B.bub.material.needsUpdate = true; B.bub.visible = true;
       }
     }
-    const { arms, head } = B.mesh.userData, talking = B.i >= 0;
-    arms[0].rotation.set(talking ? -0.7 + Math.sin(R.t * 3.1) * 0.3 : -0.05, 0, talking ? -0.3 : -0.12);
-    arms[1].rotation.set(talking ? -0.5 + Math.sin(R.t * 2.3 + 1) * 0.3 : -0.05, 0, talking ? 0.3 : 0.12);
-    head.rotation.set(talking ? Math.sin(R.t * 2) * 0.06 : 0, Math.sin(R.t * 0.5) * 0.4, 0);
+    const { arms, head } = B.mesh.userData, talking = B.i >= 0, md = talking ? B.md : '';
+    if (md === 'mad') {          // angry: arms out wide, shaking his head
+      const b = Math.sin(R.t * 9) * 0.12;
+      arms[0].rotation.set(-0.55, 0, -1.05 - b); arms[1].rotation.set(-0.55, 0, 1.05 + b);
+      head.rotation.set(0, Math.sin(R.t * 7) * 0.25, 0);
+    } else if (md === 'good') {  // happy: a fist in the air
+      arms[0].rotation.set(-0.05, 0, -0.12); arms[1].rotation.set(-2.7 + Math.sin(R.t * 6) * 0.15, 0, 0.15);
+      head.rotation.set(-0.1, Math.sin(R.t * 0.5) * 0.3, 0);
+    } else {
+      arms[0].rotation.set(talking ? -0.7 + Math.sin(R.t * 3.1) * 0.3 : -0.05, 0, talking ? -0.3 : -0.12);
+      arms[1].rotation.set(talking ? -0.5 + Math.sin(R.t * 2.3 + 1) * 0.3 : -0.05, 0, talking ? 0.3 : 0.12);
+      head.rotation.set(talking ? Math.sin(R.t * 2) * 0.06 : 0, Math.sin(R.t * 0.5) * 0.4, 0);
+    }
   }
   // through the door = out to the pitch
   const D = R.door;
@@ -802,10 +833,11 @@ function clearBoss(R) {
 }
 function leaveRoom() {
   if (!G.room) return;
+  const ht = G.room.ht;
   for (const m of G.room.mates) scene.remove(m.mesh);
   clearBoss(G.room);
   G.room = null;
-  startMatch(true);
+  if (ht) secondHalf(); else startMatch(true);
 }
 
 // ---------- THE TUNNEL (0.6) ----------
@@ -989,7 +1021,7 @@ function sceneAction() {
 }
 function sceneLine() {
   const b = G.mode === 'vr' ? 'A' : 'C';
-  if (G.room) return `Walk out of the door (or press ${b}) to play`;
+  if (G.room) return G.room.ht ? `HALF-TIME ${matchLine().split(' · ').slice(-2, -1)[0] || ''} · walk out of the door (or press ${b}) for the 2nd half` : `Walk out of the door (or press ${b}) to play`;
   if (G.tunnel) return G.tunnel.youOut ? `Line up on the gold ring · kick-off soon (${b} = start now)` : `Walk out of the tunnel with your team (${b} = skip)`;
   const C = G.ceremony, T = C.info;
   if (C.state === 'walk') return C.near(headWorld) ? `Press ${b} to pick up the trophy!` : `${T.title}! Walk up to the trophy`;
@@ -1161,8 +1193,17 @@ function beginMatch(keepWorld = false) {
     // every kick-off (start, after a goal, second half): you go back to your position
     onKickoff: (team) => { if (G.match) userToKickoff(team); },
     onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7),
+    // HALF-TIME (0.6): a few seconds of the whistle, then back to the locker room for the team talk
+    onHalfTime: () => {
+      if (online.active) return false;
+      G.htT = 3.5; const m = G.match;
+      flash(`HALF-TIME · ${career.club.short} ${m.score[0]} – ${m.score[1]} ${m.opponent.short}`, '#fde047', 3.5);
+      world.screen.show('HALF-TIME', `${career.club.short} ${m.score[0]} – ${m.score[1]} ${m.opponent.short}`); G.screenHoldT = 99;
+      return true;
+    },
   });
   G.match.opponent = opp; G.match.isHome = fx.isHome; G.match.fx = fx;
+  G.match.venue = { team: homeTeam, tier: career.groundTier(homeTeam.id), away: awayTeam, awayEnd: fx.isHome ? 1 : -1 };   // (to come back after half-time)
   G.match.cup = cupTie && cupTie.knockout ? cupTie.round : null;   // knockout: a draw goes to penalties (Elite Cup group games can be draws)
   G.match.comp = cupTie ? cupTie.comp : null; G.match.compName = cupTie ? cupTie.compName : null;
   // you start in your position (in your own half for kick-off)
@@ -1203,6 +1244,8 @@ function goalFx(side, late = false, who = null) {
   if (side) flares.burst(side, world.flare, late ? 11 : 7, late ? 12 : 9);   // late goal: the whole end lights up
 }
 function stopMatch() {
+  G.htT = 0;
+  if (G.halfMatch) { if (G.match) G.halfMatch.dispose(); else G.match = G.halfMatch; G.halfMatch = null; }   // quit at half-time
   if (!G.match) return;
   G.match.dispose(); G.match = null;
   if (savedRatings) {
@@ -1244,8 +1287,35 @@ function matchStep(dt) {
   if (G.screenHoldT > 0) G.screenHoldT -= dt;
   else if (G.match.so) world.screen.show(`${G.match.so.score[0]} – ${G.match.so.score[1]}`, 'PENALTIES');
   else world.screen.show(`${G.match.score[0]} – ${G.match.score[1]}`, `${career.club.short} v ${G.match.opponent.short} · ${G.match.minuteText}`);
-  if (G.match.msgT > 0 && G.match.message) flash(G.match.message, '#fde047', 0.3);
-  if (G.match.finished) endMatch();
+  if (G.match.msgT > 0 && G.match.message && !(G.htT > 0)) flash(G.match.message, '#fde047', 0.3);
+  if (G.match.finished) { endMatch(); return; }
+  if (G.htT > 0 && (G.htT -= dt) <= 0) startHalfTime();
+}
+// ---------- HALF-TIME (0.6) ----------
+// The match is kept (score, cards, stats, players) but hidden; you go back to your locker room
+// and the manager talks about the first half. Walk out of the door (or press A) for the second half.
+function startHalfTime() {
+  const m = G.match; if (!m) return;
+  for (const p of [...m.players, ...(m.managers || [])]) m.endMood(p);
+  if (m.celeb) { m.celeb = null; m.resetPoses?.(); }
+  m.group.visible = false;
+  G.match = null; G.htT = 0; G.screenHoldT = 0;
+  if (gloves.held) gloves.release(ball);
+  startLockerRoom(m);
+  G.halfMatch = m;   // (after the room loads: loading a map would throw an unfinished match away)
+}
+function secondHalf() {
+  const m = G.halfMatch; if (!m) return;
+  G.halfMatch = null;
+  loadMap('stadium', false, m.venue);
+  G.match = m; m.group.visible = true; m.htBreak = false;
+  CONFIG.role = positionById(career.data.player.pos).id === 'GK' ? 'keeper' : 'outfield';
+  m.kickoff(1); m.restart.t = 2.5;            // they kick off the second half (puts you back in position)
+  ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);
+  loco.stop(); sound.crowd(1); G.fulltime = null; menu.close();
+  world.screen.show('2ND HALF', `${career.club.short} ${m.score[0]} – ${m.score[1]} ${m.opponent.short}`); G.screenHoldT = 4;
+  flash(`SECOND HALF · ${career.club.short} ${m.score[0]} – ${m.score[1]} ${m.opponent.short}`, '#fde047', 4);
+  setTimeout(() => { if (G.match === m) { flares.burst(1, world.flare, 4, 6); flares.burst(-1, world.flare, 4, 6); } }, 400);
 }
 
 // ===================== VR =====================

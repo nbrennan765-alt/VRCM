@@ -331,12 +331,13 @@ const SHADOW_MAT = (() => {
 
 // a speech bubble (white = mad / talking, green = encouraging), as a texture for a Sprite
 export function bubbleTexture(text, good = false) {
-  const bg = good ? '#dcfce7' : '#ffffff', fg = good ? '#14532d' : '#111827';   // encouragement = green
+  const mad = good === 'mad'; if (mad) good = false;   // (the manager's angry team-talk lines: red)
+  const bg = good ? '#dcfce7' : mad ? '#fee2e2' : '#ffffff', fg = good ? '#14532d' : mad ? '#7f1d1d' : '#111827';   // encouragement = green
   const c = document.createElement('canvas'); c.width = 512; c.height = 168;
   const g = c.getContext('2d');
   g.font = '900 64px sans-serif';
   const w = Math.min(496, g.measureText(text).width + 70), x0 = 256 - w / 2;
-  g.fillStyle = bg; g.strokeStyle = good ? '#16a34a' : '#111827'; g.lineWidth = 7;
+  g.fillStyle = bg; g.strokeStyle = good ? '#16a34a' : mad ? '#dc2626' : '#111827'; g.lineWidth = 7;
   g.beginPath(); g.roundRect(x0, 8, w, 120, 40); g.moveTo(236, 126); g.lineTo(256, 160); g.lineTo(276, 126); g.fill(); g.stroke();
   g.fillStyle = bg; g.fillRect(238, 118, 36, 10);
   g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -775,6 +776,8 @@ export class Match {
       this.halfTimeDone = true; this.half = 2; this.gameMin = 45;
       this.say('Half-time'); this.whistle('half');
       this.kickoff(1);
+      // HALF-TIME TEAM TALK (0.6): main takes you to the locker room, so nobody kicks off yet
+      if (this.o.onHalfTime && this.o.onHalfTime()) { this.restart.t = 99; this.pendingKickoff = null; this.htBreak = true; }
       return;
     }
     this.gameMin = 90;

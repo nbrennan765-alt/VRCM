@@ -89,9 +89,110 @@ export function buildDugout(team, width = 6) {
   return g;
 }
 
-// the team talk in the locker room
-export function teamTalk({ opp, shape, you, line, big }) {
-  const me = you || 'You';
-  const job = line === 'GK' ? `${me}, keep us in it!` : line === 'DEF' ? `${me}, keep it tight at the back!` : line === 'MID' ? `${me}, run the midfield!` : `${me}, get us a goal!`;
-  return ['Right, lads, listen up!', `It's ${opp} today.${big ? ' Big game!' : ''}`, `We play ${shape}.`, job, 'Win your battles!', 'Pass and move!', 'Go out and enjoy it!'];
+// ---------- TEAM TALKS (0.6) ----------
+// Each line is { t: text, m: '' | 'good' | 'mad' } (good = green bubble, mad = red bubble and
+// arms out). Lots of different lines, picked from what's going on: the opponent, the table,
+// last week's result, derbies, cup ties, home or away, how they play, and you.
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const L = (t, m = '') => ({ t, m });
+const STYLE_TIP = {
+  possession: ['They love to pass. Press them!', 'They keep the ball. Hunt it!'],
+  direct: ['They go long. Win the headers!', 'Long balls coming. Be ready!'],
+  shooter: ['They shoot from anywhere. Block it!', 'Close them down. They love a shot!'],
+  counter: ["They counter fast. Don't lose it!", 'Watch the counter-attack!'],
+  wings: ['They go down the wings. Stop the crosses!', 'Watch their wingers!'],
+};
+const TRAIT_TIP = {
+  highPress: ['They press high. Move it quick!', 'They press. Play one-touch!'],
+  quick: ['They play fast. Stay switched on!'],
+  patient: ['They are patient. Stay focused!'],
+  physical: ["They're big lads. Be brave!", "They're physical. Stand up to them!"],
+  deep: ['They sit deep. Be patient!', 'They defend deep. Shoot from range!'],
+  flair: ['They have skill. Stay on your feet!'],
+  aerial: ["They're strong in the air. Keep it on the floor!"],
+  clinical: ["They don't miss chances. Give them nothing!"],
+};
+const JOBS = {
+  GK: ['keep us in it!', 'command your box!', 'keep a clean sheet!', 'start our attacks!'],
+  DEF: ['keep it tight!', 'win every header!', 'no silly fouls!', 'talk to the back line!', 'stop their striker!'],
+  MID: ['run the midfield!', 'get on the ball!', 'find the strikers!', 'win it back for us!', 'make things happen!'],
+  ATT: ['get us a goal!', 'be in the box!', 'shoot when you can!', 'make their keeper work!', 'run in behind!'],
+};
+const ord = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th');
+
+// before the match. c = { opp, shape, you, line, big: {kind, label} | null, cup: {name, final} | null,
+//   home, ourPos, oppPos, week, last: 'W' | 'D' | 'L' | null, diff (our rating − theirs),
+//   style, trait, danger (their best player's surname), goals (your league goals), apps }
+export function teamTalk(c) {
+  const me = c.you || 'You', out = [];
+  out.push(L(pick(['Right, lads, listen up!', 'Gather round, lads!', 'Okay, eyes on me!', 'Quiet! Listen in.', 'Right, boys. Big one today.'])));
+  // what kind of game it is
+  const B = c.big && c.big.kind;
+  if (c.cup && c.cup.final) out.push(L("It's a final, lads!"), L(pick(['Win this and we lift the cup!', 'Nobody remembers the losers!'])));
+  else if (c.cup) out.push(L(`It's the ${c.cup.name}!`), L(pick(['Win or go home!', 'Get us into the next round!'])));
+  else if (B === 'derby') out.push(L("It's derby day!"), L(pick(['This one is for the fans!', 'The whole city is watching!'])));
+  else if (B === 'title') out.push(L(`It's ${c.opp}. Top of the table!`), L(pick(['Win this and the title is ours!', 'This is the big one!'])));
+  else if (c.diff <= -6) out.push(L(`It's ${c.opp} today.`), L(pick(['Nobody thinks we can win.', "They think it's an easy game."])), L("Let's prove them wrong!", 'good'));
+  else if (c.diff >= 6) out.push(L(`It's ${c.opp} today.`), L(pick(['We should beat this lot.', 'We are the better team.'])), L(pick(["But don't take them lightly!", 'So show it!'])));
+  else out.push(L(pick([`It's ${c.opp} today.`, `We've got ${c.opp}.`, `Today it's ${c.opp}.`])));
+  // the table
+  if (c.week >= 4 && c.ourPos && !c.cup && B !== 'title') {
+    if (c.ourPos === 1) out.push(L(pick(["We're top. Let's stay there!", 'Top of the league. Keep it up!'])));
+    else if (c.ourPos <= 4) out.push(L(`We're ${ord(c.ourPos)}. Keep pushing!`));
+    else if (c.ourPos >= 17) out.push(L(pick(["We're in trouble down there.", "We need points. Now!"]), 'mad'));
+    if (c.oppPos === 1 && c.ourPos !== 1) out.push(L("They're top. Knock them off!"));
+  }
+  // last week
+  if (c.week === 0 && !c.cup) out.push(L(pick(['First game of the season!', 'New season, lads!'])));
+  else if (c.last === 'W') out.push(L(pick(['Great win last week. Same again!', 'Good win last time. Keep it going!'])));
+  else if (c.last === 'L') out.push(L(pick(['We lost last week. Put it right!', 'Last week was not good enough!']), 'mad'));
+  else if (c.last === 'D') out.push(L(pick(['A draw last week. Today we want three!', 'One point last week. Not enough!'])));
+  // home or away
+  if (c.home) out.push(L(pick(['Our fans are here. Give them something!', 'Home game. Make it a fortress!', 'Get the crowd going!'])));
+  else out.push(L(pick(['Away from home. Shut their fans up!', "It's loud here. Stay calm!", 'Our fans travelled. Do it for them!'])));
+  // the plan
+  out.push(L(pick([`We play ${c.shape}.`, `${c.shape} today. Keep your shape!`, `Same shape: ${c.shape}.`])));
+  const tips = [...(STYLE_TIP[c.style] || []), ...(TRAIT_TIP[c.trait] || [])];
+  if (tips.length) out.push(L(pick(tips)));
+  if (c.danger && Math.random() < 0.6) out.push(L(pick([`Watch ${c.danger}. He's their best!`, `Don't give ${c.danger} any space!`])));
+  // you
+  if (c.rumour) out.push(L(pick([`${me}, ignore the ${c.rumour} rumours!`, `${me}, forget ${c.rumour}. Focus on today!`, `I read the rumours, ${me}. Show them today!`])));
+  const line = c.line === 'GK' || c.line === 'DEF' || c.line === 'MID' ? c.line : 'ATT';
+  if (line === 'ATT' && c.goals >= 3) out.push(L(`${me}, ${c.goals} goals so far. Get another!`, 'good'));
+  else if (line === 'ATT' && c.apps >= 3 && c.goals === 0) out.push(L(`${me}, your goal is coming!`, 'good'));
+  else out.push(L(`${me}, ${pick(JOBS[line])}`));
+  out.push(L(pick(['Win your battles!', 'Pass and move!', 'Work for each other!', 'Stay compact!', 'Be brave on the ball!', 'First tackle wins it!', 'Talk to each other!', 'Keep the ball moving!'])));
+  out.push(L(pick(['Go out and enjoy it!', 'Make the fans proud!', "Let's go, lads!", 'Leave it all out there!', 'Come on!', 'Now go and win it!']), 'good'));
+  return out;
+}
+
+// at HALF-TIME: about the score and how you played. h = { us, them, you, line, goals, assists,
+//   booked, touches, ourReds, theirReds, cup: {final, knockout} | null }
+export function halfTimeTalk(h) {
+  const me = h.you || 'You', d = h.us - h.them, out = [];
+  const line = h.line === 'GK' || h.line === 'DEF' || h.line === 'MID' ? h.line : 'ATT';
+  // the score
+  if (d >= 2) out.push(L(pick(['Brilliant, lads!', 'What a half!', 'That was superb!']), 'good'), L(pick(["Don't relax now!", "Let's get another!", "It's not over yet!"])));
+  else if (d === 1) out.push(L(pick(['Good half, lads.', "We're winning. Good."]), 'good'), L(pick(['One goal is not enough.', 'Get the second goal!', 'Keep it tight now!'])));
+  else if (d === 0 && h.us === 0) out.push(L(pick(["It's 0-0. Too tight.", 'Nothing in it so far.', 'No goals yet.'])), L(pick(['We need more up front!', 'Be braver on the ball!', 'Who wants it more?'])));
+  else if (d === 0) out.push(L(`${h.us}-${h.them}. All square.`), L(pick(['Who wants it more?', "Let's go and win it!", 'Stop giving goals away!'])));
+  else if (d === -1) out.push(L(pick(['Not good enough!', "That's sloppy, lads!", 'Wake up!']), 'mad'), L(pick(["We're only one down.", 'One goal. We can turn this round!'])));
+  else out.push(L(pick(['What was that?!', "That's a disgrace!", 'Shocking, lads!']), 'mad'), L(pick(['I want a reaction!', "You're letting the fans down!", 'Where is the fight?!']), 'mad'));
+  // red cards
+  if (h.theirReds > h.ourReds) out.push(L("They've got 10 men. Use the ball!"));
+  else if (h.ourReds > h.theirReds) out.push(L("We're down to 10. Work harder!"));
+  // you
+  if (h.goals >= 2) out.push(L(`${me}, what a half! Get the hat-trick!`, 'good'));
+  else if (h.goals === 1) out.push(L(pick([`${me}, great goal!`, `${me}, top finish! Get another!`]), 'good'));
+  else if (h.assists >= 1) out.push(L(`${me}, great pass for the goal!`, 'good'));
+  if (h.booked) out.push(L(`${me}, careful! You're on a yellow.`, 'mad'));
+  if (line === 'GK') out.push(h.them === 0 ? L(`${me}, great job. Keep that clean sheet!`, 'good') : h.them >= 2 ? L(`${me}, we need saves!`, 'mad') : L(`${me}, stay sharp!`));
+  else if (!h.goals && !h.assists && h.touches < 5) out.push(L(`${me}, get on the ball more!`, 'mad'));
+  else if (!h.goals && !h.assists) out.push(L(`${me}, ${line === 'ATT' ? 'I need a goal from you!' : line === 'MID' ? 'keep it moving!' : 'keep it tight!'}`));
+  // the second half
+  if (h.cup && h.cup.final && d > 0) out.push(L('45 minutes from the cup!', 'good'));
+  else if (h.cup && h.cup.knockout && d === 0) out.push(L('Level means penalties. Win it before!'));
+  out.push(L(d > 0 ? pick(['Stay compact!', 'Keep the ball!', 'Kill the game!']) : d === 0 ? pick(['More shots!', 'Get in the box!', 'Push up!']) : pick(['Push higher up!', 'Get it forward!', 'Take risks now!'])));
+  out.push(d > 0 ? L(pick(['45 more minutes. Come on!', 'Finish the job!']), 'good') : d === 0 ? L(pick(['Go and win it!', 'This half is ours!']), 'good') : L(pick(['Now get out there!', 'Go out and fix it!']), d <= -2 ? 'mad' : 'good'));
+  return out;
 }
