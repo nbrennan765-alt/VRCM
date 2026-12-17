@@ -1137,6 +1137,9 @@ function beginMatch(keepWorld = false) {
   const fx = cupTie || career.nextFixture(); if (!fx) return;
   const club = career.club, opp = fx.opponent, D = career.data;
   const kits = fx.isHome ? [homeKit(club), awayKit(club, opp)] : [awayKit(opp, club), homeKit(opp)];
+  // FIGHTS (0.7): every 3rd career match (and every derby against your rivals) has a fight
+  D.matchNo = (D.matchNo || 0) + 1;
+  const BG = bigGame(), fightThisMatch = D.matchNo % 3 === 0 || !!(BG && BG.kind === 'derby');
   // matches are played at the home team's own stadium
   // (a cup final is at the country's biggest ground — England: Blue City Arena)
   const homeTeam = cupTie && cupTie.final ? teamById(cupTie.venue || career.cupCountry.final) : fx.isHome ? club : opp;
@@ -1193,6 +1196,9 @@ function beginMatch(keepWorld = false) {
     // every kick-off (start, after a goal, second half): you go back to your position
     onKickoff: (team) => { if (G.match) userToKickoff(team); },
     onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7),
+    fight: fightThisMatch,
+    onFight: () => { sound.roar(); flash('FIGHT! Pushing and shoving · the ref is on his way', '#f87171', 3); world.screen.show('FIGHT!', 'Pushing and shoving'); G.screenHoldT = 5; },
+    onSub: (team, off, on) => { world.screen.show('SUBSTITUTION', `${team === 0 ? career.club.short : opp.short}: #${on} ON · #${off} OFF`); G.screenHoldT = 4; },
     // HALF-TIME (0.6): a few seconds of the whistle, then back to the locker room for the team talk
     onHalfTime: () => {
       if (online.active) return false;

@@ -290,7 +290,7 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
   add(head, GEO.nose, skin, 0, -0.008, 0.112).scale.set(0.9, 1.2, 0.9);
   // shirt numbers: big on the back, small on the front
   if (!opts.noNumber) {   // (referees have no numbers)
-    const numTex = numberTex(NUMBERS[slot] ?? slot + 1, m.ink, m.edge || 'rgba(0,0,0,0)');
+    const numTex = numberTex(opts.num ?? NUMBERS[slot] ?? slot + 1, m.ink, m.edge || 'rgba(0,0,0,0)');   // (opts.num: a sub's own number)
     const num = new THREE.Mesh(GEO.numPlate, new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
     num.position.set(0, 1.36, -0.148); num.rotation.y = Math.PI; root.add(num);
     const nf = new THREE.Mesh(GEO.numFront, new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
@@ -348,6 +348,7 @@ export function bubbleTexture(text, good = false) {
 }
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const _fightT = new THREE.Vector3();
 
 export class Match {
   // opts: { scene, teams:[clubA, clubB], kits:[kitA, kitB], strengths:[sA, sB], userSlot, minutes, homeIs: 0|1, onGoal, onWhistle }
@@ -376,7 +377,7 @@ export class Match {
     this.players = [];
     // FORMATIONS (0.5): each team lines up in its own shape (4-3-3, 4-4-2, 4-2-3-1, 3-5-2, 5-3-2, 4-1-2-1-2)
     this.form = [0, 1].map((t) => (FORMATIONS[(opts.formations && opts.formations[t]) || '433'] || FORMATIONS['433']).slots);
-    const mats = opts.kits.map(kitMats);
+    const mats = opts.kits.map(kitMats); this.mats = mats;
     const gkMats = [kitMats({ shirt: '#22c55e', shorts: '#111827', trim: '#14532d', second: '#16a34a', pattern: 'pin', badge: opts.kits[0].badge }),
                     kitMats({ shirt: '#facc15', shorts: '#111827', trim: '#111827', second: '#eab308', pattern: 'pin', badge: opts.kits[1].badge })];
     for (let team = 0; team < 2; team++) {
@@ -400,7 +401,7 @@ export class Match {
     this.ref = new Referees(this, { buildPlayer, kitMats, L, W }, [opts.kits[0].shirt, opts.kits[1].shirt, '#22c55e', '#facc15']);
     // MANAGERS (0.6): each club's manager stands in his technical area in front of the dugout,
     // with three subs on the bench. Ours is on the left of the halfway line, theirs on the right.
-    this.managers = [];
+    this.managers = []; this.bench = [[], []];
     const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 });
     if (opts.teams) for (let team = 0; team < 2; team++) {
       const club = opts.teams[team]; if (!club) continue;
@@ -412,7 +413,7 @@ export class Match {
         legs[0].hip.rotation.x = legs[1].hip.rotation.x = -1.5; legs[0].knee.rotation.x = legs[1].knee.rotation.x = 1.5;
         arms[0].rotation.set(-0.75, 0, 0.12); arms[1].rotation.set(-0.75, 0, -0.12); head.rotation.y = (i - 1) * 0.3;
         sub.position.set(home + dug.userData.seatX(2 + i * 2), -0.43, zD + dug.userData.seatZ + 0.12);
-        this.group.add(sub);
+        this.group.add(sub); this.bench[team].push(sub);
       }
       // the technical area: a white box on the grass in front of the dugout
       for (const [w, d, x, z] of [[6.2, 0.06, 0, -(W / 2 + 1)], [0.06, 1.9, -3.1, -(W / 2 + 1.95)], [0.06, 1.9, 3.1, -(W / 2 + 1.95)]]) {
@@ -424,6 +425,11 @@ export class Match {
       mesh.position.copy(M.pos); this.group.add(mesh); this.managers.push(M);
     }
     this.colliders.push({ p: this.ref.ref, a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.2, soft: true, bounce: 0.3 });
+    // SUBSTITUTIONS (0.7): each manager makes 3 changes in the second half (at a throw-in, goal kick, free kick…)
+    this.subs = []; this.usedNums = [new Set(), new Set()];
+    this.subPlan = opts.teams ? [0, 1].map(() => [rnd(56, 64), rnd(65, 74), rnd(75, 84)].map(Math.round)) : [[], []];
+    // FIGHTS (0.7): in some matches a bad foul turns into pushing and shoving between the two teams
+    this.fightPlan = opts.fight ? { min: rnd(18, 70) } : null; this.fight = null; this.fightDone = false;
     // MARKING (0.4): how well each team marks — from how good the team is (and the difficulty).
     // 1 = tight man-marking that sticks to you, 0.1 = loose, lazy and late.
     this.markQ = [0, 1].map((team) => {
@@ -624,8 +630,65 @@ export class Match {
     if (inBox) { this.setPenalty(team, who); this.say(victimIsUser ? 'PENALTY! Your penalty' : 'PENALTY!'); }
     else { this.setFreeKick(team, spot, who); this.say(victimIsUser ? 'You were fouled! Your free kick' : 'Foul! Free kick'); }
     // the referee might book him: about 1 foul in 3 is a yellow card, 1 in 50 is a straight red
+    // FIGHT (0.7): this foul starts it (the cards come when the ref has split them up)
+    if (this.fightPlan && !this.fightDone && this.gameMin >= this.fightPlan.min && this.startFight(offender, victim, victimIsUser, spot)) return;
     const r = Math.random();
     if (r < 0.02) this.book(offender, 'red'); else if (r < 0.34) this.book(offender, 'yellow');
+  }
+
+  // ---------- FIGHTS (0.7) ----------
+  // A bad foul and it kicks off: the player who made the foul and one of the other team go
+  // chest to chest, pushing and shoving, and 3 from each team run in (some pull them apart, some
+  // join in). The ref runs in, splits them up and shows the cards. Then the free kick is taken.
+  startFight(off, victim, victimIsUser, spot) {
+    const other = 1 - off.team, ok = (q) => !q.gk && !(q.fallT > 0) && !this.leaving.some((o) => o.p === q);
+    const byDist = (a, b) => a.pos.distanceTo(spot) - b.pos.distanceTo(spot);
+    const rival = this.players.filter((q) => q.team === other && q !== victim && ok(q)).sort(byDist)[0];
+    if (!rival || !ok(off)) return false;
+    const not = [off, rival, victim];
+    const near = (team) => this.players.filter((q) => q.team === team && ok(q) && !not.includes(q) && q.pos.distanceTo(spot) < 26).sort(byDist).slice(0, 3);
+    const ring = [...near(off.team), ...near(other)];
+    const c = new THREE.Vector3(clamp(off.pos.x, -L / 2 + 3, L / 2 - 3), 0, clamp(off.pos.z, -W / 2 + 3, W / 2 - 3));
+    if (c.distanceTo(spot) < 1.5) c.add(new THREE.Vector3(spot.z > 0 ? 0 : 0, 0, spot.z > 0 ? -2 : 2));   // (not on top of the player lying down)
+    const ab = new THREE.Vector3(1, 0, 0.3).normalize();
+    const F = { t: 0, dur: 8.2, c, ab, a: off, b: rival, ring, who: new Set([off, rival, ...ring]), slots: new Map(), booked: false, whistled: false };
+    ring.forEach((q, i) => { const ang = (i / ring.length) * Math.PI * 2 + rnd(-0.3, 0.3), r = rnd(1.4, 2.1); F.slots.set(q, new THREE.Vector3(Math.cos(ang) * r, 0, Math.sin(ang) * r)); });
+    this.fight = F; this.fightDone = true;
+    if (this.restart) this.restart.t = Math.max(this.restart.t, 9);
+    this.mood(off, 'push', rival, pick(['Get off me!', 'Back off!', 'What?!', "Don't touch me!"]), 4.6, 1.0);
+    this.mood(rival, 'push', off, pick(['What was that?!', 'Dirty tackle!', 'Say sorry!', "Don't do that!"]), 4.6, 0.8);
+    const calm = ['Leave it!', 'Calm down!', 'Walk away!', 'Not worth it!'], angry = ['Ref!', 'Off! Off!', 'Get off him!', 'Come on then!', victimIsUser ? 'Leave him alone!' : 'Disgrace!'];
+    ring.forEach((q, i) => this.mood(q, pick(['arms', 'point', 'wave', 'arms']), c, pick(Math.random() < 0.45 ? calm : angry), 2.6, 1.5 + i * 0.4));
+    for (const M of this.managers || []) this.mood(M, 'arms', 'ref', pick(['Ref! Do something!', 'Send him off!', 'Get in there, ref!', 'Break it up!']), 3, 1.2);
+    this.say('FIGHT! Pushing and shoving!'); this.msgT = 3.5;
+    this.o.onFight?.(F);
+    return true;
+  }
+  fightUpdate(dt) {
+    const F = this.fight; F.t += dt;
+    if (this.restart) this.restart.t = Math.max(this.restart.t, 2.5);
+    if (!F.whistled && F.t > 2.2) { F.whistled = true; this.whistle('foul'); this.say('The ref is coming in!'); }
+    if (!F.booked && F.t > 5.4) {
+      F.booked = true;
+      // the cards: the one who started it always, the other one most of the time
+      const bad = Math.random() < 0.25 ? 'red' : 'yellow';
+      this.book(F.a, bad);
+      if (Math.random() < 0.65) this.book(F.b, 'yellow');
+    }
+    if (F.t > F.dur || !this.restart) {
+      for (const p of F.who) { p.cool = Math.max(p.cool, 0.6); if (p.emote && p.emote.kind === 'push') this.endMood(p); }
+      this.fight = null;
+    }
+  }
+  fightStep(p, dt, ball) {
+    const F = this.fight, T = _fightT;
+    const apart = F.t > 4.8 ? Math.min(1, (F.t - 4.8) / 0.8) : 0;   // the ref splits them up
+    if (p === F.a || p === F.b) {
+      const s = p === F.a ? -1 : 1, jos = F.t > 1.2 && F.t < 4.8 ? Math.sin(F.t * 4.6) * 0.24 : 0;   // shoving back and forth
+      T.copy(F.c).addScaledVector(F.ab, s * (0.38 + apart * 1.6) + jos);
+    } else T.copy(F.c).addScaledVector(F.slots.get(p), 1 + apart * 0.5);
+    this.steer(p, T, p.pos.distanceTo(T) > 2.5 ? p.speed * 1.1 : 2.2, dt);   // sprint in, then shove
+    this.animate(p, ball, dt);
   }
 
   // free kick: everyone walks away from the ball for 3 seconds (so the wall is 9.15 m away),
@@ -697,6 +760,7 @@ export class Match {
 
   // ---------- kick-offs & restarts ----------
   kickoff(team, first = false) {
+    if (this.fight) { for (const q of this.fight.who) this.endMood(q); this.fight = null; }   // (a fight never carries on past a kick-off)
     const v = new THREE.Vector3();
     for (const p of this.players) {
       this.homePos(p.team, p.slot, v);
@@ -774,6 +838,8 @@ export class Match {
     this.halfEvents = { goals: 0, cards: 0, fouls: 0 };
     if (this.half === 1) {
       this.halfTimeDone = true; this.half = 2; this.gameMin = 45;
+      // a manager whose team is losing often makes a change at half-time (0.7)
+      for (let t = 0; t < 2; t++) if (this.subPlan && this.subPlan[t].length === 3 && this.score[t] < this.score[1 - t] && Math.random() < 0.6) this.subPlan[t][0] = 45;
       this.say('Half-time'); this.whistle('half');
       this.kickoff(1);
       // HALF-TIME TEAM TALK (0.6): main takes you to the locker room, so nobody kicks off yet
@@ -924,7 +990,7 @@ export class Match {
       }
       if (E.bubble) E.bubble.material.opacity = Math.min(1, t / 0.12, (E.dur - t) / 0.3);
       // turn to face who he's mad at (not while sprinting)
-      const at = E.look === 'user' && this.lastUser ? this.lastUser.pos : E.look === 'ref' && this.ref ? this.ref.ref.pos : E.look === 'fans' ? (E.fans || (E.fans = this.fansSpot(p))) : null;
+      const at = E.look && E.look.isVector3 ? E.look : E.look && E.look.pos ? E.look.pos : E.look === 'user' && this.lastUser ? this.lastUser.pos : E.look === 'ref' && this.ref ? this.ref.ref.pos : E.look === 'fans' ? (E.fans || (E.fans = this.fansSpot(p))) : null;
       if (at && Math.hypot(p.vel.x, p.vel.z) < 3) {
         const want = Math.atan2(at.x - p.pos.x, at.z - p.pos.z);
         let dr = want - p.mesh.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
@@ -935,6 +1001,9 @@ export class Match {
       if (E.kind === 'arms') {          // arms out wide, palms up: "come ON!"
         const b = Math.sin(t * 9) * 0.12;
         A(arms[0], -0.55, 0, -1.05 - b); A(arms[1], -0.55, 0, 1.05 + b); head.rotation.y = shake;
+      } else if (E.kind === 'push') {   // FIGHT (0.7): both hands shoving the other player in the chest
+        const sh = Math.sin(t * 13 + p.slot) * 0.28;
+        A(arms[0], -1.45 + sh, 0, 0.18); A(arms[1], -1.45 - sh, 0, -0.18); head.rotation.x = 0.12 * k;
       } else if (E.kind === 'head') {   // hands on head
         A(arms[0], -2.55, 0, 0.2); A(arms[1], -2.55, 0, -0.2); head.rotation.x = -0.15 * k;
       } else if (E.kind === 'point') {  // pointing at him
@@ -970,7 +1039,7 @@ export class Match {
     const kind = card === 'red' ? 'red' : p.yellows >= 2 ? 'second' : 'yellow';
     this.cards.push({ team: p.team, slot: p.slot, kind, minute: this.minute || 0 }); this.halfEvents.cards++;
     if (this.restart) this.restart.t = Math.max(this.restart.t, 5.2);   // the kick waits for the card
-    const who = `${(this.o.names && this.o.names[p.team]) || (p.team === 0 ? 'Your' : 'Their')} #${NUMBERS[p.slot]}`;
+    const who = `${(this.o.names && this.o.names[p.team]) || (p.team === 0 ? 'Your' : 'Their')} #${p.num ?? NUMBERS[p.slot]}`;
     this.ref.showCard(p, kind,
       () => {
         this.say(kind === 'yellow' ? `YELLOW CARD · ${who}` : kind === 'second' ? `SECOND YELLOW! ${who} is sent off` : `RED CARD! ${who} is sent off`);
@@ -989,11 +1058,59 @@ export class Match {
     p.wallPos = null; p.fallT = 0; p.mesh.rotation.x = 0;
     this.leaving.push({ p, to: new THREE.Vector3(clamp(p.pos.x, -L / 2 + 2, L / 2 - 2), 0, Math.sign(p.pos.z || 1) * (W / 2 + 5)) });
   }
+  // ---------- SUBSTITUTIONS (0.7) ----------
+  // When the ball is out of play in the second half, a manager can make a change: the fourth
+  // official holds up the board (red number off, green number on), the player walks off to the
+  // dugout and the sub (one from the bench) runs on from the halfway line.
+  trySubs() {
+    const R = this.restart;
+    if (this.half !== 2 || this.so || this.finished || this.celeb || this.lastAttack || this.fight || !R || R.kind === 'penalty' || !(R.t > 1)) return;
+    if (this.subCool > 0) { this.subCool -= 1 / 60; return; }
+    for (let team = 0; team < 2; team++) {
+      const plan = this.subPlan[team];
+      if (!plan.length || this.gameMin < plan[0]) continue;
+      plan.shift();
+      if (this.doSub(team)) { this.subCool = 2.5; return; }
+    }
+  }
+  doSub(team) {
+    const R = this.restart;
+    const cands = this.players.filter((q) => q.team === team && !q.gk && !q.subOn && q !== (R && R.taker) && q !== this.koTaker && !(q.fallT > 0) && !(this.ref.book && this.ref.book.p === q));
+    if (!cands.length) return false;
+    // a player on a yellow card often comes off; otherwise one of the weaker ones
+    let p = cands.find((q) => q.yellows && Math.random() < 0.6);
+    if (!p) { cands.sort((a, b) => a.rating - b.rating); p = pick(cands.slice(0, 5)); }
+    const used = this.usedNums[team];
+    let num; do num = pick([12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28, 29, 30]); while (used.has(num) && used.size < 15); used.add(num);
+    const offNum = p.num ?? NUMBERS[p.slot];
+    this.endMood(p);
+    for (const M of this.marks) { M.delete(p); for (const [k, v] of M) if (v === p) M.delete(k); }
+    // the player coming off walks to the touchline by the halfway line
+    const home = team === 0 ? -11 : 11;
+    const ghost = { ...p, pos: p.pos.clone(), vel: p.vel.clone(), emote: null, fallT: 0, wallPos: null };
+    this.leaving.push({ p: ghost, to: new THREE.Vector3(home * 0.35, 0, -(W / 2 + 1.2)), sub: true });
+    // the sub: a new player (his own number) in the same position, fresh legs
+    const mesh = buildPlayer(this.mats[team], p.slot, false, { num });
+    this.group.add(mesh);
+    p.mesh = mesh; p.num = num; p.subOn = true; p.yellows = 0; p.cool = 0.5; p.wallPos = null;
+    p.pos.set(home * 0.35 + (team ? 1.2 : -1.2), 0, -(W / 2) + 0.4); p.vel.set(0, 0, 0); mesh.position.copy(p.pos);
+    p.rating = clamp(p.rating + Math.round(rnd(-2, 2)), 45, 97); p.tired = false;
+    const sitter = this.bench[team].pop(); if (sitter) this.group.remove(sitter);   // (he got up off the bench)
+    this.ref.showSub(offNum, num);
+    if (R) R.t = Math.max(R.t, 4.5);
+    const nm = (this.o.names && this.o.names[team]) || (team === 0 ? 'Your team' : 'Them');
+    this.say(`SUBSTITUTION · ${nm}: #${num} on, #${offNum} off`); this.msgT = 3.5;
+    this.subs.push({ team, off: offNum, on: num, minute: Math.floor(this.gameMin) });
+    const M = this.manager(team);
+    if (M) this.mood(M, 'clap', null, pick(['Go on, son!', 'Make a difference!', 'Fresh legs!', 'Get stuck in!']), 2.5, 0.5, true);
+    this.o.onSub?.(team, offNum, num);
+    return true;
+  }
   // sent-off players walk slowly off the pitch, then they're gone
   walkOff(dt, ball) {
     for (const o of this.leaving) {
-      this.steer(o.p, o.to, 2.4, dt); this.animate(o.p, ball, dt);
-      o.p.mesh.userData.head.rotation.x = 0.35;   // head down
+      this.steer(o.p, o.to, o.sub ? 3.4 : 2.4, dt); this.animate(o.p, ball, dt);
+      if (!o.sub) o.p.mesh.userData.head.rotation.x = 0.35;   // head down (sent off)
       if (o.p.pos.distanceTo(o.to) < 0.6) { this.group.remove(o.p.mesh); o.gone = true; }
     }
     this.leaving = this.leaving.filter((o) => !o.gone);
@@ -1270,6 +1387,8 @@ export class Match {
     for (let team = 0; team < 2; team++) { if (possTeam !== team && !R) this.updateMarks(team, dt, user, chaser[team]); else this.marks[team].clear(); }
     this.offLine = [this.offsideLine(0), this.offsideLine(1)];   // attackers try to stay onside
     if (this.celeb) this.celeb.t += dt;
+    if (this.fight) this.fightUpdate(dt);
+    this.trySubs();
     for (const p of this.players) {
       p.cool = Math.max(0, p.cool - dt); p.receiveT = Math.max(0, (p.receiveT || 0) - dt);
       // jumping (headers): count down the jump
@@ -1283,6 +1402,7 @@ export class Match {
         p.vel.multiplyScalar(Math.max(0, 1 - dt * 6)); p.pos.addScaledVector(p.vel, dt); this.animate(p, ball, dt);
         p.mesh.rotation.y = Math.atan2(this.ref.ref.pos.x - p.pos.x, this.ref.ref.pos.z - p.pos.z); continue;
       }
+      if (this.fight && this.fight.who.has(p)) { this.fightStep(p, dt, ball); continue; }
       let target, run = false;
       const setPiece = R && (R.kind === 'free' || R.kind === 'penalty');
       if (setPiece && R.taker !== p && (!p.gk || R.kind === 'penalty')) {
@@ -1320,7 +1440,7 @@ export class Match {
           const carrier = lt.team !== p.team && time - lt.t < 0.8 ? (lt.user ? user : lt.p) : null;
           if (carrier && Math.hypot(carrier.pos.x - ball.pos.x, carrier.pos.z - ball.pos.z) < 1.6) {
             // FOUL: sometimes the tackle is mistimed and takes the player instead of the ball
-            const foulP = 0.22 * this.style[p.team].tackleMul * (lt.user ? 0.8 : 1);
+            const foulP = 0.22 * this.style[p.team].tackleMul * (lt.user ? 0.8 : 1) * (this.fightPlan && !this.fightDone && this.gameMin > this.fightPlan.min + 8 ? 3 : 1);
             if (Math.random() < foulP) { this.foul(p, carrier, !!lt.user, ball); this.animate(p, ball, dt); continue; }
             const chance = clamp(lt.user ? 0.3 : 0.4 + (p.skill - carrier.skill) * 0.02, 0.15, 0.7) * p.ai.tackle * this.style[p.team].tackleMul;
             if (Math.random() > chance) { p.cool = 0.7; this.animate(p, ball, dt); continue; }
@@ -1333,7 +1453,7 @@ export class Match {
     }
     // kick-off: everyone stays in their own half (after moving, so nobody sneaks over)
     if (R && R.kind === 'kickoff') { this.holdKickoffLines(); for (const p of this.players) p.mesh.position.set(p.pos.x, 0, p.pos.z); }
-    if (R && (R.kind === 'free' || R.kind === 'penalty')) { this.holdSetPieceLines(); for (const p of this.players) if (!(p.fallT > 0)) p.mesh.position.set(p.pos.x, p.jumpY || 0, p.pos.z); }
+    if (R && (R.kind === 'free' || R.kind === 'penalty')) { if (!this.fight) this.holdSetPieceLines(); for (const p of this.players) if (!(p.fallT > 0)) p.mesh.position.set(p.pos.x, p.jumpY || 0, p.pos.z); }
     // keep everyone on the pitch
     for (const p of this.players) { p.pos.x = clamp(p.pos.x, -L / 2 - 1, L / 2 + 1); p.pos.z = clamp(p.pos.z, -W / 2 - 1, W / 2 + 1); }
     // body colliders follow the players

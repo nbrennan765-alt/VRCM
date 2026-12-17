@@ -124,6 +124,18 @@ function addedBoard() {
     g.fillText(`+${n}`, 128, 96); g.shadowBlur = 0;
     tex.needsUpdate = true;
   };
+  // SUBSTITUTIONS (0.7): the player coming off in red, the one coming on in green
+  board.drawSub = (off, on) => {
+    const g = c.getContext('2d');
+    g.fillStyle = '#050505'; g.fillRect(0, 0, 256, 160);
+    g.font = '800 20px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#fca5a5'; g.fillText('OFF', 66, 20); g.fillStyle = '#86efac'; g.fillText('ON', 190, 20);
+    g.fillStyle = '#374151'; g.fillRect(127, 30, 2, 118);
+    g.font = '900 90px monospace';
+    g.fillStyle = '#ef4444'; g.shadowColor = '#ef4444'; g.shadowBlur = 16; g.fillText(String(off), 66, 96);
+    g.fillStyle = '#22c55e'; g.shadowColor = '#22c55e'; g.fillText(String(on), 190, 96); g.shadowBlur = 0;
+    tex.needsUpdate = true;
+  };
   return board;
 }
 
@@ -164,6 +176,7 @@ export class Referees {
 
   // added time: the fourth official holds up the board for a few seconds
   showAdded(n) { this.board.draw(n); this.board.visible = true; this.boardT = 9; }
+  showSub(off, on) { this.board.drawSub(off, on); this.board.visible = true; this.boardT = 5; }
 
   // ---------- decisions (called by the match) ----------
   whistlePoint(dir, dur = 2.2) { this.ref.signal({ kind: 'whistle', dur: 0.55 }, { kind: 'point', dir, dur }); }

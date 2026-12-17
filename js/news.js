@@ -2,9 +2,20 @@
 // news.js — the version number and "What's new" for players.
 // Add the newest update at the TOP. Plain words, no code.
 // ============================================================
-export const VERSION = '0.6';
+export const VERSION = '0.7';
 
 export const NEWS = [
+  {
+    title: 'Version 0.7',
+    items: [
+      'MANAGERS: every club now has its own manager (a made-up name, in a suit or the club tracksuit) · he gives the team talk in the locker room · on match day he stands in his technical area in front of the dugout (with subs on the bench), follows the play and shouts instructions ("Press them!", "Keep it tight!") · he celebrates goals, has a go at the ref, and cheers you on or tells you to switch on · see his name on the Squad screen',
+      'HALF-TIME TEAM TALK: at half-time you go back to your locker room · the manager talks about the score so far (happy, or very angry with red bubbles!), your goals, your yellow card and red cards · walk out of the door (or press A) for the second half',
+      'NEW TEAM TALKS: the manager says lots of different things before the match · about the opponent, the table, last week\'s result, derbies, cup ties, home or away, how they play, their danger man and you',
+      'TRANSFER RUMOURS in FC News: clubs watching YOU when you play well (they often make an offer when the window opens), big clubs after top scorers, and clubs after your team-mates',
+      'SUBSTITUTIONS: both managers make 3 changes in the second half (a losing team often makes one at half-time) · when the ball is out of play the fourth official holds up the board (red number off, green number on) · the player walks off to the dugout and the sub gets up off the bench and runs on wearing his own number',
+      'FIGHTS: every 3rd career match (and every derby against your rivals) a bad foul turns into a fight · the two players go chest to chest, pushing and shoving, and team-mates from both sides run in (some pull them apart, some join in) · the managers shout at the ref, the crowd roars · the ref splits them up and shows the cards (sometimes a red!)',
+    ],
+  },
   {
     title: 'Version 0.6',
     items: [
@@ -15,10 +26,6 @@ export const NEWS = [
       'TEAM-MATES ENCOURAGE YOU (green speech bubbles): win the ball back ("Great tackle!"), play a good pass ("Nice pass!"), get your shot saved or just miss ("Unlucky!", "Keep shooting!"), do a skill ("Nice skill!"), score ("What a goal!") or set one up ("Great ball!") · after a goal against you they say "Heads up!" · they clap, give you a thumbs up or do a fist pump',
       'ADDED TIME: at 45 and 90 minutes the fourth official holds up the board (+1 to +6, more if there were goals, cards and fouls) · the clock shows 45+2\', 90+3\' and so on · it is on the big screens too',
       'THE LAST ATTACK: when added time is up the ref lets an attack finish first ("LAST ATTACK! Score now!") · corners, free kicks near goal and penalties still get taken · it ends when the other team wins the ball, it goes back into your own half, or there is a goal',
-      'MANAGERS: every club now has its own manager (a made-up name, in a suit or the club tracksuit) · he gives the team talk in the locker room · on match day he stands in his technical area in front of the dugout (with subs on the bench), follows the play and shouts instructions ("Press them!", "Keep it tight!") · he celebrates goals, has a go at the ref, and cheers you on or tells you to switch on · see his name on the Squad screen',
-      'HALF-TIME TEAM TALK: at half-time you go back to your locker room · the manager talks about the score so far (happy, or very angry with red bubbles!), your goals, your yellow card and red cards · walk out of the door (or press A) for the second half',
-      'NEW TEAM TALKS: the manager says lots of different things before the match · about the opponent, the table, last week\'s result, derbies, cup ties, home or away, how they play, their danger man and you',
-      'TRANSFER RUMOURS in FC News: clubs watching YOU when you play well (they often make an offer when the window opens), big clubs after top scorers, and clubs after your team-mates',
       'THE BALL: curls about a third less (about 2 m instead of 3 m on a normal curler) and hard kicks don\'t fly up as high',
       'FIX: free kicks, corners and penalties no longer get taken by accident the moment you arrive at the ball · your boots ignore the ball for a moment after you are moved to the spot, and only a real kick takes it (not a boot resting on the ball)',
       'FIX: pressing the Meta button (or taking the headset off) now pauses the game and the sound until you come back (online games carry on)',
