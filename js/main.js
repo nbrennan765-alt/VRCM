@@ -26,6 +26,7 @@ import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } f
 import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS, bubbleTexture } from './match.js';
 import { managerOf, buildManager, teamTalk, halfTimeTalk } from './managers.js';
 import { badgeOf } from './badges.js';
+import { GIFTS } from './gifts.js';
 import { Ceremony } from './ceremony.js';
 import { buildTunnel, TUNNEL } from './tunnel.js';
 import { pickRefKit } from './referee.js';
@@ -155,6 +156,23 @@ function dailyCoins() {
   try { if (menu.isOpen) menu.draw(); } catch (e) { /* menu not ready yet */ }
 }
 setTimeout(dailyCoins, 2500); setInterval(dailyCoins, 30000);
+// GIFTS (0.7): items + a message from the owner for one player ID, given once
+function checkGifts() {
+  const me = prefs.owner ? OWNER_ID : prefs.playerId;
+  if (!me) return;
+  prefs.giftsGot = prefs.giftsGot || []; prefs.giftShow = prefs.giftShow || [];
+  let got = false;
+  for (const gf of GIFTS) {
+    if (String(gf.to).toUpperCase() !== me || prefs.giftsGot.includes(gf.id)) continue;
+    for (const k of ['boots', 'balls', 'hats']) for (const id of (gf.items[k] || [])) if (!prefs.owned[k].includes(id)) prefs.owned[k].push(id);
+    prefs.giftsGot.push(gf.id); prefs.giftShow.push(gf.id); got = true;
+  }
+  if (!got) return;
+  savePrefs(); flash('You got a gift! Open the menu', '#facc15', 4);
+  try { if (menu.isOpen) menu.draw(); } catch (e) { /* menu not ready yet */ }
+}
+setTimeout(checkGifts, 2600);
+window.__checkGifts = checkGifts;
 window.__ukDay = ukDay;
 // your player ID (A-1, A-2 …): asked for once, the first time you go online or open the Store
 let idAsking = false;
@@ -163,7 +181,7 @@ function ensurePlayerId() {
   idAsking = true;
   claimPlayerId().then((id) => {
     idAsking = false;
-    if (id && !prefs.playerId && !prefs.owner) { prefs.playerId = id; savePrefs(); flash(`Your player ID: ${id}`, '#facc15', 3); try { if (menu.isOpen) menu.draw(); } catch (e) { /* not ready */ } }
+    if (id && !prefs.playerId && !prefs.owner) { prefs.playerId = id; savePrefs(); flash(`Your player ID: ${id}`, '#facc15', 3); try { if (menu.isOpen) menu.draw(); } catch (e) { /* not ready */ } checkGifts(); }
   });
 }
 function applyPrefs() {
@@ -197,7 +215,8 @@ const menu = new Menu(scene, {
     inVR: G.mode === 'vr',
     mapId: world.id, mapName: mapLabel(world.id),
     ball: prefs.ball, balls: [...BALLS, ...SHOP_BALLS.filter((b) => prefs.owned.balls.includes(b.id))], teams: TEAMS, name: prefs.name,
-    coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, badge: badgeOf(prefs.owner ? OWNER_ID : prefs.playerId), badgeOn: prefs.showBadge !== false, idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON,
+    coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, badge: badgeOf(prefs.owner ? OWNER_ID : prefs.playerId), badgeOn: prefs.showBadge !== false,
+    gift: prefs.giftShow && prefs.giftShow.length ? GIFTS.find((x) => x.id === prefs.giftShow[0]) || null : null, idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON,
     levels: DIFFICULTY,
     loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
@@ -222,6 +241,11 @@ const menu = new Menu(scene, {
     if (ok) { prefs.owner = true; giveOwnerEverything(); savePrefs(); applyPrefs(); }
     return ok;
   }),
+  closeGift: (wear) => {
+    const gf = GIFTS.find((x) => prefs.giftShow && x.id === prefs.giftShow[0]);
+    if (gf && wear) { const it = gf.items; if (it.hats && it.hats[0]) prefs.hat = it.hats[0]; if (it.boots && it.boots[0]) prefs.bootDesign = it.boots[0]; if (it.balls && it.balls[0]) prefs.ball = it.balls[0]; applyPrefs(); }
+    if (prefs.giftShow) prefs.giftShow.shift(); savePrefs();
+  },
   equipHat: (id) => { prefs.hat = id && prefs.owned.hats.includes(id) ? id : null; savePrefs(); },
   equipBoot: (id) => { if (prefs.owned.boots.includes(id)) { prefs.bootDesign = id; savePrefs(); applyPrefs(); } },
   // buy something in the Store: { ok } or { ok: false, reason }

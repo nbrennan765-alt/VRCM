@@ -368,6 +368,40 @@ export class Menu {
       }
     };
 
+    // GIFT (0.7): a present from the owner shows before the main menu
+    if (st.gift && this.screen === 'main' && !st.inMatch) this.screen = 'gift';
+    if (this.screen === 'gift') {
+      const gf = st.gift;
+      if (!gf) this.screen = 'main';
+      else {
+        const tt = performance.now() / 1000;
+        title('You got a gift!', 'Just for you');
+        // the card: a glowing gold edge
+        g.save(); g.shadowColor = 'rgba(250,204,21,0.6)'; g.shadowBlur = 30; g.fillStyle = 'rgba(0,0,0,0.3)'; round(g, 56, 168, CW - 112, 384, 28); g.fill(); g.restore();
+        g.lineWidth = 4; g.strokeStyle = '#facc15'; round(g, 56, 168, CW - 112, 384, 28); g.stroke();
+        // who it's from
+        text('FROM', 96, 210, 20, '#93c5fd', 'left', '800');
+        g.font = '900 40px sans-serif'; const nw = g.measureText(gf.from).width;
+        text(gf.from, 96, 252, 40, '#fff', 'left', '900');
+        if (gf.fromBadge) drawBadge(g, gf.fromBadge, 96 + nw + 16, 252, 34);
+        // the message, in big letters (up to 3 lines)
+        g.font = 'italic 800 36px sans-serif'; g.fillStyle = '#fde68a'; g.textAlign = 'left'; g.textBaseline = 'middle';
+        const lines = ['']; for (const w of `“${gf.message}”`.split(' ')) { const t = lines[lines.length - 1] ? lines[lines.length - 1] + ' ' + w : w; if (g.measureText(t).width < 450 || !lines[lines.length - 1]) lines[lines.length - 1] = t; else lines.push(w); }
+        lines.slice(0, 3).forEach((ln, i) => g.fillText(ln, 96, 318 + i * 46));
+        // the presents
+        const list = [...(gf.items.hats || []).map((id) => ['hats', id]), ...(gf.items.boots || []).map((id) => ['boots', id]), ...(gf.items.balls || []).map((id) => ['balls', id])];
+        list.slice(0, 3).forEach(([k, id], i) => {
+          const cx = CW - 160 - (list.length - 1 - i) * 190, cy = 334 + Math.sin(tt * 2 + i) * 6;
+          g.save(); g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, cx - 88, 214, 176, 230, 20); g.fill(); g.restore();
+          const it = k === 'boots' ? st.shopBoots.find((b) => b.id === id) : k === 'hats' ? st.shopHats.find((h) => h.id === id) : st.shopBalls.find((b) => b.id === id);
+          if (k === 'boots') drawBootIcon(g, it, cx, cy - 10, 170); else if (k === 'hats') drawHatIcon(g, id, cx, cy - 10, 150); else drawBallIcon(g, it, cx, cy - 10, 50);
+          textFit(it ? it.name : id, cx, 424, 160, 20, '#fff', 'center', '800');
+        });
+        text('Added to your Locker (boots, balls and hats)', 96, 518, 20, '#93c5fd', 'left', '600');
+        btn('Wear them now', CW - 56 - 320, CH - 104, 320, 72, () => { A.closeGift(true); this.go('main'); }, { primary: true, size: 28 });
+        btn('Thanks!', CW - 56 - 320 - 236, CH - 104, 220, 72, () => { A.closeGift(false); this.go('main'); }, { size: 28 });
+      }
+    }
     if (this.screen === 'main' && st.inMatch) {
       title('Match paused', `${st.inMatch}`);
       btn('Resume match', 56, 200, 440, 112, () => A.resume(), { primary: true });
