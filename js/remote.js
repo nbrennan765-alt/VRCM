@@ -30,8 +30,8 @@ const t1 = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quat
 const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 
 // name over their head, their player ID under it, and their BADGE (0.7: owner / content creator) in between
-function nameTag(text, sub, col) {
-  const badge = badgeOf(sub);
+function nameTag(text, sub, col, hide = false) {
+  const badge = hide ? null : badgeOf(sub);
   const c = document.createElement('canvas'); c.width = 512; c.height = badge ? 188 : 128;
   const g = c.getContext('2d');
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
@@ -78,7 +78,7 @@ export class RemotePlayer {
 
   // look: { name, pid, skin, boot, bootDesign, sock, hat }, kit: ONLINE_KITS[n] / PRACTICE_KIT
   setLook(look = {}, kit = PRACTICE_KIT) {
-    const key = JSON.stringify([look.name, look.pid, look.boot, look.bootDesign, look.sock, look.hat, kit.name]);
+    const key = JSON.stringify([look.name, look.pid, look.nb, look.boot, look.bootDesign, look.sock, look.hat, kit.name]);
     if (key === this.lookKey) return;
     this.lookKey = key;
     this.clear();
@@ -99,7 +99,7 @@ export class RemotePlayer {
     }
     this.legs = new LegRig({ sock: sockHex, shorts: kit.shorts, skin: skin.color.getHex() });
     this.group.add(this.legs.group);
-    this.tag = nameTag(look.name || 'Player', look.pid || '', kit.css || '#93c5fd');
+    this.tag = nameTag(look.name || 'Player', look.pid || '', kit.css || '#93c5fd', !!look.nb);   // (nb: they turned their badge off)
     this.group.add(this.tag);
     this.talk = talkIcon(); this.group.add(this.talk);
   }

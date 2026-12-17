@@ -1,25 +1,33 @@
 // ============================================================
 // badges.js — in-game badges (0.7)
 //   OWNER (red, gold crown): the owner, player ID A-0 (proved with the owner code).
-//   CONTENT CREATOR (blue, play button): player IDs the owner picks — add them to CREATORS.
+//   CONTENT CREATOR (play button) in 4 colours — GREY, BLUE, RED or GOLD: player IDs the owner
+//   picks, each with its colour — add them to CREATORS.
+//   Anyone with a badge can turn it off and on (Settings); when it's off nobody else sees it.
 // The badge comes from the player ID, so everyone sees the same badge on that player:
 // over their head online, in the room and voice-chat lists, and on their own menu.
 // ============================================================
 import { OWNER_ID } from './ids.js';
 
-// player IDs with the CONTENT CREATOR badge (e.g. 'B-4'). The owner decides who is on this list.
-export const CREATORS = [];
+// player IDs with a CONTENT CREATOR badge and its colour, e.g. { 'B-4': 'gold', 'C-2': 'grey' }.
+// The owner decides who is on this list (and which colour).
+export const CREATORS = {};
+export const CREATOR_COLOURS = ['grey', 'blue', 'red', 'gold'];
 
 export const BADGES = {
   owner: { label: 'OWNER', top: '#f43f5e', bottom: '#9f1239', edge: '#fecdd3', glow: 'rgba(225,29,72,0.8)', icon: 'crown' },
-  creator: { label: 'CONTENT CREATOR', top: '#60a5fa', bottom: '#1d4ed8', edge: '#bfdbfe', glow: 'rgba(59,130,246,0.8)', icon: 'play' },
+  creator_grey: { label: 'CONTENT CREATOR', top: '#a3a9b4', bottom: '#4b5563', edge: '#e5e7eb', glow: 'rgba(156,163,175,0.7)', icon: 'play' },
+  creator_blue: { label: 'CONTENT CREATOR', top: '#60a5fa', bottom: '#1d4ed8', edge: '#bfdbfe', glow: 'rgba(59,130,246,0.8)', icon: 'play' },
+  creator_red: { label: 'CONTENT CREATOR', top: '#f87171', bottom: '#b91c1c', edge: '#fecaca', glow: 'rgba(239,68,68,0.8)', icon: 'play' },
+  creator_gold: { label: 'CONTENT CREATOR', top: '#fde68a', bottom: '#d97706', edge: '#fffbeb', glow: 'rgba(250,204,21,0.9)', icon: 'play', ink: '#3b2203', shadow: 'rgba(255,255,255,0.35)' },
 };
 
 export function badgeOf(pid) {
   const id = String(pid || '').toUpperCase().trim();
   if (!id) return null;
   if (id === OWNER_ID) return 'owner';
-  if (CREATORS.includes(id)) return 'creator';
+  const col = CREATORS[id];
+  if (col) return 'creator_' + (CREATOR_COLOURS.includes(col) ? col : 'blue');
   return null;
 }
 
@@ -66,7 +74,7 @@ export function drawBadge(g, kind, x, y, h, align = 'left') {
   }
   // the words
   g.font = `900 ${Math.round(h * 0.52)}px sans-serif`; g.textAlign = 'left'; g.textBaseline = 'middle';
-  g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = h * 0.08; g.fillStyle = '#ffffff';
+  g.shadowColor = B.shadow || 'rgba(0,0,0,0.35)'; g.shadowBlur = h * 0.08; g.fillStyle = B.ink || '#ffffff';
   g.fillText(B.label, cx + s + h * 0.2, y + h * 0.03);
   g.restore();
   return w;

@@ -338,11 +338,11 @@ export class Menu {
       textFit(st.name || 'Player', x + 20, y + 27, st.badge === 'owner' ? 150 : 180, 26, '#fff', 'left', '800');
       const idTxt = `ID ${st.owner ? 'A-0' : st.playerId || 'pending'}`;
       text(idTxt, x + 20, y + 56, 18, '#93c5fd', 'left', '700');
+      g.save(); if (!st.badgeOn) g.globalAlpha = 0.35;   // (your badge is turned off: faded)
       if (st.badge === 'owner') drawBadge(g, 'owner', x + w - 18, y + 39, 34, 'right');   // (0.7) the red OWNER badge
-      else {
-        text(`🪙 ${st.coins}`, x + w - 20, y + 40, 28, '#facc15', 'right', '900');
-        if (st.badge) { g.font = '700 18px sans-serif'; drawBadge(g, st.badge, x + 20 + g.measureText(idTxt).width + 10, y + 56, 22); }
-      }
+      else if (st.badge) { g.font = '700 18px sans-serif'; drawBadge(g, st.badge, x + 20 + g.measureText(idTxt).width + 10, y + 56, 22); }
+      g.restore();
+      if (st.badge !== 'owner') text(`🪙 ${st.coins}`, x + w - 20, y + 40, 28, '#facc15', 'right', '900');
     };
     // a sideways row of cards: swipe it (hold the trigger and drag) or push the thumbstick left/right
     const carousel = (key, x, y, w, h, n, cardW, gap, card) => {
@@ -1215,7 +1215,11 @@ export class Menu {
     if (this.screen === 'settings') {
       title('Settings');
       text(`Player ID: ${st.playerId || 'pending'}`, CW - 60, 70, 26, '#e0e7ff', 'right', '800');
-      if (st.badge) drawBadge(g, st.badge, CW - 60, 108, 30, 'right');
+      if (st.badge) {
+        // (0.7) your badge, and a button to turn it off and on
+        g.save(); if (!st.badgeOn) g.globalAlpha = 0.35; const bw = drawBadge(g, st.badge, CW - 60, 108, 30, 'right'); g.restore();
+        btn(st.badgeOn ? 'Badge: On' : 'Badge: Off', CW - 60 - bw - 14 - 140, 86, 140, 44, () => A.toggleBadge(), { selected: st.badgeOn, size: 20 });
+      }
       text(st.playerId || st.owner ? '' : 'Getting your ID… (needs internet)', CW - 60, 104, 17, '#93c5fd', 'right', '400');
       // secret owner entrance: tap the Player ID 5 times quickly (no button, so nobody else knows)
       if (!st.owner) this.items.push({ x: CW - 460, y: 44, w: 410, h: 76, do: () => {

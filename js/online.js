@@ -225,14 +225,14 @@ export class Online {
 
   hello() {
     const me = this.h.me();
-    return { name: me.name, pid: me.pid, since: this.since, lobbyId: this.go && this.go.lobbyId || null, look: me.look,
+    return { name: me.name, pid: me.pid, nb: me.nb ? 1 : 0, since: this.since, lobbyId: this.go && this.go.lobbyId || null, look: me.look,
       map: this.phase === 'practice' ? this.mapNow() : undefined };
   }
 
   onHi(d, from) {
     if (!d || typeof d !== 'object') return;
     const known = this.info.has(from);
-    this.info.set(from, { name: String(d.name || 'Player').slice(0, 16), pid: String(d.pid || '').slice(0, 8), since: +d.since || 0, lobbyId: d.lobbyId || null, look: d.look || {} });
+    this.info.set(from, { name: String(d.name || 'Player').slice(0, 16), pid: String(d.pid || '').slice(0, 8), nb: !!d.nb, since: +d.since || 0, lobbyId: d.lobbyId || null, look: d.look || {} });
     if (!this.remotes.has(from)) this.remotes.set(from, new RemotePlayer(this.h.scene, from));
     this.refreshLook(from);
     if (this.voice) this.voice.setKey(from, this.info.get(from).pid || from);
@@ -255,7 +255,7 @@ export class Online {
     const i = this.info.get(id), r = this.remotes.get(id);
     if (!i || !r) return;
     const team = this.teamOf(id);
-    r.setLook({ ...i.look, name: i.name, pid: i.pid }, team >= 0 ? ONLINE_KITS[team] : PRACTICE_KIT);
+    r.setLook({ ...i.look, name: i.name, pid: i.pid, nb: i.nb }, team >= 0 ? ONLINE_KITS[team] : PRACTICE_KIT);
   }
 
   teamOf(id) { return this.gs && this.gs.teams && id in this.gs.teams ? this.gs.teams[id] : -1; }
@@ -566,8 +566,8 @@ export class Online {
   }
   roster() {
     const V = this.voice;
-    const list = [{ id: this.self, name: this.h.me().name, pid: this.h.me().pid, me: true }, ...[...this.info].map(([id, i]) => ({ id, name: i.name, pid: i.pid }))];
-    return list.map((p) => ({ ...p, team: this.teamOf(p.id), host: p.id === this.hostId(), badge: badgeOf(p.pid),
+    const list = [{ id: this.self, name: this.h.me().name, pid: this.h.me().pid, nb: this.h.me().nb, me: true }, ...[...this.info].map(([id, i]) => ({ id, name: i.name, pid: i.pid, nb: i.nb }))];
+    return list.map((p) => ({ ...p, team: this.teamOf(p.id), host: p.id === this.hostId(), badge: p.nb ? null : badgeOf(p.pid),
       key: p.pid || p.id, muted: !!(V && !p.me && V.isMuted(p.pid || p.id)), talking: !!(V && !p.me && V.talking(p.id)), hasVoice: !!(V && V.peers.has(p.id)) }));
   }
 }

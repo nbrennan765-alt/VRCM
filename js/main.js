@@ -197,7 +197,7 @@ const menu = new Menu(scene, {
     inVR: G.mode === 'vr',
     mapId: world.id, mapName: mapLabel(world.id),
     ball: prefs.ball, balls: [...BALLS, ...SHOP_BALLS.filter((b) => prefs.owned.balls.includes(b.id))], teams: TEAMS, name: prefs.name,
-    coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, badge: badgeOf(prefs.owner ? OWNER_ID : prefs.playerId), idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON,
+    coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, badge: badgeOf(prefs.owner ? OWNER_ID : prefs.playerId), badgeOn: prefs.showBadge !== false, idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON,
     levels: DIFFICULTY,
     loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
@@ -262,6 +262,8 @@ const menu = new Menu(scene, {
   leaveOnline: () => { online.leave(true); },
   // ---- voice chat ----
   toggleMic: () => { voice.setMic(!voice.micOn); },
+  // (0.7) turn your badge off and on: others see the change within a few seconds
+  toggleBadge: () => { prefs.showBadge = prefs.showBadge === false; savePrefs(); flash(prefs.showBadge ? 'Your badge is ON' : 'Your badge is OFF · nobody can see it', '#facc15', 2.5); },
   toggleMuteAll: () => { voice.setMuteAll(!voice.muteAll); },
   toggleMute: (key) => { voice.toggleMute(key); },
   setSock: (i) => { prefs.sock = i; savePrefs(); applyPrefs(); },
@@ -318,7 +320,7 @@ voice.setEnabled(prefs.voice !== false);
 var online = new Online({
   voice,
   scene, get ball() { return ball; }, get feet() { return feet; },
-  me: () => ({ name: prefs.name || 'Player', pid: prefs.owner ? OWNER_ID : (prefs.playerId || ''),
+  me: () => ({ name: prefs.name || 'Player', pid: prefs.owner ? OWNER_ID : (prefs.playerId || ''), nb: prefs.showBadge === false,
     look: { boot: prefs.boot, bootDesign: prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? prefs.bootDesign : null, sock: prefs.sock, hat: prefs.hat && prefs.owned.hats.includes(prefs.hat) ? prefs.hat : null } }),
   head: (out) => { rig.updateMatrixWorld(true); return camera.getWorldPosition(out); },
   headQuat: (out) => camera.getWorldQuaternion(out),
