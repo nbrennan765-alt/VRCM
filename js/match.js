@@ -1064,7 +1064,7 @@ export class Match {
   // dugout and the sub (one from the bench) runs on from the halfway line.
   trySubs() {
     const R = this.restart;
-    if (this.half !== 2 || this.so || this.finished || this.celeb || this.lastAttack || this.fight || !R || R.kind === 'penalty' || !(R.t > 1)) return;
+    if (this.half !== 2 || this.htBreak || this.so || this.finished || this.celeb || this.lastAttack || this.fight || !R || R.kind === 'penalty' || !(R.t > 1)) return;
     if (this.subCool > 0) { this.subCool -= 1 / 60; return; }
     for (let team = 0; team < 2; team++) {
       const plan = this.subPlan[team];
