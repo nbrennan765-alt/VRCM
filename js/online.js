@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import { openRoom } from './net.js';
 import { RemotePlayer, ONLINE_KITS, PRACTICE_KIT } from './remote.js';
 import { arenaGoal } from './arena.js';
+import { badgeOf } from './badges.js';
 
 export const MODES = { '1v1': 2, '2v2': 4, '3v3': 6 };
 export const REGIONS = { eu: 'Europe', na: 'North America' };
@@ -566,7 +567,7 @@ export class Online {
   roster() {
     const V = this.voice;
     const list = [{ id: this.self, name: this.h.me().name, pid: this.h.me().pid, me: true }, ...[...this.info].map(([id, i]) => ({ id, name: i.name, pid: i.pid }))];
-    return list.map((p) => ({ ...p, team: this.teamOf(p.id), host: p.id === this.hostId(),
+    return list.map((p) => ({ ...p, team: this.teamOf(p.id), host: p.id === this.hostId(), badge: badgeOf(p.pid),
       key: p.pid || p.id, muted: !!(V && !p.me && V.isMuted(p.pid || p.id)), talking: !!(V && !p.me && V.talking(p.id)), hasVoice: !!(V && V.peers.has(p.id)) }));
   }
 }

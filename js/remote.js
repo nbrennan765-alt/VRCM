@@ -13,6 +13,7 @@ import { makeBoot, paintBoot, ANKLE } from './feet.js';
 import { LegRig, legSizes } from './legrig.js';
 import { makeHat } from './hats.js';
 import { bootDesignById } from './shop.js';
+import { badgeOf, drawBadge } from './badges.js';
 
 // online kits (original VRCM colours): team 0 blue, team 1 red, practice white
 export const ONLINE_KITS = [
@@ -28,16 +29,23 @@ const FLIP = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI);
 const t1 = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
 const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 
+// name over their head, their player ID under it, and their BADGE (0.7: owner / content creator) in between
 function nameTag(text, sub, col) {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const badge = badgeOf(sub);
+  const c = document.createElement('canvas'); c.width = 512; c.height = badge ? 188 : 128;
   const g = c.getContext('2d');
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
   g.font = 'bold 54px sans-serif'; g.lineWidth = 10; g.strokeStyle = 'rgba(0,0,0,0.7)';
   g.strokeText(text, 256, 48); g.fillStyle = '#fff'; g.fillText(text, 256, 48);
-  g.font = 'bold 34px sans-serif'; g.lineWidth = 8; g.strokeText(sub, 256, 102); g.fillStyle = col; g.fillText(sub, 256, 102);
+  if (badge) drawBadge(g, badge, 256, 110, 50, 'center');
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.font = 'bold 34px sans-serif'; g.lineWidth = 8; g.strokeStyle = 'rgba(0,0,0,0.7)';
+  const sy = badge ? 164 : 102;
+  g.strokeText(sub, 256, sy); g.fillStyle = col; g.fillText(sub, 256, sy);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, transparent: true }));
-  s.scale.set(0.8, 0.2, 1);
+  s.scale.set(0.8, 0.8 * c.height / 512, 1);
+  s.userData.lift = badge ? 0.07 : 0;   // (a taller tag sits a little higher)
   return s;
 }
 
@@ -156,8 +164,9 @@ export class RemotePlayer {
       ups[side] = new THREE.Vector3(0, 1, 0).applyQuaternion(P[s].q).applyAxisAngle(new THREE.Vector3(1, 0, 0).applyQuaternion(P[s].q), 0.22);
     }
     this.legs.update(hips, ankles, ups, new THREE.Vector3(fx, 0, fz), S);
-    this.tag.position.set(P.h.x, P.h.y + 0.42, P.h.z);
-    if (this.talk) this.talk.position.set(P.h.x, P.h.y + 0.6, P.h.z);
+    const lift = this.tag.userData.lift || 0;
+    this.tag.position.set(P.h.x, P.h.y + 0.42 + lift, P.h.z);
+    if (this.talk) this.talk.position.set(P.h.x, P.h.y + 0.6 + lift * 2, P.h.z);
   }
 
   dispose() { this.clear(); this.scene.remove(this.group); }

@@ -17,6 +17,7 @@ const teamName = (id) => (teamById(id) || { name: id }).name;
 import { POSITIONS, ATTRS } from './career.js';
 import { formationOf, formationName } from './formations.js';
 import { TEAM_STYLES, TEAM_TRAITS } from './match.js';
+import { drawBadge, badgeWidth } from './badges.js';
 
 const CW = 1024, CH = 704;              // canvas pixels
 const PW = 1.5, PH = PW * CH / CW;      // panel size in metres
@@ -334,9 +335,14 @@ export class Menu {
       const w = 330, x = CW - 56 - w, y = 40;
       g.fillStyle = 'rgba(0,0,0,0.28)'; round(g, x, y, w, 78, 18); g.fill();
       g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 1.5; round(g, x, y, w, 78, 18); g.stroke();
-      textFit(st.name || 'Player', x + 20, y + 27, 180, 26, '#fff', 'left', '800');
-      text(`ID ${st.owner ? 'A-0 · Owner' : st.playerId || 'pending'}`, x + 20, y + 56, 18, st.owner ? '#facc15' : '#93c5fd', 'left', '700');
-      text(st.owner ? 'OWNER' : `🪙 ${st.coins}`, x + w - 20, y + 40, st.owner ? 24 : 28, '#facc15', 'right', '900');
+      textFit(st.name || 'Player', x + 20, y + 27, st.badge === 'owner' ? 150 : 180, 26, '#fff', 'left', '800');
+      const idTxt = `ID ${st.owner ? 'A-0' : st.playerId || 'pending'}`;
+      text(idTxt, x + 20, y + 56, 18, '#93c5fd', 'left', '700');
+      if (st.badge === 'owner') drawBadge(g, 'owner', x + w - 18, y + 39, 34, 'right');   // (0.7) the red OWNER badge
+      else {
+        text(`🪙 ${st.coins}`, x + w - 20, y + 40, 28, '#facc15', 'right', '900');
+        if (st.badge) { g.font = '700 18px sans-serif'; drawBadge(g, st.badge, x + 20 + g.measureText(idTxt).width + 10, y + 56, 22); }
+      }
     };
     // a sideways row of cards: swipe it (hold the trigger and drag) or push the thumbstick left/right
     const carousel = (key, x, y, w, h, n, cardW, gap, card) => {
@@ -445,8 +451,14 @@ export class Menu {
           text(head, x, 196, 22, css, 'left', '900');
           list.forEach((p, i) => {
             g.fillStyle = p.me ? 'rgba(253,224,71,0.16)' : 'rgba(255,255,255,0.08)'; round(g, x - 10, 214 + i * 48, 300, 42, 12); g.fill();
-            textFit(`${p.name}${p.me ? ' (you)' : ''}`, x + 4, 235 + i * 48, 190, 22, '#fff', 'left', '800');
-            text(`${p.pid || ''}${p.host ? ' · host' : ''}`, x + 282, 235 + i * 48, 16, '#93c5fd', 'right', '700');
+            if (p.badge) {   // (0.7) their badge instead of the ID
+              const bw = badgeWidth(g, p.badge, 22);
+              textFit(`${p.name}${p.me ? ' (you)' : ''}${p.host ? ' · host' : ''}`, x + 4, 235 + i * 48, 270 - bw, 22, '#fff', 'left', '800');
+              drawBadge(g, p.badge, x + 284, 235 + i * 48, 22, 'right');
+            } else {
+              textFit(`${p.name}${p.me ? ' (you)' : ''}`, x + 4, 235 + i * 48, 190, 22, '#fff', 'left', '800');
+              text(`${p.pid || ''}${p.host ? ' · host' : ''}`, x + 282, 235 + i * 48, 16, '#93c5fd', 'right', '700');
+            }
           });
         };
         if (teamsOn) { col(R.filter((p) => p.team === 0), 400, 'BLUE', '#60a5fa'); col(R.filter((p) => p.team === 1), 712, 'RED', '#f87171'); }
@@ -494,8 +506,8 @@ export class Menu {
         const x = 56 + (i >= 6 ? 472 : 0), y = 264 + (i % 6) * 54;
         g.fillStyle = p.talking ? 'rgba(74,222,128,0.28)' : 'rgba(255,255,255,0.08)'; round(g, x, y, 440, 48, 12); g.fill();
         if (p.talking) { g.fillStyle = '#4ade80'; g.beginPath(); g.arc(x + 20, y + 24, 8, 0, Math.PI * 2); g.fill(); }
-        textFit(p.name, x + 38, y + 25, 190, 22, '#fff', 'left', '800');
-        text(p.pid || '', x + 300, y + 25, 16, '#93c5fd', 'right', '700');
+        if (p.badge) { const bw = badgeWidth(g, p.badge, 20); textFit(p.name, x + 38, y + 25, 262 - bw, 22, '#fff', 'left', '800'); drawBadge(g, p.badge, x + 306, y + 25, 20, 'right'); }
+        else { textFit(p.name, x + 38, y + 25, 190, 22, '#fff', 'left', '800'); text(p.pid || '', x + 300, y + 25, 16, '#93c5fd', 'right', '700'); }
         btn(p.muted ? 'Muted' : 'Mute', x + 316, y + 5, 116, 38, () => A.toggleMute(p.key), { selected: p.muted, size: 18 });
       });
       text('Mutes are remembered (by player ID) for next time. Voices come from where each player is.', 58, 606, 17, '#93c5fd', 'left', '500');
@@ -1202,7 +1214,8 @@ export class Menu {
 
     if (this.screen === 'settings') {
       title('Settings');
-      text(`Player ID: ${st.playerId || 'pending'}${st.owner ? ' · Owner' : ''}`, CW - 60, 70, 26, st.owner ? '#facc15' : '#e0e7ff', 'right', '800');
+      text(`Player ID: ${st.playerId || 'pending'}`, CW - 60, 70, 26, '#e0e7ff', 'right', '800');
+      if (st.badge) drawBadge(g, st.badge, CW - 60, 108, 30, 'right');
       text(st.playerId || st.owner ? '' : 'Getting your ID… (needs internet)', CW - 60, 104, 17, '#93c5fd', 'right', '400');
       // secret owner entrance: tap the Player ID 5 times quickly (no button, so nobody else knows)
       if (!st.owner) this.items.push({ x: CW - 460, y: 44, w: 410, h: 76, do: () => {

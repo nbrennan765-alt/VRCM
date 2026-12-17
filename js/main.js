@@ -25,6 +25,7 @@ import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, BUNDLES, PAYMENTS_ON, l
 import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } from './ids.js';
 import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS, bubbleTexture } from './match.js';
 import { managerOf, buildManager, teamTalk, halfTimeTalk } from './managers.js';
+import { badgeOf } from './badges.js';
 import { Ceremony } from './ceremony.js';
 import { buildTunnel, TUNNEL } from './tunnel.js';
 import { pickRefKit } from './referee.js';
@@ -196,7 +197,7 @@ const menu = new Menu(scene, {
     inVR: G.mode === 'vr',
     mapId: world.id, mapName: mapLabel(world.id),
     ball: prefs.ball, balls: [...BALLS, ...SHOP_BALLS.filter((b) => prefs.owned.balls.includes(b.id))], teams: TEAMS, name: prefs.name,
-    coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON,
+    coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, badge: badgeOf(prefs.owner ? OWNER_ID : prefs.playerId), idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON,
     levels: DIFFICULTY,
     loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
     maps: MAPS.filter((m) => mapAvailable(m.id)),

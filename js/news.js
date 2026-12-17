@@ -13,6 +13,7 @@ export const NEWS = [
       'NEW TEAM TALKS: the manager says lots of different things before the match · about the opponent, the table, last week\'s result, derbies, cup ties, home or away, how they play, their danger man and you',
       'TRANSFER RUMOURS in FC News: clubs watching YOU when you play well (they often make an offer when the window opens), big clubs after top scorers, and clubs after your team-mates',
       'SUBSTITUTIONS: both managers make 3 changes in the second half (a losing team often makes one at half-time) · when the ball is out of play the fourth official holds up the board (red number off, green number on) · the player walks off to the dugout and the sub gets up off the bench and runs on wearing his own number',
+      'BADGES: a red OWNER badge with a gold crown, and a blue CONTENT CREATOR badge with a play button · they show over your head online, next to your name in the room and voice chat lists, and on your own menus',
       'FIGHTS: every 3rd career match (and every derby against your rivals) a bad foul turns into a fight · the two players go chest to chest, pushing and shoving, and team-mates from both sides run in (some pull them apart, some join in) · the managers shout at the ref, the crowd roars · the ref splits them up and shows the cards (sometimes a red!)',
     ],
   },
