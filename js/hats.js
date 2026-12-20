@@ -45,6 +45,11 @@ export function drawOG(g, cx, cy, s) {
 
 export const HAT_STYLES = {
   og: { camo: ['#141414', '#4b4b4b', '#e9e9e9', '#c8101b'], logo: true }, // black base + grey, white and lots of red
+  // 0.8
+  arcticcamo: { camo: ['#e2e8f0', '#f8fafc', '#94a3b8', '#bae6fd'] },
+  junglecamo: { camo: ['#1f3b1f', '#3f6212', '#65a30d', '#14532d'] },
+  sunsetcamo: { camo: ['#7c2d12', '#ea580c', '#f472b6', '#facc15'] },
+  nightcamo: { camo: ['#0b1020', '#1e293b', '#334155', '#22d3ee'] },
 };
 
 // 3D bucket hat (about head size: 0.2 m across the crown)

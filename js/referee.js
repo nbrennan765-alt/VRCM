@@ -44,7 +44,7 @@ class Official {
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
     this.cool = 0; this.jumpY = 0; this.phase = Math.random() * 6;
     const { arms } = this.mesh.userData;
-    this.elbows = arms.map((a) => a.children.find((c) => c.isGroup));
+    this.elbows = this.mesh.userData.elbows || arms.map((a) => a.children.find((c) => c.isGroup || c.isBone));
     this.queue = [];              // signals: [{ kind, dur, t, dir, card }]
     this.face = null;             // a point to look at (else the ball)
     if (holds) this.elbows[0].add(holds);   // whistle / flag in the RIGHT hand (arms[0] is the right arm)

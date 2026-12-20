@@ -6,6 +6,7 @@
 // height of contact and glancing touches (spin) all matter.
 // ============================================================
 import * as THREE from 'three';
+import { mergeByMaterial } from './merge.js';
 import { camoCanvas } from './hats.js';
 import { CONFIG, r01 } from './config.js';
 import { closestOnSegment } from './ball.js';
@@ -510,6 +511,7 @@ export function makeBoot(side) {
 
   // bigger boot overall, centred on the collider (scaled around the middle of the foot)
   body.scale.setScalar(BOOT_SCALE);
+  mergeByMaterial(body);   // (0.8) ~25 pieces → 6 meshes: your boots are always in view, so this matters
 
   const glow = new THREE.Mesh(
     new THREE.RingGeometry(0.16, 0.2, 24),

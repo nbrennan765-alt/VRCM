@@ -2,9 +2,18 @@
 // news.js — the version number and "What's new" for players.
 // Add the newest update at the TOP. Plain words, no code.
 // ============================================================
-export const VERSION = '0.7';
+export const VERSION = '0.8';
 
 export const NEWS = [
+  {
+    title: 'Version 0.8',
+    items: [
+      'SMOOTHER FRAME RATE: stadiums should stay much smoother (before, it dropped to 15–30 fps when you looked at the pitch) · every player is now drawn in one go instead of 42 separate pieces · the stadium lights, crowd rows, dugouts, trees and your own boots are batched together · a full match now draws about 150 things a frame instead of about 780',
+      'BETTER GRAPHICS: natural grass with a criss-cross mowing pattern like a real stadium · real-looking turf round the pitch · a starry night sky with the Milky Way · fabric on the kits · more athletic arms and legs',
+      'NEW GOALKEEPER GLOVES: a brand-new glove model · fitted cuff, a wrist strap with a VRCM tab, coloured fingertips, chevron stripes on the back and a shiny latex palm',
+      'STORE: a new GLOVES tab with 8 designs (Classic is free) · 6 new boots (Arctic, Mint, Sunset, Toxic, Royal, Lava) · 4 new balls (Neon, Ruby, Ocean, Sunset) · 4 new bucket hats (Arctic, Jungle, Sunset and Night Camo)',
+    ],
+  },
   {
     title: 'Version 0.7',
     items: [

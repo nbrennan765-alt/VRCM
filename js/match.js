@@ -12,6 +12,7 @@
 // ============================================================
 import { buildManager, buildDugout } from './managers.js';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Referees } from './referee.js';
 import { FORMATIONS } from './formations.js';
 import { CONFIG } from './config.js';
@@ -113,6 +114,16 @@ const clamp = THREE.MathUtils.clamp;
 // Built from smooth, rounded parts: head with hair, shirt with collar + sleeves + number
 // on the back, shorts, skin, striped socks, rounded boots. Skin tone and hair vary.
 const cap = (r, len, rs = 12) => new THREE.CapsuleGeometry(r, len, 6, rs);
+// 0.8: an athletic limb from y = top down to y = top − len: round ends, a muscle bulge (rMid) and a taper
+function limb(len, rTop, rMid, rBot, midAt = 0.35, top = 0.006, segs = 14) {
+  const pts = [], R = (t) => (t < midAt ? rTop + (rMid - rTop) * Math.sin((t / midAt) * Math.PI / 2)
+    : rBot + (rMid - rBot) * Math.cos(((t - midAt) / (1 - midAt)) * Math.PI / 2));
+  const yTop = top - rTop * 0.6, yBot = top - len + rBot * 0.6;
+  for (let i = 0; i <= 4; i++) { const a = (i / 4) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-4, rBot * Math.sin(a)), yBot - rBot * 0.6 * Math.cos(a))); }
+  for (let i = 1; i < 10; i++) { const t = 1 - i / 10; pts.push(new THREE.Vector2(R(t), yTop + (yBot - yTop) * t)); }
+  for (let i = 0; i <= 4; i++) { const a = Math.PI / 2 - (i / 4) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-4, rTop * Math.sin(a)), yTop + rTop * 0.6 * Math.cos(a))); }
+  return new THREE.LatheGeometry(pts, segs);
+}
 const down = (geo, len) => { geo.translate(0, -len / 2, 0); return geo; };
 const GEO = {
   // VRFS-style footballer: slim athletic body, baggy kit, chunky boots and hands, a face
@@ -124,16 +135,16 @@ const GEO = {
   vneck: (() => { const g = new THREE.BoxGeometry(0.018, 0.1, 0.012); return g; })(),
   shorts: (() => { const g = new THREE.CylinderGeometry(0.18, 0.205, 0.2, 20); g.scale(1, 1, 0.72); return g; })(),
   shortLeg: down(new THREE.CylinderGeometry(0.098, 0.112, 0.24, 14), 0.24),   // loose shorts
-  thigh: down(cap(0.066, 0.3), 0.42),
-  shin: down(new THREE.CylinderGeometry(0.064, 0.05, 0.4, 14), 0.4),          // socks pulled up to the knee
+  thigh: limb(0.432, 0.074, 0.078, 0.054, 0.3),                                 // 0.8: muscular thigh
+  shin: limb(0.4, 0.056, 0.066, 0.046, 0.3, 0.004),                              // socks pulled up to the knee (0.8: calf shape)
   sockTop: down(new THREE.CylinderGeometry(0.068, 0.066, 0.05, 14), 0.05),
   sockStripe: down(new THREE.CylinderGeometry(0.0665, 0.065, 0.022, 14), 0.022),
   boot: (() => { const g = cap(0.056, 0.2, 12); g.rotateX(Math.PI / 2); g.scale(1, 0.72, 1); g.translate(0, -0.035, 0.07); return g; })(), // chunky boot
   sole: (() => { const g = new THREE.BoxGeometry(0.1, 0.018, 0.29); g.translate(0, -0.07, 0.07); return g; })(),
   bootStripe: (() => { const g = new THREE.BoxGeometry(0.114, 0.012, 0.12); g.translate(0, -0.03, 0.04); return g; })(),
-  upperArm: down(cap(0.045, 0.22), 0.3),
+  upperArm: limb(0.31, 0.05, 0.053, 0.04, 0.4, 0.005),
   sleeve: down(new THREE.CylinderGeometry(0.08, 0.072, 0.22, 14), 0.22),       // loose sleeves to the elbow
-  foreArm: down(cap(0.038, 0.22), 0.28),
+  foreArm: limb(0.296, 0.044, 0.046, 0.032, 0.25, 0.008),
   hand: new THREE.SphereGeometry(0.052, 12, 10),
   glove: new THREE.SphereGeometry(0.078, 12, 10),
   neck: new THREE.CylinderGeometry(0.05, 0.058, 0.1, 12),
@@ -266,7 +277,9 @@ const SPRINT_MAX = 10;   // seconds an AI player can run flat out before he has 
 export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
   const root = new THREE.Group();
   const skin = opts.skin || SKINS[Math.floor(Math.random() * SKINS.length)];
-  const add = (parent, geo, mat, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); parent.add(o); return o; };
+  // (0.8) every part goes in `parts`; at the end they're baked into ONE skinned mesh (see bakePlayer)
+  const parts = [], torso = new THREE.Bone(); root.add(torso);
+  const add = (parent, geo, mat, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); parent.add(o); parts.push(o); return o; };
   const sockMat = opts.sock !== undefined ? sockMaterial(opts.sock, m.trim.color) : m.sock;
   // body (front of the player faces +z)
   add(root, GEO.chest, m.shirt, 0, 1.3, 0);
@@ -274,7 +287,7 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
   for (const sx of [-1, 1]) { const v = add(root, GEO.vneck, m.trim || WHITE, sx * 0.022, 1.565, 0.118); v.rotation.z = sx * 0.5; v.rotation.x = -0.25; }
   add(root, GEO.shorts, m.shorts, 0, 0.98, 0);
   add(root, GEO.neck, skin, 0, 1.63, 0);
-  const head = new THREE.Group(); head.position.y = 1.77; root.add(head);
+  const head = new THREE.Bone(); head.position.y = 1.77; root.add(head);
   add(head, GEO.head, skin).scale.set(0.93, 1.07, 1);
   if (!opts.hat) {
     const hair = add(head, GEO.hair, opts.hair || HAIRS[Math.floor(Math.random() * HAIRS.length)], 0, 0.012, -0.008);
@@ -291,34 +304,126 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
   // shirt numbers: big on the back, small on the front
   if (!opts.noNumber) {   // (referees have no numbers)
     const numTex = numberTex(opts.num ?? NUMBERS[slot] ?? slot + 1, m.ink, m.edge || 'rgba(0,0,0,0)');   // (opts.num: a sub's own number)
-    const num = new THREE.Mesh(GEO.numPlate, new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
-    num.position.set(0, 1.36, -0.148); num.rotation.y = Math.PI; root.add(num);
-    const nf = new THREE.Mesh(GEO.numFront, new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
-    nf.position.set(-0.075, 1.45, 0.143); root.add(nf);
+    // back + front numbers in one mesh (0.8: one draw call)
+    const back = GEO.numPlate.clone(); back.rotateY(Math.PI); back.translate(0, 1.36, -0.148);
+    const front = GEO.numFront.clone(); front.translate(-0.075, 1.45, 0.143);
+    const nums = new THREE.Mesh(mergeGeometries([back, front]), new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
+    back.dispose(); front.dispose(); nums.userData.ownGeo = true; root.add(nums);
   }
   const boot = opts.boot !== undefined ? new THREE.MeshStandardMaterial({ color: opts.boot, roughness: 0.4, envMapIntensity: 0.6 }) : BOOTS[Math.floor(Math.random() * BOOTS.length)];
   const legs = [], arms = [];
+  const bones = [torso, head], elbows = [];
   for (const s of [-1, 1]) {
-    const hip = new THREE.Group(); hip.position.set(s * 0.1, 0.95, 0); root.add(hip);
-    add(hip, GEO.shortLeg, m.shorts, 0, 0.06, 0);
-    add(hip, GEO.thigh, opts.trousers || skin);   // (managers: long trousers)
-    const knee = new THREE.Group(); knee.position.y = -0.44; hip.add(knee);
-    add(knee, GEO.shin, opts.trousers || sockMat);
-    add(knee, GEO.sockTop, opts.trousers || m.sockTop || sockMat, 0, 0.02, 0);   // turnover in the trim colour (the stripes are painted on)
-    const foot = new THREE.Group(); foot.position.y = -0.42; knee.add(foot);
-    add(foot, GEO.boot, boot); add(foot, GEO.sole, SOLE); add(foot, GEO.bootStripe, WHITE);
+    const hip = new THREE.Bone(); hip.position.set(s * 0.1, 0.95, 0); root.add(hip);
+    const knee = new THREE.Bone(); knee.position.y = -0.44; hip.add(knee);
+    const foot = new THREE.Bone(); foot.position.y = -0.42; knee.add(foot);
+    if (!opts.noLegs) {   // (online players: their legs come from their boots instead)
+      add(hip, GEO.shortLeg, m.shorts, 0, 0.06, 0);
+      add(hip, GEO.thigh, opts.trousers || skin);   // (managers: long trousers)
+      add(knee, GEO.shin, opts.trousers || sockMat);
+      add(knee, GEO.sockTop, opts.trousers || m.sockTop || sockMat, 0, 0.02, 0);   // turnover in the trim colour (the stripes are painted on)
+      add(foot, GEO.boot, boot); add(foot, GEO.sole, SOLE); add(foot, GEO.bootStripe, WHITE);
+    }
     legs.push({ hip, knee });
-    const sh = new THREE.Group(); sh.position.set(s * 0.24, 1.5, 0); root.add(sh);
+    const sh = new THREE.Bone(); sh.position.set(s * 0.24, 1.5, 0); root.add(sh);
     add(sh, GEO.sleeve, m.sleeve || m.shirt); add(sh, GEO.upperArm, opts.jacket || skin);   // (managers: long sleeves)
-    const elbow = new THREE.Group(); elbow.position.y = -0.3; elbow.rotation.x = -0.35; sh.add(elbow);
+    const elbow = new THREE.Bone(); elbow.position.y = -0.3; elbow.rotation.x = -0.35; sh.add(elbow);
+    bones.push(hip, knee, foot, sh, elbow); elbows.push(elbow);
     add(elbow, GEO.foreArm, opts.jacket || (gk ? (m.shoulders || m.shirt) : skin));
     add(elbow, gk ? GEO.glove : GEO.hand, gk ? GK_GLOVE : skin, 0, -0.3, 0);
     sh.rotation.z = s * 0.1; arms.push(sh);
   }
   // soft shadow on the grass under the player
-  const sh = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.012; root.add(sh);
-  root.userData = { legs, arms, head };
+  if (!opts.noShadow) { const sh = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.012; root.add(sh); }   // (match players: one shared shadow mesh, see Match.drawShadows)
+  root.userData = { legs, arms, head, elbows };
+  bakePlayer(root, parts, torso, bones);
   return root;
+}
+
+// ---------- 0.8: ONE MESH PER PLAYER (the frame-rate fix) ----------
+// A player used to be ~42 separate meshes = 42 draw calls; a full match was ~700 a frame (twice in VR),
+// so the headset fell to 15–30 fps whenever players were in view (and went back to 72 looking down).
+// Now all the parts are baked into ONE skinned mesh: the joints that move (hips, knees, shoulders, head…)
+// are bones, so every animation works exactly as before, and the kit pictures (shirt, sleeves, shorts,
+// socks) are packed into one picture per kit (an atlas). Plain-coloured parts (skin, hair, boots, eyes…)
+// use a white spot in the atlas and get their colour from the vertices.
+// A player is now 3 draw calls: body, numbers, shadow.
+const ATLAS_W = 1024, ATLAS_H = 512, PAD = 4;
+const ATLAS_SLOTS = [[0, 0, 512, 512], [512, 0, 256, 256], [768, 0, 256, 256], [512, 256, 256, 256], [768, 256, 128, 128], [896, 256, 128, 128], [768, 384, 128, 128]];
+const ATLAS_WHITE = [(896 + 64) / ATLAS_W, 1 - (384 + 64) / ATLAS_H];   // the white corner (896..1024, 384..512)
+const atlasCache = new WeakMap();   // kit's first texture → Map(list of textures → { mat, regions })
+function atlasFor(maps) {
+  const key = maps.map((t) => t.uuid).join('|'), anchor = maps[0] || WHITE;
+  let byKey = atlasCache.get(anchor);
+  if (!byKey) { byKey = new Map(); atlasCache.set(anchor, byKey); }
+  if (byKey.has(key)) return byKey.get(key);
+  const c = document.createElement('canvas'); c.width = ATLAS_W; c.height = ATLAS_H;
+  const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, ATLAS_W, ATLAS_H);
+  const regions = new Map();
+  maps.slice(0, ATLAS_SLOTS.length).forEach((t, i) => {
+    const [x, y, w, h] = ATLAS_SLOTS[i], img = t.image, off = t.wrapS === THREE.RepeatWrapping ? (t.offset.x % 1 + 1) % 1 : 0;
+    if (off) {   // the texture was turned round the body (offset): bake that in
+      const sx = Math.round(off * img.width), wa = w * (img.width - sx) / img.width;
+      g.drawImage(img, sx, 0, img.width - sx, img.height, x, y, wa, h);
+      if (sx > 0) g.drawImage(img, 0, 0, sx, img.height, x + wa, y, w - wa, h);
+    } else g.drawImage(img, x, y, w, h);
+    // (0.8) a fine fabric weave on the kit, so shirts and shorts don't look like plastic up close
+    g.save(); g.fillStyle = fabricPattern(g); g.fillRect(x, y, w, h); g.restore();
+    regions.set(t, { u0: (x + PAD) / ATLAS_W, du: (w - 2 * PAD) / ATLAS_W, v0: 1 - (y + h - PAD) / ATLAS_H, dv: (h - 2 * PAD) / ATLAS_H });
+  });
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const out = { mat: new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.66, envMapIntensity: 0.45 }), regions };
+  byKey.set(key, out);
+  return out;
+}
+let _fabric = null;
+function fabricPattern(g) {
+  if (!_fabric) {
+    const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d');
+    for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) {
+      const k = ((i + j) % 4 < 2 ? 1 : -1) * 0.05 + (Math.random() - 0.5) * 0.05;   // little diagonal weave + noise
+      x.fillStyle = k > 0 ? `rgba(255,255,255,${k.toFixed(3)})` : `rgba(0,0,0,${(-k).toFixed(3)})`; x.fillRect(i, j, 1, 1);
+    }
+    _fabric = c;
+  }
+  return g.createPattern(_fabric, 'repeat');
+}
+function bakePlayer(root, parts, torso, bones) {
+  root.updateMatrixWorld(true);
+  const maps = [];
+  for (const p of parts) { const t = p.material.map; if (t && t.image && !maps.includes(t)) maps.push(t); }
+  const A = atlasFor(maps), geos = [];
+  for (const p of parts) {
+    const bone = p.parent === root ? torso : p.parent, bi = bones.indexOf(bone);
+    const geo = p.geometry.clone();
+    geo.applyMatrix4(p.matrixWorld);   // (the root is at the origin while it's built)
+    const n = geo.attributes.position.count, uv = geo.attributes.uv, R = p.material.map ? A.regions.get(p.material.map) : null;
+    for (let i = 0; i < n; i++) {
+      if (R) uv.setXY(i, R.u0 + Math.min(1, Math.max(0, uv.getX(i))) * R.du, R.v0 + Math.min(1, Math.max(0, uv.getY(i))) * R.dv);
+      else uv.setXY(i, ATLAS_WHITE[0], ATLAS_WHITE[1]);
+    }
+    const col = new Float32Array(n * 3), c = p.material.color || new THREE.Color(1, 1, 1);
+    for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) { si[i * 4] = Math.max(0, bi); sw[i * 4] = 1; }
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv', 'color', 'skinIndex', 'skinWeight'].includes(k)) geo.deleteAttribute(k);
+    geos.push(geo.index ? geo : geo);
+    p.parent.remove(p);
+  }
+  // all indexed or none (mergeGeometries needs them the same)
+  const anyIndexed = geos.some((g) => g.index), allIndexed = geos.every((g) => g.index);
+  const list = anyIndexed && !allIndexed ? geos.map((g) => (g.index ? g.toNonIndexed() : g)) : geos;
+  const merged = mergeGeometries(list, false);
+  geos.forEach((g) => g.dispose()); if (list !== geos) list.forEach((g) => g.dispose());
+  const body = new THREE.SkinnedMesh(merged, A.mat);
+  body.userData.ownGeo = true;
+  root.add(body);
+  root.updateMatrixWorld(true);
+  body.bind(new THREE.Skeleton(bones));
+  root.userData.body = body;
 }
 const SHADOW_GEO = new THREE.CircleGeometry(0.5, 24);
 const SHADOW_MAT = (() => {
@@ -348,7 +453,7 @@ export function bubbleTexture(text, good = false) {
 }
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
-const _fightT = new THREE.Vector3();
+const _fightT = new THREE.Vector3(), _shM = new THREE.Matrix4();
 
 export class Match {
   // opts: { scene, teams:[clubA, clubB], kits:[kitA, kitB], strengths:[sA, sB], userSlot, minutes, homeIs: 0|1, onGoal, onWhistle }
@@ -387,7 +492,7 @@ export class Match {
         const s = opts.strengths[team] + (opts.offsets ? opts.offsets[team][slot] : rnd(-3, 3));
         // difficulty: how sharp the OTHER team is (and on Beginner your teammates are solid)
         const ai = (opts.ai || DIFFICULTY.expert)[team === 0 ? 'mine' : 'theirs'];
-        const mesh = buildPlayer(slot === 0 ? gkMats[team] : mats[team], slot, slot === 0);
+        const mesh = buildPlayer(slot === 0 ? gkMats[team] : mats[team], slot, slot === 0, { noShadow: true });
         this.group.add(mesh);
         const p = { team, slot, line: this.form[team][slot].line, gk: slot === 0, mesh, skill: s, ai, rating: opts.ratings ? opts.ratings[team][slot] : Math.round(s),
           // speed in line with your own jog 3.6 / sprint ~6 m/s
@@ -449,6 +554,7 @@ export class Match {
     // shared materials (skins, hair, boots…) stay; per-kit + number materials are freed
     const shared = new Set([...SKINS, ...HAIRS, ...BOOTS, WHITE, SOLE, GK_GLOVE, SHADOW_MAT, EYE_W, EYE_P, BROW]);
     this.group.traverse((o) => {
+      if (o.userData && o.userData.ownGeo) { o.geometry.dispose(); if (o.skeleton) o.skeleton.dispose(); }
       if (!o.material) return;
       for (const mt of Array.isArray(o.material) ? o.material : [o.material]) if (!shared.has(mt)) { mt.map?.dispose(); mt.dispose?.(); }
     });
@@ -1058,6 +1164,15 @@ export class Match {
     p.wallPos = null; p.fallT = 0; p.mesh.rotation.x = 0;
     this.leaving.push({ p, to: new THREE.Vector3(clamp(p.pos.x, -L / 2 + 2, L / 2 - 2), 0, Math.sign(p.pos.z || 1) * (W / 2 + 5)) });
   }
+  // (0.8) all the players' shadows in ONE mesh (instanced): one draw call instead of one per player
+  drawShadows() {
+    if (!this.shadowMesh) { this.shadowMesh = new THREE.InstancedMesh(SHADOW_GEO, SHADOW_MAT, 40); this.shadowMesh.frustumCulled = false; this.group.add(this.shadowMesh); }
+    const S = this.shadowMesh; let k = 0;
+    const put = (o) => { if (k >= 40 || !o || !o.visible) return; _shM.makeRotationX(-Math.PI / 2); _shM.setPosition(o.position.x, 0.012, o.position.z); S.setMatrixAt(k++, _shM); };
+    for (const p of this.players) put(p.mesh);
+    for (const o of this.leaving) put(o.p.mesh);
+    S.count = k; S.instanceMatrix.needsUpdate = true;
+  }
   // ---------- SUBSTITUTIONS (0.7) ----------
   // When the ball is out of play in the second half, a manager can make a change: the fourth
   // official holds up the board (red number off, green number on), the player walks off to the
@@ -1090,7 +1205,7 @@ export class Match {
     const ghost = { ...p, pos: p.pos.clone(), vel: p.vel.clone(), emote: null, fallT: 0, wallPos: null };
     this.leaving.push({ p: ghost, to: new THREE.Vector3(home * 0.35, 0, -(W / 2 + 1.2)), sub: true });
     // the sub: a new player (his own number) in the same position, fresh legs
-    const mesh = buildPlayer(this.mats[team], p.slot, false, { num });
+    const mesh = buildPlayer(this.mats[team], p.slot, false, { num, noShadow: true });
     this.group.add(mesh);
     p.mesh = mesh; p.num = num; p.subOn = true; p.yellows = 0; p.cool = 0.5; p.wallPos = null;
     p.pos.set(home * 0.35 + (team ? 1.2 : -1.2), 0, -(W / 2) + 0.4); p.vel.set(0, 0, 0); mesh.position.copy(p.pos);
@@ -1293,8 +1408,8 @@ export class Match {
   // ---------- main update (call before ball physics) ----------
   update(dt, ball, user, time) {
     this.lastUser = user; this.ballRef = ball;
-    if (this.finished) { this.ref.update(dt, ball, user); this.updateManagers(dt, ball); this.applyMoods(dt); return; }
-    if (this.so) { this.shootout(dt, ball, user, time); return; }
+    if (this.finished) { this.ref.update(dt, ball, user); this.updateManagers(dt, ball); this.applyMoods(dt); this.drawShadows(); return; }
+    if (this.so) { this.shootout(dt, ball, user, time); this.drawShadows(); return; }
     this.msgT = Math.max(0, this.msgT - dt);
     this.callT = Math.max(0, (this.callT || 0) - dt);
     // clock (stops during kick-off waits)
@@ -1389,6 +1504,7 @@ export class Match {
     if (this.celeb) this.celeb.t += dt;
     if (this.fight) this.fightUpdate(dt);
     this.trySubs();
+    this.drawShadows();
     for (const p of this.players) {
       p.cool = Math.max(0, p.cool - dt); p.receiveT = Math.max(0, (p.receiveT || 0) - dt);
       // jumping (headers): count down the jump

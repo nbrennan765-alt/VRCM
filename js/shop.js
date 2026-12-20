@@ -20,6 +20,13 @@ export const SHOP_BOOTS = [
   { id: 'galaxy', name: 'Galaxy', price: 800, upper: 0x4c1d95, accent: 0x22d3ee, panel: 0x7c3aed, plate: 0x0f172a },
   { id: 'midnight', name: 'Midnight Gold', price: 1000, upper: 0x111111, accent: 0xfacc15, panel: 0x262626, plate: 0xca8a04 },
   { id: 'chrome', name: 'Chrome', price: 1500, upper: 0xcbd5e1, accent: 0x111111, panel: 0x94a3b8, plate: 0x334155 },
+  // 0.8
+  { id: 'arctic', name: 'Arctic', price: 400, upper: 0xf8fafc, accent: 0x64748b, panel: 0xcbd5e1, plate: 0xe2e8f0 },
+  { id: 'mint', name: 'Mint', price: 450, upper: 0xa7f3d0, accent: 0x0f766e, panel: 0x5eead4, plate: 0x134e4a },
+  { id: 'sunset', name: 'Sunset', price: 500, upper: 0xfb923c, accent: 0xf472b6, panel: 0xc2410c, plate: 0x1f2937 },
+  { id: 'toxic', name: 'Toxic', price: 550, upper: 0x111111, accent: 0x84cc16, panel: 0x1a2e05, plate: 0x84cc16 },
+  { id: 'royal', name: 'Royal', price: 650, upper: 0x1d4ed8, accent: 0xfacc15, panel: 0x1e3a8a, plate: 0x0f172a },
+  { id: 'lava', name: 'Lava', price: 750, upper: 0x1c1917, accent: 0xf97316, panel: 0x7c2d12, plate: 0xea580c },
   // OG Bundle only (not sold for coins)
   { id: 'ogboot', name: 'OG Camo', bundle: 'og', upper: 0x4b4b4b, accent: 0xc8101b, panel: 0x141414, plate: 0x141414, pattern: 'ogcamo' },
 ];
@@ -29,6 +36,11 @@ export const SHOP_BALLS = [
   { id: 'golden', name: 'Golden', desc: 'Gold & black', price: 700, base: '#facc15', panel: '#111111', seam: '#854d0e' },
   { id: 'galaxyball', name: 'Galaxy', desc: 'Space purple', price: 600, base: '#312e81', panel: '#0f172a', seam: '#6366f1', accent: '#22d3ee' },
   { id: 'frost', name: 'Frost', desc: 'White & ice blue', price: 400, base: '#f8fafc', panel: '#38bdf8', seam: '#cbd5e1', accent: '#e0f2fe' },
+  // 0.8
+  { id: 'neonball', name: 'Neon', desc: 'Lime & black', price: 450, base: '#d9ff1f', panel: '#111111', seam: '#4d7c0f' },
+  { id: 'ruby', name: 'Ruby', desc: 'White & ruby red', price: 500, base: '#f8fafc', panel: '#be123c', seam: '#881337', accent: '#fda4af' },
+  { id: 'ocean', name: 'Ocean', desc: 'Sea blue', price: 550, base: '#0ea5e9', panel: '#0c4a6e', seam: '#082f49', accent: '#7dd3fc' },
+  { id: 'sunsetball', name: 'Sunset', desc: 'Orange, pink & gold', price: 600, base: '#fb923c', panel: '#db2777', seam: '#7c2d12', accent: '#fde047' },
   // OG Bundle only (not sold for coins)
   { id: 'ogball', name: 'OG Ball', desc: 'OG camo · red', bundle: 'og', base: '#e9e9e9', panel: '#c8101b', seam: '#141414', pattern: 'ogcamo' },
 ];
@@ -37,7 +49,26 @@ export const SHOP_BALLS = [
 export const SHOP_HATS = [
   // LIMITED: only for the first players (IDs before K-1). The owner always gets it.
   { id: 'og', name: 'OG Bucket Hat', desc: 'Red camo · OG crown', price: 500, until: 'K-1' },
+  // 0.8: more bucket hats
+  { id: 'arcticcamo', name: 'Arctic Camo', desc: 'White & ice camo', price: 350 },
+  { id: 'junglecamo', name: 'Jungle Camo', desc: 'Green camo', price: 350 },
+  { id: 'sunsetcamo', name: 'Sunset Camo', desc: 'Orange & pink camo', price: 400 },
+  { id: 'nightcamo', name: 'Night Camo', desc: 'Dark camo · cyan', price: 450 },
 ];
+
+// 0.8: goalkeeper GLOVE designs (the Classic pair is free). Colours: latex palm, backhand, accent
+// (fingertips + stripes), cuff, wrist strap, and the ink of the VRCM tab.
+export const SHOP_GLOVES = [
+  { id: 'classic', name: 'Classic', price: 0, free: true, latex: '#cfd4dc', back: '#15161a', accent: '#d4a017', cuff: '#202329', strap: '#d4a017', ink: '#111111' },
+  { id: 'neonglove', name: 'Neon Grip', price: 300, latex: '#eef2e4', back: '#0f1115', accent: '#c6ff1a', cuff: '#16181c', strap: '#c6ff1a', ink: '#111111' },
+  { id: 'iceglove', name: 'Ice', price: 350, latex: '#f1f5f9', back: '#e0f2fe', accent: '#0ea5e9', cuff: '#0c4a6e', strap: '#38bdf8', ink: '#0c4a6e' },
+  { id: 'pinkglove', name: 'Pink Flash', price: 450, latex: '#fdf2f8', back: '#f472b6', accent: '#ffffff', cuff: '#831843', strap: '#be185d', ink: '#ffffff' },
+  { id: 'infernoglove', name: 'Inferno', price: 450, latex: '#e5e7eb', back: '#b91c1c', accent: '#facc15', cuff: '#111111', strap: '#ef4444', ink: '#ffffff' },
+  { id: 'galaxyglove', name: 'Galaxy', price: 600, latex: '#ede9fe', back: '#3b0764', accent: '#22d3ee', cuff: '#1e1b4b', strap: '#7c3aed', ink: '#ffffff' },
+  { id: 'goldglove', name: 'Midnight Gold', price: 1000, latex: '#fef3c7', back: '#111111', accent: '#facc15', cuff: '#111111', strap: '#ca8a04', ink: '#111111' },
+  { id: 'chromeglove', name: 'Chrome', price: 1500, latex: '#f8fafc', back: '#cbd5e1', accent: '#111111', cuff: '#334155', strap: '#94a3b8', ink: '#111111' },
+];
+export const gloveById = (id) => SHOP_GLOVES.find((g) => g.id === id) || SHOP_GLOVES[0];
 
 // Bundles: real-money packs. Price shown in your currency (£ in the UK, € in Europe, $ elsewhere).
 export const BUNDLES = [

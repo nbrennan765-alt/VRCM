@@ -13,6 +13,8 @@
 // just: remove the old group, build the new one.
 // ============================================================
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeByMaterial } from './merge.js';
 import { bootModel } from './feet.js';
 import { makeHat } from './hats.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
@@ -73,6 +75,8 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     for (const side of [-1, 1]) ctx.colliders.push(...buildGoal(group, side));
     ctx.targets = buildTargets(group, 1);
   }
+  if (group.userData.scenery) mergeByMaterial(group.userData.scenery);   // (0.8: trees, posts, pylons → a few meshes)
+  batchSprites(group);   // (0.8: hundreds of glowing lights → a few draw calls)
   // the crowd gently bounces, and jumps up and down when a goal goes in.
   // AWAY FANS (career): jump about with arms up when THEIR team scores; hands on heads / arms
   // crossed when the home team scores.
@@ -129,7 +133,7 @@ function stadium(scene, ctx) {
   scene.fog = new THREE.Fog(0x0b1222, 160, 420);
   nightLights(g);
   g.add(skyDome(nightSky()));
-  buildPitch(g, { c1: '#2a7a20', c2: '#318828', apron: 0x236c1b, apronSize: 160 });
+  buildPitch(g, { c1: '#2c7323', c2: '#378330', apron: 0x236c1b, apronSize: 160 });
   buildBoards(g, [['#3b82f6', 'VRCM'], ['#f8fafc', 'KICKSTART'], ['#22d3ee', 'NORTHFIELD'], ['#ef4444', 'GOLDEN GOAL'], ['#a3e635', 'PITCHSIDE'], ['#f8fafc', 'U19 LEAGUE']]);
   const bowl = { A: L / 2 + 12, B: W / 2 + 12, N: 6 };
   ctx.crowd = 1;
@@ -192,7 +196,7 @@ function homeGround(scene, ctx, venue) {
   const seat = mix(team.c1, '#000000', team.c1 === '#ffffff' ? 0.15 : 0.35);
   const fill = tier === 'elite' ? 0.97 : tier === 'big' ? 0.93 : tier === 'mid' ? 0.88 : 0.7;
   const crowdOpts = { fill, seat };
-  const stripes = [['#2a7a20', '#318828'], ['#2b7d23', '#358f2b'], ['#287520', '#2f8426']][hsh % 3];
+  const stripes = [['#2c7323', '#378330'], ['#2e7626', '#3a8833'], ['#2a6f22', '#35802e']][hsh % 3];   // (0.8: deeper, more natural greens)
   const ads = [['#f8fafc', team.short + ' · HOME'], ['#22d3ee', 'VRCM'], ['#f8fafc', 'KICKSTART'], ['#fde047', 'GOLDEN GOAL'], ['#a3e635', 'PITCHSIDE'], ['#f8fafc', team.name.toUpperCase()]];
   const dark = new THREE.MeshLambertMaterial({ color: 0x15171d, side: THREE.DoubleSide });
   const concrete = new THREE.MeshLambertMaterial({ color: 0x3a3e47, side: THREE.DoubleSide });
@@ -382,7 +386,7 @@ function starter(scene, ctx) {
   scene.fog = new THREE.Fog(0x14285e, 170, 420);
   nightLights(g);
   g.add(skyDome(blueNightSky()));
-  buildPitch(g, { c1: '#2a7a20', c2: '#318828', apron: 0x236c1b, apronSize: 160 });
+  buildPitch(g, { c1: '#2c7323', c2: '#378330', apron: 0x236c1b, apronSize: 160 });
   buildBoards(g, [['#3b82f6', 'VRCM'], ['#f8fafc', 'TRAINING'], ['#22d3ee', 'VRCM ACADEMY'], ['#ef4444', 'KICKSTART'], ['#a3e635', 'PITCHSIDE'], ['#f8fafc', 'U19 LEAGUE']]);
   const bowl = { A: L / 2 + 12, B: W / 2 + 12, N: 6 };
   const dark = new THREE.MeshLambertMaterial({ color: 0x15171d, side: THREE.DoubleSide });
@@ -895,8 +899,8 @@ function christmas(scene, ctx) {
   g.add(loft(bowl, [[6, 18], [6, 17.3]], snowRoof));   // snowy lip
   // twinkling festive lights: a ring under the roof + a garland along the front of the stand
   const cols = [0xff4d4d, 0x4dff88, 0xffd166, 0x7ab8ff];
-  const ring = lightRing(g, bowl, 6.2, 17.0, 110, (i) => cols[i % 4], 3.2, true);
-  const garland = lightRing(g, bowl, -0.1, 1.55, 260, (i) => cols[(i + 2) % 4], 0.9, true);
+  const ring = twinkleRing(g, bowl, 6.2, 17.0, 110, (i) => cols[i % 4], 3.2, 2.2, 1.7, 0.55, 0.45);
+  const garland = twinkleRing(g, bowl, -0.1, 1.55, 260, (i) => cols[(i + 2) % 4], 0.9, 3.1, 2.3, 0.5, 0.5);
   // icicles hanging from the roof lip + warm floodlights
   icicles(g, bowl, 6.05, 17.3);
   floodlights(g, bowl, 7.5, 16.4, 20, 0xfff0d8, false);
@@ -913,8 +917,7 @@ function christmas(scene, ctx) {
   const bulbs = [...t1, ...t2];
   ctx.updaters.push((dt) => {
     t += dt;
-    ring.forEach((sp, i) => { sp.material.opacity = 0.55 + 0.45 * Math.sin(t * 2.2 + i * 1.7); });
-    garland.forEach((sp, i) => { sp.material.opacity = 0.5 + 0.5 * Math.sin(t * 3.1 + i * 2.3); });
+    ring.tick(t); garland.tick(t);   // (0.8: the twinkle is worked out on the graphics chip)
     bulbs.forEach((m, i) => { m.color.setScalar(0.55 + 0.45 * Math.sin(t * 2.6 + i * 1.3)).multiply(m.userData.base); });
   });
   // snow: the ball is orange, rolls slower and bounces less
@@ -1068,14 +1071,35 @@ function skyDome(tex) {
   return sky;
 }
 function nightSky(festive = false) {
-  const { c, g } = hi(512, 512);
-  const grd = g.createLinearGradient(0, 0, 0, 512);
+  // (0.8) sharper and much richer: lots of small stars of different brightness (a few tinted), a faint
+  // Milky Way band, and the glow of the stadium lights on the haze at the horizon
+  const W2 = 2048, H2 = 1024, { c, g } = hi(W2, H2);
+  const grd = g.createLinearGradient(0, 0, 0, H2);
   if (festive) { grd.addColorStop(0, '#050a1f'); grd.addColorStop(0.4, '#0d1a40'); grd.addColorStop(0.5, '#25336a'); grd.addColorStop(1, '#0a1026'); }
-  else { grd.addColorStop(0, '#02040a'); grd.addColorStop(0.35, '#060b18'); grd.addColorStop(0.48, '#14233f'); grd.addColorStop(0.52, '#0e1830'); grd.addColorStop(1, '#05070e'); }
-  g.fillStyle = grd; g.fillRect(0, 0, 512, 512);
-  g.fillStyle = 'rgba(255,255,255,0.6)';
-  for (let i = 0; i < (festive ? 220 : 80); i++) g.fillRect(Math.random() * 512, Math.random() * 200, 1.2, 1.2);
-  return canvasTex(c);
+  else { grd.addColorStop(0, '#02040b'); grd.addColorStop(0.3, '#050a17'); grd.addColorStop(0.44, '#0c1730'); grd.addColorStop(0.5, '#1c2c4c'); grd.addColorStop(0.53, '#101b33'); grd.addColorStop(1, '#05070e'); }
+  g.fillStyle = grd; g.fillRect(0, 0, W2, H2);
+  // Milky Way: a soft band of light across the sky
+  for (let i = 0; i < 90; i++) {
+    const t = i / 90, x = t * W2, y = H2 * (0.12 + 0.2 * Math.sin(t * Math.PI * 2 + 0.7)) + (Math.random() - 0.5) * 60, r = 40 + Math.random() * 90;
+    const rg = g.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, `rgba(170,180,230,${0.035 + Math.random() * 0.03})`); rg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  const star = (x, y, r, a, col) => { g.fillStyle = col.replace('A', a.toFixed(2)); g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+  const n = festive ? 1600 : 1300;
+  for (let i = 0; i < n; i++) {
+    const y = Math.pow(Math.random(), 1.4) * H2 * 0.46, x = Math.random() * W2, b = Math.random();
+    const col = b > 0.97 ? 'rgba(255,214,170,A)' : b > 0.94 ? 'rgba(180,205,255,A)' : 'rgba(255,255,255,A)';
+    star(x, y, 0.5 + Math.pow(Math.random(), 3) * 1.4, 0.25 + Math.random() * 0.6, col);
+  }
+  // a few bright ones with a soft glow
+  for (let i = 0; i < 26; i++) {
+    const x = Math.random() * W2, y = Math.random() * H2 * 0.4, rg = g.createRadialGradient(x, y, 0, x, y, 7);
+    rg.addColorStop(0, 'rgba(255,255,255,0.9)'); rg.addColorStop(0.3, 'rgba(220,230,255,0.25)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = rg; g.fillRect(x - 7, y - 7, 14, 14);
+  }
+  const t = canvasTex(c); t.anisotropy = 4;
+  return t;
 }
 function daySky() {
   const { c, g } = hi(1024, 512);
@@ -1093,6 +1117,48 @@ function daySky() {
   }
   return canvasTex(c);
 }
+// ---------- 0.8: SPRITE BATCHING (the frame-rate fix) ----------
+// Every Sprite is its own draw call: the big stadiums had up to 270 of them (floodlight glows, flares,
+// LED rings). Sprites that share a material are turned into ONE mesh of camera-facing quads (the vertex
+// shader turns each quad to face you, like a sprite). Sprites with their own material (twinkling lights,
+// glows that change) are left alone.
+const _bbW = new THREE.Vector3();
+function batchSprites(group) {
+  group.updateMatrixWorld(true);
+  const byMat = new Map();
+  group.traverse((o) => { if (o.isSprite) { if (!byMat.has(o.material)) byMat.set(o.material, []); byMat.get(o.material).push(o); } });
+  for (const [sm, list] of byMat) {
+    if (list.length < 2 || !sm.map) continue;
+    const n = list.length, pos = new Float32Array(n * 12), ctr = new Float32Array(n * 12), uv = new Float32Array(n * 8), idx = [];
+    list.forEach((sp, i) => {
+      sp.getWorldPosition(_bbW);
+      const ws = sp.getWorldScale(new THREE.Vector3()), hx = ws.x / 2, hy = ws.y / 2;
+      const corners = [[-hx, -hy, 0, 0], [hx, -hy, 1, 0], [hx, hy, 1, 1], [-hx, hy, 0, 1]];
+      corners.forEach(([cx, cy, u, v], k) => {
+        pos.set([cx, cy, 0], (i * 4 + k) * 3); ctr.set([_bbW.x, _bbW.y, _bbW.z], (i * 4 + k) * 3); uv.set([u, v], (i * 4 + k) * 2);
+      });
+      idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
+      sp.parent.remove(sp);
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('bbCenter', new THREE.BufferAttribute(ctr, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    const mat = new THREE.MeshBasicMaterial({ map: sm.map, color: sm.color, opacity: sm.opacity, transparent: true,
+      blending: sm.blending, depthWrite: false, depthTest: sm.depthTest, fog: false, toneMapped: sm.toneMapped });
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = 'attribute vec3 bbCenter;\n' + sh.vertexShader.replace('#include <project_vertex>',
+        'vec4 mvPosition = modelViewMatrix * vec4( bbCenter, 1.0 );\nmvPosition.xy += position.xy;\ngl_Position = projectionMatrix * mvPosition;');
+    };
+    mat.customProgramCacheKey = () => 'vrcm-billboard';
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;   // (the lights are all round the stadium: one batch, always drawn)
+    mesh.renderOrder = list[0].renderOrder;
+    group.add(mesh);
+  }
+}
+
 function canvasTex(c) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
 
 // Pitch: mowing stripes with grain + crisp lines. opts: c1, c2, apron, apronSize, frost
@@ -1109,6 +1175,12 @@ function buildPitch(group, o) {
   const stripes = 18;
   g.fillStyle = o.c2;
   for (let i = 1; i < stripes; i += 2) g.fillRect((cv.width / stripes) * i, 0, cv.width / stripes + 1, cv.height);
+  // (0.8) cross-mowing: faint bands the other way too, so the pitch gets a soft chequered look
+  const across = 10;
+  for (let i = 0; i < across; i++) { g.fillStyle = i % 2 ? 'rgba(255,255,230,0.035)' : 'rgba(0,20,0,0.045)'; g.fillRect(0, (cv.height / across) * i, cv.width, cv.height / across + 1); }
+  // soft mower lines where the stripes meet
+  g.fillStyle = 'rgba(0,0,0,0.05)';
+  for (let i = 1; i < stripes; i++) g.fillRect((cv.width / stripes) * i - 1, 0, 2, cv.height);
   for (let i = 0; i < 420; i++) {
     const x = Math.random() * cv.width, y = Math.random() * cv.height, r = 40 + Math.random() * 220;
     const rg = g.createRadialGradient(x, y, 0, x, y, r);
@@ -1170,7 +1242,19 @@ function buildPitch(group, o) {
     const detail = new THREE.Mesh(new THREE.PlaneGeometry(GL, GW), new THREE.MeshLambertMaterial({ map: dt, transparent: true, opacity: 0.6, depthWrite: false }));
     detail.rotation.x = -Math.PI / 2; detail.position.y = 0.004; group.add(detail);
   }
-  const apron = new THREE.Mesh(new THREE.PlaneGeometry(o.apronSize * 1.4, o.apronSize), new THREE.MeshLambertMaterial({ color: o.apron }));
+  // (0.8) the grass round the pitch is real-looking turf too (it used to be one flat colour)
+  const apronMat = new THREE.MeshLambertMaterial({ color: o.apron });
+  if (!o.snow) {
+    const { c: ac, g: ag } = hi(256, 256);
+    ag.fillStyle = '#ffffff'; ag.fillRect(0, 0, 256, 256);
+    const ai = ag.getImageData(0, 0, 256, 256), ad = ai.data;
+    for (let i = 0; i < ad.length; i += 4) { const n = 200 + Math.random() * 55; ad[i] = n * 0.97; ad[i + 1] = n; ad[i + 2] = n * 0.92; }
+    ag.putImageData(ai, 0, 0);
+    for (let i = 0; i < 40; i++) { const x = Math.random() * 256, y = Math.random() * 256, r = 10 + Math.random() * 40, rg = ag.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, 'rgba(0,30,0,0.10)'); rg.addColorStop(1, 'rgba(0,0,0,0)'); ag.fillStyle = rg; ag.fillRect(x - r, y - r, r * 2, r * 2); }
+    const at = canvasTex(ac); at.wrapS = at.wrapT = THREE.RepeatWrapping; at.repeat.set(o.apronSize * 1.4 / 6, o.apronSize / 6); at.anisotropy = 8;
+    apronMat.map = at; apronMat.color = new THREE.Color(o.apron).multiplyScalar(1.08);
+  }
+  const apron = new THREE.Mesh(new THREE.PlaneGeometry(o.apronSize * 1.4, o.apronSize), apronMat);
   apron.rotation.x = -Math.PI / 2; apron.position.y = -0.02; group.add(apron);
   // ground that reaches the horizon, so you never see a gap at the edge of the world
   const far = new THREE.Mesh(new THREE.CircleGeometry(385, 48), new THREE.MeshLambertMaterial({ color: o.apron }));
@@ -1293,6 +1377,36 @@ function loft(bowl, profile, material, uMetres = 24, repeats = 0, t0 = 0, t1 = M
   geo.setIndex(idx); geo.computeVertexNormals();
   return new THREE.Mesh(geo, material);
 }
+// (0.8) twinkling lights in ONE mesh (370 lights used to be 370 draw calls): camera-facing quads like
+// sprites; each light fades in and out (opacity = base + amp·sin(t·speed + i·step)) in the shader
+function twinkleRing(group, bowl, off, y, n, colorOf, size, speed, step, base, amp) {
+  const pos = new Float32Array(n * 12), ctr = new Float32Array(n * 12), uv = new Float32Array(n * 8), col = new Float32Array(n * 12), tw = new Float32Array(n * 16), idx = [];
+  const hx = size / 2, hy = size * 0.33, c = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const [x, z] = ringPoint(bowl, (i / n) * Math.PI * 2, off);
+    c.set(colorOf(i));
+    [[-hx, -hy, 0, 0], [hx, -hy, 1, 0], [hx, hy, 1, 1], [-hx, hy, 0, 1]].forEach(([qx, qy, u, v], k) => {
+      const j = i * 4 + k;
+      pos.set([qx, qy, 0], j * 3); ctr.set([x, y, z], j * 3); uv.set([u, v], j * 2); col.set([c.r, c.g, c.b], j * 3); tw.set([speed, i * step, base, amp], j * 4);
+    });
+    idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('bbCenter', new THREE.BufferAttribute(ctr, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('twk', new THREE.BufferAttribute(tw, 4)); geo.setIndex(idx);
+  const uTime = { value: 0 };
+  const mat = new THREE.MeshBasicMaterial({ map: glowTexture(), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = uTime;
+    sh.vertexShader = 'attribute vec3 bbCenter;\nattribute vec4 twk;\nuniform float uTime;\nvarying float vTw;\n' + sh.vertexShader.replace('#include <project_vertex>',
+      'vec4 mvPosition = modelViewMatrix * vec4( bbCenter, 1.0 );\nmvPosition.xy += position.xy;\ngl_Position = projectionMatrix * mvPosition;\nvTw = twk.z + twk.w * sin( uTime * twk.x + twk.y );');
+    sh.fragmentShader = 'varying float vTw;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= clamp( vTw, 0.0, 1.0 );');
+  };
+  mat.customProgramCacheKey = () => 'vrcm-twinkle';
+  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; group.add(mesh);
+  return { mesh, tick: (t) => { uTime.value = t; } };
+}
 function lightRing(group, bowl, off, y, n, colorOf, size = 9, own = false) {
   const tex = glowTexture();
   const mats = new Map(), list = [];
@@ -1315,13 +1429,15 @@ function floodlights(group, bowl, off, y, lamps = 30, colour = 0xcfe6ff, dots = 
   const gm = new THREE.SpriteMaterial({ map: glow, color: colour, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
   const fm = new THREE.SpriteMaterial({ map: flare, color: 0x9fd0ff, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
   const core = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+  const boxes = [];   // (0.8) all the lamp boxes in ONE mesh
   for (let i = 0; i < lamps; i++) {
     const [x, z] = ringPoint(bowl, ((i + 0.5) / lamps) * Math.PI * 2, off);
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.9, 0.3), core);
-    lamp.position.set(x, y, z); lamp.lookAt(0, 0, 0); group.add(lamp);
+    const lamp = new THREE.Object3D(); lamp.position.set(x, y, z); lamp.lookAt(0, 0, 0); lamp.updateMatrix();
+    boxes.push(new THREE.BoxGeometry(2.6, 0.9, 0.3).applyMatrix4(lamp.matrix));
     const s = new THREE.Sprite(gm); s.position.set(x, y, z); s.scale.set(16, 13, 1); group.add(s);
     const f = new THREE.Sprite(fm); f.position.set(x, y, z); f.scale.set(34, 2.2, 1); group.add(f);
   }
+  if (boxes.length) { group.add(new THREE.Mesh(mergeGeometries(boxes), core)); boxes.forEach((b) => b.dispose()); }
   // dotted light lines (two rows) along the roof lip
   if (dots) for (const [o2, y2] of [[off + 0.3, y + 1.4], [off + 4, y + 2.2]]) {
     const pts = [], n = 520;
@@ -1547,7 +1663,8 @@ function awayMats(ctx, opts, n) {
 }
 
 // Tiered seating around the bowl: a dark stepped floor plus one upright row of fans per step.
-function crowdTiers(group, ctx, bowl, o0, h0, o1, h1, rows, opts = {}) {
+function crowdTiers(outer, ctx, bowl, o0, h0, o1, h1, rows, opts = {}) {
+  const group = new THREE.Group(); outer.add(group);   // (0.8: merged at the end)
   const strips = [0, 1, 2, 3].map(() => crowdStrip(opts));
   ctx.crowdTex.push(...strips);
   const mats = strips.map((t) => new THREE.MeshLambertMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide }));
@@ -1578,6 +1695,7 @@ function crowdTiers(group, ctx, bowl, o0, h0, o1, h1, rows, opts = {}) {
     }
   }
   group.add(loft(bowl, prof, new THREE.MeshLambertMaterial({ color: opts.floor || 0x2a2d35, side: THREE.DoubleSide })));
+  mergeByMaterial(group);   // (0.8) rows that show the same crowd picture become one mesh
 }
 
 // Straight stand (club ground): sloped seating, back wall, optional roof
@@ -1591,17 +1709,17 @@ function straightStand(group, len, x, z, rotY, crowdOpts, { rows = 8, roof = tru
   if (ctx && strips) ctx.crowdTex.push(...strips);
   const aMats = away ? awayMats(ctx, crowdOpts, 3) : null;
   if (away) for (const m of aMats) for (const t of Object.values(ctx.away.mats.find((a) => a.m === m).set)) t.repeat.set(len / 40, 1);
+  // (0.8) one material per crowd picture (not one per row), so the rows can be merged
+  const rowMats = away ? null : strips.map((st) => {
+    const tex = st.clone(); tex.needsUpdate = true; tex.repeat.set(len / 40, 1);
+    if (ctx) ctx.crowdTex.push(tex);
+    return new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
+  });
   for (let r = 0; r < rows; r++) {
     const zf = -r * step, yb = 1.0 + r * rise;
     const tread = new THREE.Mesh(new THREE.BoxGeometry(len, rise, step), floor);
     tread.position.set(0, yb - rise / 2, zf - step / 2); grp.add(tread);
-    let mat;
-    if (away) mat = aMats[r % 3];
-    else {
-      const tex = strips[r % 3].clone(); tex.needsUpdate = true; tex.repeat.set(len / 40, 1);
-      if (ctx) ctx.crowdTex.push(tex);
-      mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
-    }
+    const mat = away ? aMats[r % 3] : rowMats[r % 3];
     const fans = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.15), mat);
     fans.position.set(0, yb + 0.575, zf - 0.2); grp.add(fans);
   }
@@ -1622,27 +1740,37 @@ function straightStand(group, len, x, z, rotY, crowdOpts, { rows = 8, roof = tru
       p.position.set(px, (height + 4.2) / 2, 0.4); grp.add(p);
     }
   }
+  mergeByMaterial(grp);   // (0.8) a stand is a handful of meshes, not dozens
   grp.position.set(x, 0, z); grp.rotation.y = rotY;
   group.add(grp);
 }
 
+// (0.8) static scenery (trees, pylons, fence posts) goes in one sub-group that is merged at the end
+function scenery(group) {
+  if (!group.userData.scenery) { const sc = new THREE.Group(); group.add(sc); group.userData.scenery = sc; }
+  return group.userData.scenery;
+}
+const SCENE_MATS = {};
+const sceneMat = (key, make) => SCENE_MATS[key] || (SCENE_MATS[key] = make());
 function pylon(group, x, z) {
-  const mat = new THREE.MeshLambertMaterial({ color: 0x9ca3af });
+  group = scenery(group);
+  const mat = sceneMat('pylon', () => new THREE.MeshLambertMaterial({ color: 0x9ca3af }));
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 24, 6), mat);
   pole.position.set(x, 12, z); group.add(pole);
   const head = new THREE.Mesh(new THREE.BoxGeometry(4, 2.4, 0.5), mat);
   head.position.set(x, 24.5, z); head.lookAt(0, 0, 0); group.add(head);
-  const lamps = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
+  const lamps = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2), sceneMat('pylonLamp', () => new THREE.MeshBasicMaterial({ color: 0xf8fafc })));
   lamps.position.set(x, 24.5, z); lamps.lookAt(0, 0, 0); lamps.translateZ(0.3); group.add(lamps);
 }
 
 function tree(group, x, z, s, snowy, lights = false) {
+  group = scenery(group);
   let bulbMats = [];
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25 * s, 0.35 * s, 2 * s, 6), new THREE.MeshLambertMaterial({ color: 0x5b3a22 }));
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25 * s, 0.35 * s, 2 * s, 6), sceneMat('trunk', () => new THREE.MeshLambertMaterial({ color: 0x5b3a22 })));
   trunk.position.set(x, s, z); group.add(trunk);
   // snowy (night) trees glow faintly so they don't vanish against the dark sky
-  const leaf = new THREE.MeshLambertMaterial({ color: snowy ? 0x1f6e3a : 0x2f6b2a, emissive: snowy ? 0x0c3a1c : 0x000000 });
-  const snow = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+  const leaf = sceneMat(snowy ? 'leafSnow' : 'leaf', () => new THREE.MeshLambertMaterial({ color: snowy ? 0x1f6e3a : 0x2f6b2a, emissive: snowy ? 0x0c3a1c : 0x000000 }));
+  const snow = sceneMat('treeSnow', () => new THREE.MeshLambertMaterial({ color: 0xf8fafc }));
   for (let i = 0; i < 3; i++) {
     const r = (2.4 - i * 0.6) * s, h = 2.6 * s, y = (1.6 + i * 1.5) * s + h / 2;
     const c = new THREE.Mesh(new THREE.ConeGeometry(r, h, 10), leaf); c.position.set(x, y, z); group.add(c);
@@ -1748,12 +1876,12 @@ function fence(group, fx, fz, h) {
   side(-fx, -fz, fx, -fz); side(-fx, fz, fx, fz); side(-fx, -fz, -fx, fz); side(fx, -fz, fx, fz);
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   group.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x14532d, transparent: true, opacity: 0.55 })));
-  const postMat = new THREE.MeshLambertMaterial({ color: 0x14532d });
+  const postMat = new THREE.MeshLambertMaterial({ color: 0x14532d }), sc = scenery(group);
   for (const [ax, az, bx, bz] of [[-fx, -fz, fx, -fz], [-fx, fz, fx, fz], [-fx, -fz, -fx, fz], [fx, -fz, fx, fz]]) {
     const len = Math.hypot(bx - ax, bz - az), n = Math.round(len / 5);
     for (let i = 0; i <= n; i++) {
       const p = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, h, 6), postMat);
-      p.position.set(ax + (bx - ax) * i / n, h / 2, az + (bz - az) * i / n); group.add(p);
+      p.position.set(ax + (bx - ax) * i / n, h / 2, az + (bz - az) * i / n); sc.add(p);
     }
   }
 }

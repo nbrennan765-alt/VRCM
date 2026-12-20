@@ -16,13 +16,14 @@ const PALM_R = 0.085;            // contact sphere of each glove
 const GRAB_RANGE = 0.17;         // palm-to-ball-surface distance you can catch from
 const v = new THREE.Vector3(), n = new THREE.Vector3(), rel = new THREE.Vector3();
 
-// ---------- the glove model (original VRCM design) ----------
-// Built from smooth rounded parts that are merged into ONE mesh per glove (one draw call) and
-// painted with vertex colours: grey latex palm that wraps round the finger sides ("roll finger"),
-// black backhand, gold trim where they meet, a gold stripe on the back, a shaped cuff and a wrist strap.
-const COL = { latex: new THREE.Color('#c9ced6'), back: new THREE.Color('#15161a'), gold: new THREE.Color('#d4a017'),
-  cuff: new THREE.Color('#25282e'), dark: new THREE.Color('#0d0e11') };
+// ---------- the glove model (original VRCM design, 0.8 rebuild) ----------
+// Smooth rounded parts merged into TWO meshes per glove (latex palm = a bit shiny, the rest = matt),
+// painted with vertex colours from a DESIGN (see SHOP_GLOVES in shop.js):
+//   latex palm that wraps round the finger sides ("roll finger"), backhand in the main colour,
+//   fingertips + two chevron stripes on the back in the accent colour, a short fitted cuff,
+//   a wide wrist strap crossing the back of the wrist, and a small VRCM tab on the strap.
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
+export const DEFAULT_GLOVE = { id: 'classic', latex: '#cfd4dc', back: '#15161a', accent: '#d4a017', cuff: '#202329', strap: '#d4a017', ink: '#111111' };
 function part(geo, pos, quat = null, scale = null) {
   geo = geo.index ? geo.toNonIndexed() : geo;
   geo.deleteAttribute('uv');
@@ -39,64 +40,103 @@ function paint(geo, fn) {
   geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
   return geo;
 }
-// a capsule from point a, pointing along dir, length len (ends included), radius r, squashed by sx/sy
+// a capsule from point a, pointing along dir, length len (ends included), radius r, squashed by sx/sz
 function capsule(r, len, a, dir, squash = null) {
-  const geo = new THREE.CapsuleGeometry(r, Math.max(0.001, len - 2 * r), 6, 16);
+  const geo = new THREE.CapsuleGeometry(r, Math.max(0.001, len - 2 * r), 8, 16);
   if (squash) geo.scale(squash.x, 1, squash.z);
   const q = new THREE.Quaternion().setFromUnitVectors(_up, dir.clone().normalize());
   return part(geo, a.clone().addScaledVector(dir.clone().normalize(), len / 2), q);
 }
 // a smooth ring/tube along z made by spinning a (radius, z) profile
-function tube(profile, segs = 28) {
+function tube(profile, segs = 32) {
   const geo = new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), segs);
-  geo.rotateX(Math.PI / 2);   // lathe axis y → glove z (y → z, so the profile's h becomes z)
+  geo.rotateX(Math.PI / 2);
   return part(geo, new THREE.Vector3());
 }
+function logoTex(D) {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64; const g = c.getContext('2d');
+  g.fillStyle = D.strap; g.fillRect(0, 0, 128, 64);
+  g.font = 'italic 900 40px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = D.ink || '#111'; g.fillText('VRCM', 64, 34);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
 
-function makeGlove(side) {
+function makeGlove(side, design = DEFAULT_GLOVE) {
+  const D = { ...DEFAULT_GLOVE, ...design };
+  const COL = { latex: new THREE.Color(D.latex), back: new THREE.Color(D.back), accent: new THREE.Color(D.accent),
+    cuff: new THREE.Color(D.cuff), strap: new THREE.Color(D.strap), dark: new THREE.Color('#0d0e11') };
   const s = side === 'left' ? 1 : -1;   // palm faces inward: +x on the left hand, -x on the right
-  const parts = [];
-  // palm side test: how much a surface faces the palm direction (+s·x)
-  const seam = (k, latexFrom, trim) => (k > latexFrom ? COL.latex : k > latexFrom - trim ? COL.gold : COL.back);
-  // hand: a padded rounded block (x = thickness, y = width, z = length); fingers point -z
-  parts.push(paint(part(new RoundedBoxGeometry(0.046, 0.094, 0.098, 5, 0.019), new THREE.Vector3(0, -0.002, -0.046)),
-    (nx) => seam(nx * s, 0.45, 0.16)));
-  // four fat padded fingers, gently curled toward the palm, latex wrapping round the sides
-  const lens = [0.074, 0.082, 0.076, 0.062], ys = [0.034, 0.0115, -0.0115, -0.034];
+  const latexParts = [], bodyParts = [];
+  // a piece of glove: latex where it faces the palm, the design colour elsewhere (+ a thin accent seam)
+  const two = (geo, latexFrom, trim, backCol = COL.back, extra = null) => {
+    const Lg = geo.clone(), Bg = geo;
+    // split by face: triangles facing the palm → latex mesh, the rest → body mesh
+    const keep = (g, wantLatex) => {
+      const P = g.attributes.position, N = g.attributes.normal, keepIdx = [];
+      for (let t = 0; t < P.count; t += 3) {
+        const nx = (N.getX(t) + N.getX(t + 1) + N.getX(t + 2)) / 3;
+        if ((nx * s > latexFrom) === wantLatex) keepIdx.push(t, t + 1, t + 2);
+      }
+      const out = new THREE.BufferGeometry();
+      for (const k of ['position', 'normal']) {
+        const A = g.attributes[k], arr = new Float32Array(keepIdx.length * 3);
+        keepIdx.forEach((v, i) => { arr[i * 3] = A.getX(v); arr[i * 3 + 1] = A.getY(v); arr[i * 3 + 2] = A.getZ(v); });
+        out.setAttribute(k, new THREE.BufferAttribute(arr, 3));
+      }
+      return out;
+    };
+    latexParts.push(paint(keep(Lg, true), () => COL.latex));
+    bodyParts.push(paint(keep(Bg, false), (nx, ny, nz, x, y, z) => {
+      if (extra) { const e = extra(nx, ny, nz, x, y, z); if (e) return e; }
+      return nx * s > latexFrom - trim ? COL.accent : backCol;
+    }));
+  };
+  // hand: a padded rounded block, a little wider at the knuckles (x = thickness, y = width, z = length; fingers point -z)
+  const hand = part(new RoundedBoxGeometry(0.048, 0.098, 0.1, 6, 0.02), new THREE.Vector3(0, -0.002, -0.046));
+  { const P = hand.attributes.position; for (let i = 0; i < P.count; i++) { const z = P.getZ(i); P.setY(i, P.getY(i) * (1 + 0.09 * Math.min(1, Math.max(0, (-z - 0.01) / 0.08)))); } }   // (its own smooth normals are kept)
+  two(hand, 0.42, 0.14);
+  // four fat padded fingers, gently curled toward the palm; ACCENT fingertips on the back
+  const lens = [0.076, 0.084, 0.078, 0.064], ys = [0.0345, 0.0118, -0.0118, -0.0345];
   for (let i = 0; i < 4; i++) {
-    const dir = new THREE.Vector3(s * 0.11, (ys[i] > 0 ? 1 : -1) * Math.abs(ys[i]) * 0.9, -1);
-    parts.push(paint(capsule(0.0122, lens[i], new THREE.Vector3(s * 0.002, ys[i], -0.084), dir, new THREE.Vector3(1.08, 1, 0.94)),
-      (nx) => seam(nx * s, -0.12, 0.2)));
+    const a = new THREE.Vector3(s * 0.002, ys[i], -0.086), dir = new THREE.Vector3(s * 0.12, Math.sign(ys[i]) * Math.abs(ys[i]) * 0.9, -1).normalize();
+    two(capsule(0.0128, lens[i], a, dir, new THREE.Vector3(1.1, 1, 0.95)), -0.1, 0.18, COL.back,
+      (nx, ny, nz, x, y, z) => ((new THREE.Vector3(x, y, z).sub(a).dot(dir)) > lens[i] - 0.022 ? COL.accent : null));
   }
   // thumb: up and forward, curling in toward the palm
-  const tdir = new THREE.Vector3(s * 0.34, 0.26, -0.9);
-  parts.push(paint(capsule(0.0138, 0.064, new THREE.Vector3(s * 0.01, 0.042, -0.018), tdir, new THREE.Vector3(1.05, 1, 1)),
-    (nx, ny) => seam(nx * s * 0.75 - ny * 0.6, -0.05, 0.2)));
-  // gold stripe across the back of the hand (from the little-finger side of the wrist to the index knuckle)
-  parts.push(paint(capsule(0.0065, 0.09, new THREE.Vector3(-s * 0.0225, -0.036, -0.012), new THREE.Vector3(0, 0.62, -0.78), new THREE.Vector3(0.32, 1, 1)),
-    () => COL.gold));
-  // cuff: a shaped, slightly flared sleeve with a rounded gold rim at the open end
-  parts.push(paint(tube([[0.034, -0.004], [0.0405, 0.003], [0.0425, 0.03], [0.0445, 0.068], [0.0462, 0.082], [0.0445, 0.0885], [0.0395, 0.09], [0.036, 0.086]]),
-    (nx, ny, nz, x, y, z) => (z > 0.0835 ? COL.gold : COL.cuff)));
-  // wrist strap: a wide gold band round the cuff (darker on its rounded edges)…
-  parts.push(paint(tube([[0.0425, 0.008], [0.0472, 0.0115], [0.0478, 0.04], [0.0448, 0.0435]]),
-    (nx, ny, nz, x, y, z) => (z < 0.009 || z > 0.0425 ? COL.dark : COL.gold)));
-  // …and its pull tab on the back of the wrist
-  parts.push(paint(part(new RoundedBoxGeometry(0.011, 0.03, 0.03, 2, 0.005), new THREE.Vector3(-s * 0.0475, -0.004, 0.026)),
-    (nx) => (nx * -s > 0.6 ? COL.gold : COL.dark)));
-  const geo = mergeGeometries(parts, false);
-  parts.forEach((p) => p.dispose());
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.04, envMapIntensity: 0.5, side: THREE.DoubleSide });
+  const ta = new THREE.Vector3(s * 0.01, 0.044, -0.018), tdir = new THREE.Vector3(s * 0.34, 0.26, -0.9).normalize();
+  two(capsule(0.0142, 0.066, ta, tdir, new THREE.Vector3(1.05, 1, 1)), -0.05, 0.18, COL.back,
+    (nx, ny, nz, x, y, z) => ((new THREE.Vector3(x, y, z).sub(ta).dot(tdir)) > 0.066 - 0.022 ? COL.accent : null));
+  // two chevron stripes across the back of the hand (accent)
+  for (const [z0, w] of [[-0.02, 0.0062], [-0.052, 0.0055]]) for (const sy of [-1, 1]) {
+    bodyParts.push(paint(capsule(w, 0.058, new THREE.Vector3(-s * 0.0255, sy * 0.002, z0), new THREE.Vector3(0, sy * 0.86, -0.5), new THREE.Vector3(0.35, 1, 1)), () => COL.accent));
+  }
+  // short fitted cuff: a soft sleeve that tapers to the wrist, with a rolled rim
+  bodyParts.push(paint(tube([[0.033, -0.004], [0.0385, 0.004], [0.0402, 0.028], [0.0418, 0.054], [0.043, 0.062], [0.0415, 0.0668], [0.037, 0.068], [0.034, 0.064]]),
+    (nx, ny, nz, x, y, z) => (z > 0.0605 ? COL.accent : COL.cuff)));
+  // wide wrist strap crossing the back of the wrist (not all the way round), with dark edges
+  {
+    const strap = new THREE.CylinderGeometry(0.0458, 0.0458, 0.03, 32, 1, true, 0, Math.PI * 1.35);
+    strap.rotateX(Math.PI / 2); strap.rotateZ(s > 0 ? Math.PI * 0.32 : Math.PI * 0.32 + Math.PI * 0.35);
+    const sg = part(strap, new THREE.Vector3(0, 0, 0.027), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.12 * s));
+    bodyParts.push(paint(sg, (nx, ny, nz, x, y, z) => (Math.abs(z - 0.027) > 0.0125 ? COL.dark : COL.strap)));
+  }
+  // latex mesh (a little shiny) + body mesh (matt)
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(geo, mat));
+  const lat = mergeGeometries(latexParts, false), bod = mergeGeometries(bodyParts, false);
+  latexParts.forEach((p) => p.dispose()); bodyParts.forEach((p) => p.dispose());
+  g.add(new THREE.Mesh(lat, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.02, envMapIntensity: 0.7, side: THREE.DoubleSide })));
+  g.add(new THREE.Mesh(bod, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04, envMapIntensity: 0.45, side: THREE.DoubleSide })));
+  // the VRCM tab on the strap (back of the wrist)
+  const tab = new THREE.Mesh(new THREE.PlaneGeometry(0.036, 0.018), new THREE.MeshStandardMaterial({ map: logoTex(D), roughness: 0.5 }));
+  tab.position.set(-s * 0.0468, 0, 0.027); tab.rotation.y = -s * Math.PI / 2; tab.rotateZ(Math.PI / 2 * s); g.add(tab);   // (reads across the wrist)
   g.scale.setScalar(1.2); // keeper gloves are big
   return g;
 }
 
 class Glove {
-  constructor(scene, side) {
+  constructor(scene, side, design) {
     this.side = side;
-    this.mesh = makeGlove(side);
+    this.mesh = makeGlove(side, design);
     this.mesh.visible = false;
     scene.add(this.mesh);
     this.pos = new THREE.Vector3(); this.prev = new THREE.Vector3(); this.vel = new THREE.Vector3();
@@ -119,12 +159,23 @@ class Glove {
 }
 
 export class Gloves {
-  constructor(scene) {
-    this.left = new Glove(scene, 'left'); this.right = new Glove(scene, 'right');
+  constructor(scene, design = null) {
+    this.scene = scene;
+    this.left = new Glove(scene, 'left', design || DEFAULT_GLOVE); this.right = new Glove(scene, 'right', design || DEFAULT_GLOVE);
     this.on = false;        // gloves out (true) or feet (false)
     this.held = null;       // 'left' | 'right' while you are holding the ball
   }
   setVisible(on) { this.left.mesh.visible = this.right.mesh.visible = on; }
+  // (0.8) wear a different glove design (from the Store)
+  setDesign(design) {
+    for (const side of ['left', 'right']) {
+      const G = this[side], old = G.mesh, fresh = makeGlove(side, design || DEFAULT_GLOVE);
+      fresh.position.copy(old.position); fresh.quaternion.copy(old.quaternion); fresh.visible = old.visible;
+      this.scene.add(fresh); this.scene.remove(old);
+      old.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } });
+      G.mesh = fresh;
+    }
+  }
 
   // grab with the trigger; returns true if a catch happened this frame
   tryGrab(side, ball, allowed) {

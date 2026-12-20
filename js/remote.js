@@ -85,7 +85,7 @@ export class RemotePlayer {
     const h = hash(this.id);
     const skin = SKINS[(look.skin ?? h) % SKINS.length], hair = HAIRS[(h >> 3) % HAIRS.length];
     const sockHex = SOCK_COLS[look.sock ?? 0] ?? SOCK_COLS[0];
-    this.body = buildPlayer(kitMats(kit), 5 + (h % 5), false, { skin, hair, sock: sockHex, hat: look.hat ? makeHat(look.hat) : null });
+    this.body = buildPlayer(kitMats(kit), 5 + (h % 5), false, { skin, hair, sock: sockHex, hat: look.hat ? makeHat(look.hat) : null, noLegs: true });
     for (const l of this.body.userData.legs) l.hip.visible = false;   // legs come from the boots instead
     const shadow = this.body.children.find((o) => o.geometry && o.geometry.type === 'CircleGeometry');
     if (shadow) shadow.visible = false;

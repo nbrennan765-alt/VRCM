@@ -21,7 +21,7 @@ import { arenaCollide } from './arena.js';
 import { Online, REGIONS, MODES, defaultRegion } from './online.js';
 import { Gloves } from './gloves.js';
 import { checkName } from './names.js';
-import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, BUNDLES, PAYMENTS_ON, localCurrency, bootDesignById } from './shop.js';
+import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, SHOP_GLOVES, gloveById, BUNDLES, PAYMENTS_ON, localCurrency, bootDesignById } from './shop.js';
 import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } from './ids.js';
 import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS, bubbleTexture } from './match.js';
 import { managerOf, buildManager, teamTalk, halfTimeTalk } from './managers.js';
@@ -134,10 +134,13 @@ if (prefs.quality !== 'normal') prefs.quality = '2k'; // older saves said 'sharp
 if (prefs.name && !checkName(prefs.name).ok) prefs.name = '';
 if (!prefs.owned || !prefs.owned.boots) prefs.owned = { boots: [], balls: [], hats: [] };
 if (!prefs.owned.hats) prefs.owned.hats = [];
+if (!prefs.owned.gloves) prefs.owned.gloves = [];   // (0.8) glove designs
+for (const gl of SHOP_GLOVES) if (gl.free && !prefs.owned.gloves.includes(gl.id)) prefs.owned.gloves.push(gl.id);
+if (!prefs.glove) prefs.glove = 'classic';
 // the owner (A-0) is given every item in the game, including ones added in future updates
 function giveOwnerEverything() {
   if (!prefs.owner) return;
-  for (const [k, list] of [['boots', SHOP_BOOTS], ['balls', SHOP_BALLS], ['hats', SHOP_HATS]]) for (const it of list) if (!prefs.owned[k].includes(it.id)) prefs.owned[k].push(it.id);
+  for (const [k, list] of [['boots', SHOP_BOOTS], ['balls', SHOP_BALLS], ['hats', SHOP_HATS], ['gloves', SHOP_GLOVES]]) for (const it of list) if (!prefs.owned[k].includes(it.id)) prefs.owned[k].push(it.id);
 }
 giveOwnerEverything();
 if (!Number.isFinite(prefs.coins)) prefs.coins = START_COINS;
@@ -173,6 +176,9 @@ function checkGifts() {
 }
 setTimeout(checkGifts, 2600);
 window.__checkGifts = checkGifts;
+// (tests) load a club's stadium: window.__stadium('mred') — used to measure how much each stadium costs to draw
+window.__map = (id) => loadMap(id);
+window.__stadium = (id, tier) => { const t = teamById(id); if (t) loadMap('stadium', false, { team: t, tier: tier || career.groundTier(t.id) }); return !!t; };
 window.__ukDay = ukDay;
 // your player ID (A-1, A-2 …): asked for once, the first time you go online or open the Store
 let idAsking = false;
@@ -196,6 +202,9 @@ function applyPrefs() {
   // boots: a design you bought in the Store, or one of the free colours
   const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
   for (const f of Object.values(feet)) { if (design) f.setColor(design.upper, design); else f.setColor(BOOT_COLOURS[prefs.boot][1]); }
+  // (0.8) goalkeeper gloves in the design you picked in the Store
+  const gl = prefs.owned.gloves.includes(prefs.glove) ? prefs.glove : 'classic';
+  if (gloves.designId !== gl) { gloves.setDesign(gloveById(gl)); gloves.designId = gl; }
   legs.setSockColor(SOCK_COLOURS[prefs.sock][1]);
   ball.setStyle(ballStyleNow());
   if (avatarReady) buildAvatar();
@@ -216,7 +225,7 @@ const menu = new Menu(scene, {
     mapId: world.id, mapName: mapLabel(world.id),
     ball: prefs.ball, balls: [...BALLS, ...SHOP_BALLS.filter((b) => prefs.owned.balls.includes(b.id))], teams: TEAMS, name: prefs.name,
     coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, badge: badgeOf(prefs.owner ? OWNER_ID : prefs.playerId), badgeOn: prefs.showBadge !== false,
-    gift: prefs.giftShow && prefs.giftShow.length ? GIFTS.find((x) => x.id === prefs.giftShow[0]) || null : null, idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON,
+    gift: prefs.giftShow && prefs.giftShow.length ? GIFTS.find((x) => x.id === prefs.giftShow[0]) || null : null, idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, shopGloves: SHOP_GLOVES, glove: prefs.glove, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON,
     levels: DIFFICULTY,
     loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
@@ -248,9 +257,10 @@ const menu = new Menu(scene, {
   },
   equipHat: (id) => { prefs.hat = id && prefs.owned.hats.includes(id) ? id : null; savePrefs(); },
   equipBoot: (id) => { if (prefs.owned.boots.includes(id)) { prefs.bootDesign = id; savePrefs(); applyPrefs(); } },
+  equipGlove: (id) => { if (prefs.owned.gloves.includes(id)) { prefs.glove = id; savePrefs(); applyPrefs(); } },
   // buy something in the Store: { ok } or { ok: false, reason }
   buy: (kind, id) => {
-    const list = kind === 'boots' ? SHOP_BOOTS : kind === 'hats' ? SHOP_HATS : SHOP_BALLS, item = list.find((x) => x.id === id);
+    const list = kind === 'boots' ? SHOP_BOOTS : kind === 'hats' ? SHOP_HATS : kind === 'gloves' ? SHOP_GLOVES : SHOP_BALLS, item = list.find((x) => x.id === id);
     if (!item) return { ok: false, reason: 'Not found' };
     if (prefs.owned[kind].includes(id)) return { ok: false, reason: 'You already own it' };
     if (item.bundle) return { ok: false, reason: 'Only in the OG Bundle' };
@@ -258,7 +268,7 @@ const menu = new Menu(scene, {
     if (!prefs.owner && prefs.coins < item.price) return { ok: false, reason: `You need ${item.price - prefs.coins} more coins` };
     if (!prefs.owner) prefs.coins -= item.price;      // the owner (A-0) gets everything free
     prefs.owned[kind].push(id);
-    if (kind === 'boots') prefs.bootDesign = id; else if (kind === 'hats') prefs.hat = id; else prefs.ball = id;   // wear / use it straight away
+    if (kind === 'boots') prefs.bootDesign = id; else if (kind === 'hats') prefs.hat = id; else if (kind === 'gloves') prefs.glove = id; else prefs.ball = id;   // wear / use it straight away
     savePrefs(); applyPrefs(); sound.roar();
     return { ok: true };
   },

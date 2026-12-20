@@ -75,6 +75,25 @@ function drawBootIcon(g, d, cx, cy, s) {
   g.restore();
 }
 
+// (0.8) little picture of a goalkeeper glove (the back of the hand) in a design
+function drawGloveIcon(g, d, cx, cy, s) {
+  g.save(); g.translate(cx, cy); g.scale(s / 100, s / 100);
+  const cap = (x, y, w, h, col) => { g.fillStyle = col; g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, w / 2); g.fill(); };
+  // fingers (with accent tips) + thumb
+  [[-15, -26, 44], [-5, -30, 50], [5, -29, 47], [15, -24, 40]].forEach(([x, y, h]) => { cap(x, y, 11, h, d.back); g.save(); g.beginPath(); g.rect(x - 7, y - h / 2 - 1, 14, 12); g.clip(); cap(x, y, 11, h, d.accent); g.restore(); });
+  g.save(); g.translate(-22, 4); g.rotate(-0.7); cap(0, -8, 12, 32, d.back); g.beginPath(); g.rect(-7, -25, 14, 10); g.clip(); cap(0, -8, 12, 32, d.accent); g.restore();
+  // back of the hand + chevron stripes
+  g.fillStyle = d.back; g.beginPath(); g.roundRect(-21, -12, 42, 38, 10); g.fill();
+  g.strokeStyle = d.accent; g.lineWidth = 4; g.lineCap = 'round';
+  for (const y of [2, 13]) { g.beginPath(); g.moveTo(-13, y + 6); g.lineTo(0, y); g.lineTo(13, y + 6); g.stroke(); }
+  // cuff + strap with the VRCM tab
+  g.fillStyle = d.cuff; g.beginPath(); g.roundRect(-19, 24, 38, 26, 6); g.fill();
+  g.fillStyle = d.strap; g.fillRect(-20, 28, 40, 13);
+  g.fillStyle = d.ink; g.font = 'italic 900 9px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('VRCM', 0, 35);
+  g.fillStyle = d.accent; g.fillRect(-19, 47, 38, 3);
+  g.restore();
+}
+
 // little picture of a ball for the Locker: shaded sphere with its panel colours
 function drawBallIcon(g, b, cx, cy, r) {
   g.save();
@@ -1091,11 +1110,11 @@ export class Menu {
 
     // ---------- VRCM Store ----------
     if (this.screen === 'shop') {
-      title('VRCM Store', 'Original VRCM boots, balls, hats & bundles');
+      title('VRCM Store', 'Original VRCM boots, balls, hats, gloves & bundles');
       chip();
       const tab = this.shopTab || 'bundles';
-      [['bundles', 'Bundles'], ['boots', 'Boots'], ['balls', 'Balls'], ['hats', 'Hats']].forEach(([id, nm], i) =>
-        btn(nm, 56 + i * 172, 168, 160, 56, () => { this.shopTab = id; this.shopMsg = ''; this.draw(); }, { selected: tab === id, size: 25 }));
+      [['bundles', 'Bundles'], ['boots', 'Boots'], ['balls', 'Balls'], ['hats', 'Hats'], ['gloves', 'Gloves']].forEach(([id, nm], i) =>
+        btn(nm, 56 + i * 140, 168, 130, 56, () => { this.shopTab = id; this.shopMsg = ''; this.draw(); }, { selected: tab === id, size: 24 }));
       if (this.shopMsg) text(this.shopMsg, CW - 60, 196, 21, this.shopMsgOk ? '#86efac' : '#fca5a5', 'right', '800');
       if (tab === 'bundles') {
         const B = st.bundles[0], owned = Object.entries(B.items).every(([k, ids]) => ids.every((id) => st.owned[k].includes(id)));
@@ -1113,23 +1132,23 @@ export class Menu {
         g.fillStyle = '#dc2626'; round(g, x + w - 236, y + 112, 200, 30, 9); g.fill(); text('LIMITED · OG', x + w - 136, y + 127, 16, '#fff', 'center', '900');
         text('Tap to see the bundle', x + w - 40, y + h - 30, 18, '#bfdbfe', 'right', '600');
       } else {
-        const items = tab === 'boots' ? st.shopBoots : tab === 'hats' ? st.shopHats : st.shopBalls;
+        const items = tab === 'boots' ? st.shopBoots : tab === 'hats' ? st.shopHats : tab === 'gloves' ? st.shopGloves : st.shopBalls;
         carousel('shop_' + tab, 80, 248, CW - 160, 300, Math.ceil(items.length / 2), 210, 14, (col, x, y, w, h, o) => {
           for (let r = 0; r < 2; r++) {
             const it = items[col * 2 + r]; if (!it) continue;
             const yy = y + r * 154, hh = 144;
             const owned = st.owned[tab].includes(it.id);
-            const using = tab === 'boots' ? st.bootDesign === it.id : tab === 'hats' ? st.hat === it.id : st.ball === it.id;
+            const using = tab === 'boots' ? st.bootDesign === it.id : tab === 'hats' ? st.hat === it.id : tab === 'gloves' ? st.glove === it.id : st.ball === it.id;
             btn('', x, yy, w, hh, () => {
               if (owned && tab === 'hats' && using) { A.equipHat(null); this.shopMsg = 'Hat off'; this.shopMsgOk = true; this.draw(); return; }
-              if (owned) { if (tab === 'boots') A.equipBoot(it.id); else if (tab === 'hats') A.equipHat(it.id); else A.setBall(it.id); this.shopMsg = `Now using ${it.name}`; this.shopMsgOk = true; this.draw(); return; }
+              if (owned) { if (tab === 'boots') A.equipBoot(it.id); else if (tab === 'hats') A.equipHat(it.id); else if (tab === 'gloves') A.equipGlove(it.id); else A.setBall(it.id); this.shopMsg = `Now using ${it.name}`; this.shopMsgOk = true; this.draw(); return; }
               if (it.bundle) { this.bundleId = it.bundle; this.go('bundle'); return; }
               this.buyItem = { kind: tab, it }; this.go('buy');
             }, { size: 1, selected: using, ...o });
-            if (tab === 'boots') drawBootIcon(g, it, x + w / 2, yy + 54, 140); else if (tab === 'hats') drawHatIcon(g, it.id, x + w / 2, yy + 52, 110); else drawBallIcon(g, it, x + w / 2, yy + 50, 34);
+            if (tab === 'boots') drawBootIcon(g, it, x + w / 2, yy + 54, 140); else if (tab === 'hats') drawHatIcon(g, it.id, x + w / 2, yy + 52, 110); else if (tab === 'gloves') drawGloveIcon(g, it, x + w / 2, yy + 48, 82); else drawBallIcon(g, it, x + w / 2, yy + 50, 34);
             textFit(it.name, x + w / 2, yy + 104, w - 20, 20, '#fff', 'center', '800');
             const soldOut = !owned && it.until && st.playerId && !st.owner && st.idIndex(st.playerId) >= st.idIndex(it.until);
-            text(using ? 'In use' : owned ? 'Owned · tap to use' : it.bundle ? 'OG Bundle only' : soldOut ? 'Sold out' : `🪙 ${it.price}`, x + w / 2, yy + 128, 17, using ? ACCENT : owned ? '#86efac' : it.bundle ? '#fca5a5' : soldOut ? '#fca5a5' : '#facc15', 'center', '800');
+            text(using ? 'In use' : owned ? 'Owned · tap to use' : it.bundle ? 'OG Bundle only' : soldOut ? 'Sold out' : it.free ? 'Free' : `🪙 ${it.price}`, x + w / 2, yy + 128, 17, using ? ACCENT : owned ? '#86efac' : it.bundle ? '#fca5a5' : soldOut ? '#fca5a5' : '#facc15', 'center', '800');
             if (it.until || it.bundle) { g.fillStyle = '#dc2626'; round(g, x + w - 86, yy + 8, 78, 22, 7); g.fill(); text(it.bundle ? 'BUNDLE' : 'LIMITED', x + w - 47, yy + 19, 12, '#fff', 'center', '900'); }
           }
         });
@@ -1156,7 +1175,8 @@ export class Menu {
     if (this.screen === 'buy' && this.buyItem) {
       const { kind, it } = this.buyItem;
       title(`Buy ${it.name}?`, `🪙 ${it.price} coins · you have ${st.coins}`);
-      if (kind === 'boots') drawBootIcon(g, it, CW / 2, 300, 360); else if (kind === 'hats') drawHatIcon(g, it.id, CW / 2, 320, 300); else drawBallIcon(g, it, CW / 2, 300, 100);
+      if (kind === 'boots') drawBootIcon(g, it, CW / 2, 300, 360); else if (kind === 'hats') drawHatIcon(g, it.id, CW / 2, 320, 300); else if (kind === 'gloves') drawGloveIcon(g, it, CW / 2, 300, 230); else drawBallIcon(g, it, CW / 2, 300, 100);
+      if (kind === 'gloves') text('Goalkeepers only: tap Y to switch between gloves and feet', CW / 2, 470, 21, '#93c5fd', 'center', '500');
       if (kind === 'hats') text('Other players see it on you online · try it on in the Hub mirror', CW / 2, 470, 21, '#93c5fd', 'center', '500');
       if (it.until) text(`LIMITED · only for players with an ID before ${it.until}`, CW / 2, 505, 21, '#fca5a5', 'center', '800');
       btn('Buy', CW - 56 - 300, CH - 104, 300, 72, () => {

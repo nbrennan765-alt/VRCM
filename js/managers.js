@@ -9,6 +9,7 @@
 // All names are invented, not real managers.
 // ============================================================
 import * as THREE from 'three';
+import { mergeByMaterial } from './merge.js';
 import { badgeCanvas } from './teams.js';
 
 const NAMES = {
@@ -86,6 +87,7 @@ export function buildDugout(team, width = 6) {
   const bench = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, 0.42, 0.5), frame); bench.position.set(0, 0.23, -D / 2 + 0.38); g.add(bench);
   g.userData.seatX = (i) => -width / 2 + 0.31 + i * ((width - 0.62) / Math.max(1, n - 1));
   g.userData.seatZ = -D / 2 + 0.42;
+  mergeByMaterial(g);   // (0.8) ~25 pieces → 3 meshes (frame, glass, seats)
   return g;
 }
 
