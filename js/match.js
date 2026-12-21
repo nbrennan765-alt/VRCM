@@ -532,6 +532,7 @@ export class Match {
     this.colliders.push({ p: this.ref.ref, a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.2, soft: true, bounce: 0.3 });
     // SUBSTITUTIONS (0.7): each manager makes 3 changes in the second half (at a throw-in, goal kick, free kick…)
     this.subs = []; this.usedNums = [new Set(), new Set()];
+    this.injuries = []; this.injQ = [];   // (0.8) hurt players: our team's (career slots) + the ones waiting to come off
     this.subPlan = opts.teams ? [0, 1].map(() => [rnd(56, 64), rnd(65, 74), rnd(75, 84)].map(Math.round)) : [[], []];
     // FIGHTS (0.7): in some matches a bad foul turns into pushing and shoving between the two teams
     this.fightPlan = opts.fight ? { min: rnd(18, 70) } : null; this.fight = null; this.fightDone = false;
@@ -731,15 +732,42 @@ export class Match {
     this.whistle('foul');
     this.ref.onFoul(team, spot, inBox);
     this.o.onFoul?.(team, inBox, victimIsUser);
-    // the player who was fouled takes it: YOU if it was you, otherwise the AI who went down
-    const who = victimIsUser ? 'user' : victim;
+    // INJURIES (0.8): now and then the player who went down is hurt (he limps off at the next stoppage)
+    const hurt = !victimIsUser && this.o.injRate && !victim.gk && !victim.hurt && Math.random() < this.o.injRate;
+    if (hurt) this.hurtPlayer(victim);
+    // the player who was fouled takes it: YOU if it was you, otherwise the AI who went down (not if he's hurt)
+    const who = victimIsUser ? 'user' : hurt ? null : victim;
     if (inBox) { this.setPenalty(team, who); this.say(victimIsUser ? 'PENALTY! Your penalty' : 'PENALTY!'); }
     else { this.setFreeKick(team, spot, who); this.say(victimIsUser ? 'You were fouled! Your free kick' : 'Foul! Free kick'); }
     // the referee might book him: about 1 foul in 3 is a yellow card, 1 in 50 is a straight red
     // FIGHT (0.7): this foul starts it (the cards come when the ref has split them up)
+    if (victimIsUser) this.o.onUserFouled?.(offender);   // (0.8) main decides if you're hurt
     if (this.fightPlan && !this.fightDone && this.gameMin >= this.fightPlan.min && this.startFight(offender, victim, victimIsUser, spot)) return;
     const r = Math.random();
     if (r < 0.02) this.book(offender, 'red'); else if (r < 0.34) this.book(offender, 'yellow');
+  }
+
+  // ---------- INJURIES (0.8) ----------
+  // an AI player is hurt: he stays down a bit longer, limps, and comes off at the next stoppage
+  // (if his team has a sub left). Our team's injuries go into your career (he misses games).
+  hurtPlayer(p) {
+    p.hurt = true; p.fallT = Math.max(p.fallT || 0, 3); p.baseSpeed = p.speed; p.speed *= 0.6;
+    this.injQ.push(p);
+    if (p.team === 0 && !p.subOn) this.injuries.push(p.slot);
+    const num = p.num ?? NUMBERS[p.slot];
+    this.say(`#${num} is hurt!`); this.msgT = 2.5;
+    const M = p.team === 0 && this.manager(0);
+    if (M) this.mood(M, 'arms', null, pick(['Is he OK?', 'Get the physio!', 'Oh no!']), 2, 0.4);
+  }
+  // YOU came off injured: the rest of the match is played for you (diff = our team − theirs)
+  simulateRest(diff = 0) {
+    const left = Math.max(0, Math.min(1, (90 - this.gameMin) / 90)), r = diff / 10;
+    const pois = (l) => { let k = 0, q = 1; const E = Math.exp(-l); do { k++; q *= Math.random(); } while (q > E); return k - 1; };
+    this.score[0] += pois(1.3 * left * Math.exp(0.38 * r));
+    this.score[1] += pois(1.3 * left * Math.exp(-0.38 * r));
+    this.cameOff = Math.max(1, Math.floor(this.gameMin));
+    this.gameMin = 90; this.minute = 90; this.half = 2;
+    this.finished = true; this.frozen = true; this.so = null;
   }
 
   // ---------- FIGHTS (0.7) ----------
@@ -1179,8 +1207,18 @@ export class Match {
   // dugout and the sub (one from the bench) runs on from the halfway line.
   trySubs() {
     const R = this.restart;
-    if (this.half !== 2 || this.htBreak || this.so || this.finished || this.celeb || this.lastAttack || this.fight || !R || R.kind === 'penalty' || !(R.t > 1)) return;
+    if (this.htBreak || this.so || this.finished || this.celeb || this.fight || !R || R.kind === 'penalty' || !(R.t > 1)) return;
     if (this.subCool > 0) { this.subCool -= 1 / 60; return; }
+    // INJURIES (0.8): a hurt player comes off first (it uses one of his team's 3 subs)
+    for (const p of this.injQ) {
+      if (!p.hurt || p === R.taker) continue;
+      const plan = this.subPlan[p.team];
+      if (!plan || !plan.length) { p.hurt = false; continue; }   // no subs left: he has to play on
+      plan.shift();
+      if (this.doSub(p.team, p)) { this.injQ = this.injQ.filter((q) => q !== p); this.subCool = 2.5; return; }
+    }
+    this.injQ = this.injQ.filter((q) => q.hurt);
+    if (this.half !== 2 || this.lastAttack) return;
     for (let team = 0; team < 2; team++) {
       const plan = this.subPlan[team];
       if (!plan.length || this.gameMin < plan[0]) continue;
@@ -1188,13 +1226,14 @@ export class Match {
       if (this.doSub(team)) { this.subCool = 2.5; return; }
     }
   }
-  doSub(team) {
+  doSub(team, forced = null) {
     const R = this.restart;
-    const cands = this.players.filter((q) => q.team === team && !q.gk && !q.subOn && q !== (R && R.taker) && q !== this.koTaker && !(q.fallT > 0) && !(this.ref.book && this.ref.book.p === q));
-    if (!cands.length) return false;
-    // a player on a yellow card often comes off; otherwise one of the weaker ones
-    let p = cands.find((q) => q.yellows && Math.random() < 0.6);
+    const cands = forced ? [forced] : this.players.filter((q) => q.team === team && !q.gk && !q.subOn && !q.hurt && q !== (R && R.taker) && q !== this.koTaker && !(q.fallT > 0) && !(this.ref.book && this.ref.book.p === q));
+    if (!cands.length || (forced && !this.players.includes(forced))) return false;
+    // a player on a yellow card often comes off; otherwise one of the weaker ones (or the one who's hurt)
+    let p = forced || cands.find((q) => q.yellows && Math.random() < 0.6);
     if (!p) { cands.sort((a, b) => a.rating - b.rating); p = pick(cands.slice(0, 5)); }
+    const wasHurt = !!p.hurt;
     const used = this.usedNums[team];
     let num; do num = pick([12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28, 29, 30]); while (used.has(num) && used.size < 15); used.add(num);
     const offNum = p.num ?? NUMBERS[p.slot];
@@ -1203,7 +1242,8 @@ export class Match {
     // the player coming off walks to the touchline by the halfway line
     const home = team === 0 ? -11 : 11;
     const ghost = { ...p, pos: p.pos.clone(), vel: p.vel.clone(), emote: null, fallT: 0, wallPos: null };
-    this.leaving.push({ p: ghost, to: new THREE.Vector3(home * 0.35, 0, -(W / 2 + 1.2)), sub: true });
+    this.leaving.push({ p: ghost, to: new THREE.Vector3(home * 0.35, 0, -(W / 2 + 1.2)), sub: true, hurt: wasHurt });
+    if (wasHurt) { p.hurt = false; p.speed = p.baseSpeed || p.speed; }   // (the sub has fresh legs)
     // the sub: a new player (his own number) in the same position, fresh legs
     const mesh = buildPlayer(this.mats[team], p.slot, false, { num, noShadow: true });
     this.group.add(mesh);
@@ -1214,7 +1254,7 @@ export class Match {
     this.ref.showSub(offNum, num);
     if (R) R.t = Math.max(R.t, 4.5);
     const nm = (this.o.names && this.o.names[team]) || (team === 0 ? 'Your team' : 'Them');
-    this.say(`SUBSTITUTION · ${nm}: #${num} on, #${offNum} off`); this.msgT = 3.5;
+    this.say(`SUBSTITUTION · ${nm}: #${num} on, #${offNum} off${wasHurt ? ' (injured)' : ''}`); this.msgT = 3.5;
     this.subs.push({ team, off: offNum, on: num, minute: Math.floor(this.gameMin) });
     const M = this.manager(team);
     if (M) this.mood(M, 'clap', null, pick(['Go on, son!', 'Make a difference!', 'Fresh legs!', 'Get stuck in!']), 2.5, 0.5, true);
@@ -1224,7 +1264,7 @@ export class Match {
   // sent-off players walk slowly off the pitch, then they're gone
   walkOff(dt, ball) {
     for (const o of this.leaving) {
-      this.steer(o.p, o.to, o.sub ? 3.4 : 2.4, dt); this.animate(o.p, ball, dt);
+      this.steer(o.p, o.to, o.hurt ? 1.6 : o.sub ? 3.4 : 2.4, dt); this.animate(o.p, ball, dt);   // (hurt: limping off)
       if (!o.sub) o.p.mesh.userData.head.rotation.x = 0.35;   // head down (sent off)
       if (o.p.pos.distanceTo(o.to) < 0.6) { this.group.remove(o.p.mesh); o.gone = true; }
     }

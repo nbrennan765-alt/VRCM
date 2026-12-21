@@ -157,6 +157,10 @@ export function teamTalk(c) {
   const tips = [...(STYLE_TIP[c.style] || []), ...(TRAIT_TIP[c.trait] || [])];
   if (tips.length) out.push(L(pick(tips)));
   if (c.danger && Math.random() < 0.6) out.push(L(pick([`Watch ${c.danger}. He's their best!`, `Don't give ${c.danger} any space!`])));
+  // injuries + fitness (0.8)
+  if (c.mateOut) out.push(L(pick([`${c.mateOut} is injured. Someone step up!`, `No ${c.mateOut} today. Next man up!`])));
+  if (c.back) out.push(L(pick([`${me}, good to have you back!`, `${me}, welcome back. Show them what we missed!`]), 'good'));
+  else if (c.fit && c.fit < 65) out.push(L(pick([`${me}, you look tired. Pace yourself.`, `${me}, you're not fully fit. Be smart.`])));
   // you
   if (c.rumour) out.push(L(pick([`${me}, ignore the ${c.rumour} rumours!`, `${me}, forget ${c.rumour}. Focus on today!`, `I read the rumours, ${me}. Show them today!`])));
   const line = c.line === 'GK' || c.line === 'DEF' || c.line === 'MID' ? c.line : 'ATT';

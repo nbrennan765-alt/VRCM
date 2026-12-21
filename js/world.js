@@ -57,8 +57,9 @@ function hi(w, h) {
 
 export function buildWorld(scene, mapId = 'starter', venue = null) {
   const arenaKey = mapId.startsWith('arena:') ? mapId.slice(6) : null;
-  const isRoom = !!(venue && venue.room);
+  const isRoom = !!(venue && venue.room), isMed = !!(venue && venue.medical);
   if (isRoom) mapId = 'locker';
+  else if (isMed) mapId = 'medical';
   else if (venue) mapId = 'home';
   else if (arenaKey && ARENAS[arenaKey]) { /* online cage */ }
   else if (!mapAvailable(mapId) || !MAPS.some((m) => m.id === mapId)) mapId = 'starter';
@@ -68,6 +69,7 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     walls: { x: L / 2 + 4, z: W / 2 + 4, h: 0.9 }, outOfPlay: true,
     crowdTex: [], crowd: 0, ballLights: [{ dir: new THREE.Vector3(0, 1, 0) }] };
   if (isRoom) lockerRoom(scene, ctx, venue);
+  else if (isMed) medicalRoom(scene, ctx, venue);
   else if (venue) homeGround(scene, ctx, venue);
   else if (arenaKey && ARENAS[arenaKey]) cage(scene, ctx, ARENAS[arenaKey]);
   else ({ starter, stadium, club, training, christmas })[mapId](scene, ctx);
@@ -102,7 +104,7 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     ballStyle: ctx.ballStyle || 'classic', ballFeel: ctx.ballFeel || null,
     ballLights: ctx.ballLights, crowd: ctx.crowd, exposure: ctx.exposure || 1, store: ctx.store || null, mirror: ctx.mirror || null,
     arena: ctx.arena || null, flare: ctx.flare || null, seats: ctx.seats || null, door: ctx.door || null,
-    hasAway: !!ctx.away,
+    hasAway: !!ctx.away, med: ctx.med || null,
     // where the away fans light their flares (west end, or the small side stand)
     awayFlare: ctx.away && ctx.awayFlareAt ? { at: ctx.awayFlareAt, along: ctx.awayAlong || new THREE.Vector3(1, 0, 0) } : ctx.away ? (ctx.awayFlare || ctx.flare) : null,
     // who: 'home' (home team scored: home fans jump, away fans upset), 'away' (away fans go wild,
@@ -1157,6 +1159,211 @@ function batchSprites(group) {
     mesh.renderOrder = list[0].renderOrder;
     group.add(mesh);
   }
+}
+
+// ============================================================
+// MEDICAL ROOM (0.8) — at your club's training centre. A physio and a treatment table, an ice
+// bath, an exercise bike and a big FITNESS BOARD (your fitness, injuries, today's sessions).
+// The window looks out on the training pitches. main.js does the sessions (see medStep).
+// ============================================================
+function medicalRoom(scene, ctx, venue) {
+  const g = ctx.group, R = venue.medical, hx = 6, hz = 4.5, H = 3.4;
+  const [c1, c2] = R.colours;
+  scene.background = new THREE.Color(0x05070d);
+  scene.fog = new THREE.Fog(0x05070d, 60, 120);
+  g.add(new THREE.HemisphereLight(0xf4fbff, 0x404452, 1.3));
+  const key = new THREE.DirectionalLight(0xffffff, 1.05); key.position.set(-2, 10, 5); g.add(key);
+  const mat = (color, rough = 0.7, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+  const tex = (c) => { const t = canvasTex(c); t.anisotropy = 8; return t; };
+  const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return { c, g: c.getContext('2d') }; };
+  const plane = (w, h, m, x, y, z, ry = 0) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(x, y, z); p.rotation.y = ry; g.add(p); return p; };
+  const box = (w, h, d, m, x, y, z, parent = g) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); parent.add(b); return b; };
+  const cyl = (rt, rb, h, m, x, y, z, seg = 16, parent = g) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m); c.position.set(x, y, z); parent.add(c); return c; };
+  const sign = (title, sub, col, w = 1.5) => {   // a sign plate: big word + a short line
+    const { c, g: q } = cv(512, 176);
+    q.fillStyle = '#0f172a'; q.fillRect(0, 0, 512, 176);
+    q.fillStyle = col; q.fillRect(0, 0, 512, 14);
+    q.fillStyle = '#ffffff'; q.font = '900 66px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(title, 256, 70, 480);
+    q.fillStyle = col; q.font = '800 34px sans-serif'; q.fillText(sub, 256, 136, 480);
+    return new THREE.Mesh(new THREE.PlaneGeometry(w, w * 176 / 512), new THREE.MeshBasicMaterial({ map: canvasTex(c) }));
+  };
+  const steel = mat(0xc7ccd4, 0.32, 0.75), white = mat(0xf8fafc, 0.55), dark = mat(0x1f2937, 0.6), black = mat(0x0b0f17, 0.5);
+
+  // ---- floor: light sports vinyl, the club badge in the middle ----
+  {
+    const S = 64, PW = hx * 2 * S, PH = hz * 2 * S, { c, g: q } = cv(PW, PH);
+    q.fillStyle = '#c9d1db'; q.fillRect(0, 0, PW, PH);
+    for (let i = 0; i < 9000; i++) { q.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)'; q.fillRect(Math.random() * PW, Math.random() * PH, 3, 3); }
+    q.strokeStyle = 'rgba(0,0,0,0.06)'; q.lineWidth = 2;
+    for (let x = 0; x < PW; x += 1.0 * S) { q.beginPath(); q.moveTo(x, 0); q.lineTo(x, PH); q.stroke(); }
+    const cx = PW / 2, cy = PH / 2 + 0.6 * S, rr = 1.05 * S;
+    q.fillStyle = c1; q.beginPath(); q.arc(cx, cy, rr, 0, Math.PI * 2); q.fill();
+    q.strokeStyle = c2; q.lineWidth = 0.07 * S; q.beginPath(); q.arc(cx, cy, rr - 0.09 * S, 0, Math.PI * 2); q.stroke();
+    q.drawImage(R.badge, cx - 0.75 * S, cy - 0.75 * S, 1.5 * S, 1.5 * S);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2, hz * 2), new THREE.MeshStandardMaterial({ map: tex(c), roughness: 0.6 }));
+    fl.rotation.x = -Math.PI / 2; g.add(fl);
+  }
+  // ---- ceiling + light panels ----
+  { const ce = plane(hx * 2, hz * 2, new THREE.MeshBasicMaterial({ color: 0xb4b8bf }), 0, H, 0); ce.rotation.x = Math.PI / 2;
+    const lamp = new THREE.MeshBasicMaterial({ color: 0xf5fbff });
+    for (const x of [-3.5, 0, 3.5]) for (const z of [-2, 2]) box(1.6, 0.04, 0.6, lamp, x, H - 0.03, z); }
+  // ---- walls: clean white, the club colour along the bottom ----
+  const wallTex = (w, label) => {
+    const S = 96, PW = w * S, PH = H * S, { c, g: q } = cv(PW, PH);
+    q.fillStyle = '#e9eef3'; q.fillRect(0, 0, PW, PH);
+    for (let y = 0; y < PH; y += 0.6 * S) { q.fillStyle = 'rgba(0,0,0,0.035)'; q.fillRect(0, y, PW, 2); }
+    q.fillStyle = c1; q.fillRect(0, PH - 0.9 * S, PW, 0.9 * S);
+    q.fillStyle = c2; q.fillRect(0, PH - 1.02 * S, PW, 0.1 * S);
+    if (label) { q.fillStyle = '#0f172a'; q.font = `900 ${0.34 * S}px sans-serif`; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(label, PW / 2, 0.36 * S, PW - 40); }
+    return new THREE.MeshStandardMaterial({ map: tex(c), roughness: 0.85 });
+  };
+  plane(hx * 2, H, wallTex(hx * 2, `${R.clubName.toUpperCase()} · TRAINING CENTRE`), 0, H / 2, -hz);
+  plane(hx * 2, H, wallTex(hx * 2, ''), 0, H / 2, hz, Math.PI);
+  plane(hz * 2, H, wallTex(hz * 2, ''), -hx, H / 2, 0, Math.PI / 2);
+  plane(hz * 2, H, wallTex(hz * 2, 'RECOVER · REST · RETURN'), hx, H / 2, 0, -Math.PI / 2);
+
+  // ---- the FITNESS BOARD (north wall) — main.js draws on it ----
+  const bc = cv(1280, 720);
+  const boardTex = tex(bc.c);
+  const board = plane(3.8, 3.8 * 720 / 1280, new THREE.MeshBasicMaterial({ map: boardTex }), 0, 1.72, -hz + 0.05);
+  box(3.94, 3.8 * 720 / 1280 + 0.14, 0.05, black, 0, 1.72, -hz + 0.02);
+  void board;
+
+  // ---- PHYSIO: treatment table by the west wall ----
+  const PT = { x: -4.15, z: -1.5 };
+  {
+    const pad = mat(0x1e3a8a, 0.55);
+    box(0.72, 0.12, 1.95, pad, PT.x, 0.72, PT.z);                     // the padded top
+    box(0.6, 0.012, 1.5, white, PT.x, 0.785, PT.z + 0.12);              // paper roll over it
+    box(0.5, 0.09, 0.34, mat(0xf1f5f9, 0.8), PT.x, 0.82, PT.z - 0.72);  // pillow
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(0.025, 0.025, 0.66, steel, PT.x + sx * 0.28, 0.33, PT.z + sz * 0.82, 10);
+    box(0.62, 0.03, 1.7, steel, PT.x, 0.2, PT.z);                       // shelf underneath
+    for (let i = 0; i < 3; i++) box(0.4, 0.06, 0.28, mat([0xffffff, 0x60a5fa, 0xf1f5f9][i], 0.9), PT.x, 0.25 + i * 0.065, PT.z + 0.4);   // folded towels
+    // the trolley: tape, spray, scissors
+    const tx = PT.x + 0.15, tz = PT.z + 1.45;
+    box(0.55, 0.03, 0.4, steel, tx, 0.82, tz); box(0.55, 0.03, 0.4, steel, tx, 0.42, tz);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(0.015, 0.015, 0.82, steel, tx + sx * 0.25, 0.41, tz + sz * 0.17, 8);
+    [0xffffff, 0x2563eb, 0xef4444, 0x111827].forEach((col, i) => { const t = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.022, 8, 16), mat(col, 0.7)); t.rotation.x = Math.PI / 2; t.position.set(tx - 0.18 + i * 0.12, 0.855, tz - 0.08); g.add(t); });
+    cyl(0.03, 0.03, 0.2, mat(0x16a34a, 0.4), tx + 0.12, 0.94, tz + 0.1, 10); cyl(0.012, 0.012, 0.05, black, tx + 0.12, 1.06, tz + 0.1, 8);
+    const sg = sign('PHYSIO', 'Heals injuries faster', '#60a5fa'); sg.position.set(-hx + 0.03, 2.5, PT.z + 1.35); sg.rotation.y = Math.PI / 2; g.add(sg);
+  }
+  // ---- ICE BATH (north-east) ----
+  const IB = { x: 3.95, z: -1.75, r: 0.85 };
+  let water;
+  {
+    const outer = new THREE.Mesh(new THREE.CylinderGeometry(IB.r, IB.r, 0.74, 40, 1, true), steel); outer.position.set(IB.x, 0.37, IB.z); g.add(outer);
+    const inner = new THREE.Mesh(new THREE.CylinderGeometry(IB.r - 0.04, IB.r - 0.04, 0.72, 40, 1, true), new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.3, side: THREE.BackSide })); inner.position.set(IB.x, 0.38, IB.z); g.add(inner);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(IB.r - 0.02, 0.04, 8, 40), mat(0x94a3b8, 0.3, 0.8)); rim.rotation.x = Math.PI / 2; rim.position.set(IB.x, 0.74, IB.z); g.add(rim);
+    water = new THREE.Mesh(new THREE.CircleGeometry(IB.r - 0.04, 40), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.82 }));
+    water.rotation.x = -Math.PI / 2; water.position.set(IB.x, 0.6, IB.z); g.add(water);
+    const ice = new THREE.MeshStandardMaterial({ color: 0xf0f9ff, roughness: 0.12, transparent: true, opacity: 0.85 });
+    for (let i = 0; i < 16; i++) {
+      const a = i * 2.4, rr = 0.15 + ((i * 37) % 10) / 16, cube = box(0.09, 0.06, 0.09, ice, IB.x + Math.cos(a) * rr * (IB.r - 0.2), 0.61, IB.z + Math.sin(a) * rr * (IB.r - 0.2));
+      cube.rotation.set(i * 0.3, i * 0.7, i * 0.2);
+    }
+    box(0.7, 0.3, 0.42, mat(0x64748b, 0.6), IB.x - 1.05, 0.15, IB.z + 0.25);   // the step
+    // a thermometer sign
+    const { c, g: q } = cv(256, 128); q.fillStyle = '#0ea5e9'; q.fillRect(0, 0, 256, 128); q.fillStyle = '#fff'; q.font = '900 70px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('6°C', 128, 68);
+    const th = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.22), new THREE.MeshBasicMaterial({ map: canvasTex(c) })); th.position.set(hx - 0.03, 1.35, IB.z + 0.9); th.rotation.y = -Math.PI / 2; g.add(th);
+    const sg = sign('ICE BATH', '+12% fitness', '#38bdf8'); sg.position.set(hx - 0.03, 2.5, IB.z); sg.rotation.y = -Math.PI / 2; g.add(sg);
+  }
+  // ---- EXERCISE BIKE (south-east), facing north ----
+  const BK = { x: 4.15, z: 1.95 };
+  const crank = new THREE.Group(), wheel = new THREE.Group();
+  {
+    const frame = mat(0x111827, 0.4, 0.5), accent = new THREE.MeshStandardMaterial({ color: c1, roughness: 0.45, metalness: 0.3 });
+    box(0.5, 0.06, 0.08, frame, BK.x, 0.03, BK.z - 0.55); box(0.5, 0.06, 0.08, frame, BK.x, 0.03, BK.z + 0.5);   // feet
+    box(0.08, 0.06, 1.1, frame, BK.x, 0.07, BK.z);
+    const down = box(0.09, 0.95, 0.09, accent, BK.x, 0.5, BK.z - 0.18); down.rotation.x = -0.35;               // down tube to the handlebars
+    const post = box(0.07, 0.78, 0.07, frame, BK.x, 0.5, BK.z + 0.25); post.rotation.x = 0.2;                  // seat post
+    box(0.26, 0.07, 0.34, black, BK.x, 0.92, BK.z + 0.33);                                                       // saddle
+    box(0.5, 0.04, 0.05, frame, BK.x, 1.12, BK.z - 0.42);                                                       // handlebars
+    for (const sx of [-1, 1]) box(0.05, 0.04, 0.16, black, BK.x + sx * 0.24, 1.12, BK.z - 0.36);
+    // the console
+    const { c, g: q } = cv(256, 160); q.fillStyle = '#0b1220'; q.fillRect(0, 0, 256, 160); q.fillStyle = '#22c55e'; q.font = '900 46px monospace'; q.textAlign = 'center'; q.fillText('RPM 90', 128, 70); q.fillStyle = '#60a5fa'; q.font = '700 30px monospace'; q.fillText('LEVEL 6', 128, 125);
+    const con = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.15), new THREE.MeshBasicMaterial({ map: canvasTex(c) })); con.position.set(BK.x, 1.2, BK.z - 0.47); con.rotation.x = -0.6; con.rotation.y = Math.PI; g.add(con);
+    box(0.26, 0.17, 0.03, frame, BK.x, 1.2, BK.z - 0.49).rotation.x = -0.6;
+    // flywheel at the front (spins) + its cover
+    wheel.position.set(BK.x, 0.42, BK.z - 0.42); g.add(wheel);
+    const fw = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.05, 28), mat(0x9ca3af, 0.3, 0.85)); fw.rotation.z = Math.PI / 2; wheel.add(fw);
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.06), accent); wheel.add(spoke);
+    // the crank + pedals (they turn when you ride)
+    crank.position.set(BK.x, 0.36, BK.z); g.add(crank);
+    cyl(0.07, 0.07, 0.22, frame, 0, 0, 0, 16, crank).rotation.z = Math.PI / 2;
+    for (const s of [-1, 1]) {
+      const arm = box(0.03, 0.34, 0.04, steel, s * 0.13, s * 0.15, 0, crank);
+      void arm;
+      box(0.12, 0.03, 0.09, black, s * 0.19, s * 0.3, 0, crank);
+    }
+    const sg = sign('BIKE', '+8% fitness', '#f97316'); sg.position.set(hx - 0.03, 2.5, BK.z); sg.rotation.y = -Math.PI / 2; g.add(sg);
+  }
+  // ---- the window: the TRAINING PITCHES outside (south wall) ----
+  {
+    const W2 = 4.6, Hh = 1.5, { c, g: q } = cv(1200, 392);
+    const sky = q.createLinearGradient(0, 0, 0, 200); sky.addColorStop(0, '#7cb4ec'); sky.addColorStop(1, '#d6e9fb'); q.fillStyle = sky; q.fillRect(0, 0, 1200, 392);
+    q.fillStyle = 'rgba(255,255,255,0.8)'; for (const [x, y, r] of [[200, 50, 34], [240, 44, 40], [280, 56, 28], [820, 70, 30], [860, 60, 38], [905, 72, 26]]) { q.beginPath(); q.arc(x, y, r, 0, Math.PI * 2); q.fill(); }
+    q.fillStyle = '#2f5d32'; for (let x = 0; x < 1200; x += 26) { q.beginPath(); q.arc(x, 168 + Math.sin(x) * 6, 30 + (x % 7) * 2, 0, Math.PI * 2); q.fill(); }   // trees
+    q.fillStyle = '#4a8a3f'; q.fillRect(0, 168, 1200, 224);
+    // two pitches with stripes, lines, goals, cones and players training
+    for (const [x0, x1] of [[40, 560], [640, 1160]]) {
+      for (let i = 0; i < 8; i++) { q.fillStyle = i % 2 ? '#3f8f3a' : '#4d9e46'; const a = 186 + i * 25; q.fillRect(x0 - i * 6, a, (x1 - x0) + i * 12, 25); }
+      q.strokeStyle = 'rgba(255,255,255,0.85)'; q.lineWidth = 3;
+      q.beginPath(); q.moveTo(x0, 186); q.lineTo(x1, 186); q.lineTo(x1 + 48, 386); q.lineTo(x0 - 48, 386); q.closePath(); q.stroke();
+      const mx = (x0 + x1) / 2; q.beginPath(); q.moveTo(mx, 186); q.lineTo(mx, 386); q.stroke();
+      q.beginPath(); q.ellipse(mx, 286, 50, 22, 0, 0, Math.PI * 2); q.stroke();
+      for (const gx of [x0 - 14, x1 + 14]) { q.strokeStyle = '#fff'; q.lineWidth = 4; q.strokeRect(gx - 10, 250, 20, 50); }
+      for (let k = 0; k < 7; k++) { q.fillStyle = '#f97316'; const cx = x0 + 60 + k * 55, cy = 340 - (k % 2) * 40; q.beginPath(); q.moveTo(cx, cy - 12); q.lineTo(cx + 7, cy); q.lineTo(cx - 7, cy); q.fill(); }
+      for (let k = 0; k < 6; k++) { const px = x0 + 90 + ((k * 83) % (x1 - x0 - 140)), py = 230 + ((k * 47) % 110); q.fillStyle = k % 3 ? c1 : '#facc15'; q.fillRect(px - 5, py - 18, 10, 18); q.fillStyle = '#e0b48c'; q.beginPath(); q.arc(px, py - 23, 5, 0, Math.PI * 2); q.fill(); }
+    }
+    const win = plane(W2, Hh, new THREE.MeshBasicMaterial({ map: tex(c) }), -0.6, 1.75, hz - 0.03, Math.PI);
+    void win;
+    const fr = mat(0x334155, 0.4, 0.5);
+    box(W2 + 0.16, 0.08, 0.1, fr, -0.6, 1.75 + Hh / 2, hz - 0.05); box(W2 + 0.16, 0.12, 0.22, fr, -0.6, 1.75 - Hh / 2, hz - 0.1);
+    for (const x of [-0.6 - W2 / 2, -0.6 - W2 / 6, -0.6 + W2 / 6, -0.6 + W2 / 2]) box(0.07, Hh, 0.1, fr, x, 1.75, hz - 0.05);
+    const s2 = sign('TRAINING PITCHES', `${R.clubName} training centre`, '#86efac', 1.7); s2.position.set(-0.6, 2.86, hz - 0.03); s2.rotation.y = Math.PI; g.add(s2);
+    // gym balls + foam rollers under the window
+    [[c1, -2.3], ['#60a5fa', -1.55], ['#a3e635', 0.9]].forEach(([col, x]) => { const b = new THREE.Mesh(new THREE.SphereGeometry(0.32, 24, 16), mat(col, 0.45)); b.position.set(x, 0.32, hz - 0.45); g.add(b); });
+    for (let i = 0; i < 4; i++) { const r = cyl(0.075, 0.075, 0.6, mat([0x111827, 0x2563eb, 0x111827, 0xf97316][i], 0.8), 0.0 + i * 0.17, 0.075, hz - 0.5); r.rotation.x = Math.PI / 2; }
+  }
+  // ---- a medicine cabinet (north-west) and a water cooler (north-east) ----
+  {
+    box(1.1, 1.2, 0.32, white, -hx + 0.9, 1.6, -hz + 0.18);
+    const { c, g: q } = cv(128, 128); q.fillStyle = '#16a34a'; q.fillRect(44, 14, 40, 100); q.fillRect(14, 44, 100, 40);
+    plane(0.32, 0.32, new THREE.MeshBasicMaterial({ map: canvasTex(c), transparent: true }), -hx + 0.9, 1.75, -hz + 0.345);
+    box(1.04, 0.015, 0.02, dark, -hx + 0.9, 1.6, -hz + 0.345);
+    cyl(0.17, 0.17, 0.9, white, hx - 0.6, 0.45, -hz + 0.4, 20);
+    cyl(0.15, 0.15, 0.38, new THREE.MeshStandardMaterial({ color: 0x93c5fd, roughness: 0.1, transparent: true, opacity: 0.7 }), hx - 0.6, 1.1, -hz + 0.4, 20);
+  }
+  // ---- the door (west wall, south end): back to your career ----
+  const DZ = 2.7;
+  {
+    const frame = mat(0x111827, 0.4, 0.5);
+    box(0.12, 2.5, 0.2, frame, -hx + 0.06, 1.25, DZ - 0.8); box(0.12, 2.5, 0.2, frame, -hx + 0.06, 1.25, DZ + 0.8); box(0.12, 0.14, 1.72, frame, -hx + 0.06, 2.5, DZ);
+    const { c, g: q } = cv(256, 512);
+    const gr = q.createRadialGradient(128, 300, 10, 128, 300, 320); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.5, '#dbeafe'); gr.addColorStop(1, '#64748b');
+    q.fillStyle = gr; q.fillRect(0, 0, 256, 512);
+    plane(1.5, 2.44, new THREE.MeshBasicMaterial({ map: canvasTex(c) }), -hx + 0.02, 1.22, DZ, Math.PI / 2);
+    const s = cv(512, 128);
+    s.g.fillStyle = '#2563eb'; s.g.fillRect(0, 0, 512, 128);
+    s.g.fillStyle = '#ffffff'; s.g.font = '900 58px sans-serif'; s.g.textAlign = 'center'; s.g.textBaseline = 'middle'; s.g.fillText('EXIT · CAREER', 256, 68, 490);
+    plane(1.7, 0.42, new THREE.MeshBasicMaterial({ map: canvasTex(s.c) }), -hx + 0.05, 2.9, DZ, Math.PI / 2);
+  }
+  // ---- glowing rings on the floor where you stand for each session (main.js colours them) ----
+  const ringAt = (x, z) => { const r = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.46, 40), new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.85 })); r.rotation.x = -Math.PI / 2; r.position.set(x, 0.012, z); g.add(r); return r; };
+  const stations = [
+    { id: 'physio', x: PT.x + 1.05, z: PT.z, face: Math.PI / 2, ring: null },   // stand by the table, the physio across from you
+    { id: 'ice', x: IB.x - 1.25, z: IB.z + 1.0, face: -Math.PI / 2, ring: null, into: { x: IB.x, z: IB.z, y: -0.42 } },
+    { id: 'bike', x: BK.x - 1.15, z: BK.z, face: -Math.PI / 2, ring: null, into: { x: BK.x, z: BK.z + 0.32, y: 0 } },
+  ];
+  for (const st of stations) st.ring = ringAt(st.x, st.z);
+  ctx.med = { board: { canvas: bc.c, tex: boardTex }, stations, physioAt: { x: PT.x - 0.62, z: PT.z + 0.15 }, table: PT, crank, wheel, water };
+  ctx.arena = { id: 'medical', hx: hx - 0.06, hz: hz - 0.3, gw: 0, gh: 0, gd: 0.3, top: H - 1.5 };
+  ctx.walls = { x: hx - 0.3, z: hz - 0.3, h: H };
+  ctx.door = { x: -hx + 1.0, z: DZ, w: 0.8 };   // walk in here = back to the career screen
+  ctx.outOfPlay = false;
+  ctx.crowd = 0;
+  ctx.exposure = 1.0;
+  ctx.ballLights = [{ pos: new THREE.Vector3(0, H - 0.1, 0) }];
 }
 
 function canvasTex(c) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }

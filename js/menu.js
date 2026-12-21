@@ -647,15 +647,23 @@ export class Menu {
         textFit(plays(N.isHome ? N.opponent : C.club), CW - nx - 146, ny + 122, 270, 18, '#93c5fd', 'right', '600');
         text('v', CW / 2, ny + 92, 34, '#facc15', 'center', '900');
         badge(away, CW - nx - 134, ny + 40, 104); text(away.name, CW - nx - 146, ny + 92, 26, '#fff', 'right', '800');
-        btn('Play match', 56, 356, 440, 100, () => A.playMatch(), { primary: true, sub: C.big ? `${C.big.label} · 10 s team training first` : `3 min halves · 11 v 11 · A = call for the ball` });
+        if (C.body && C.body.injured) btn('Skip match', 56, 356, 330, 100, () => A.skipMatch(), { primary: true, sub: `You're injured · back in ${C.body.injury ? C.body.injury.days : 1} day${C.body.injury && C.body.injury.days === 1 ? '' : 's'}` });
+        else btn('Play match', 56, 356, 330, 100, () => A.playMatch(), { primary: true, sub: C.big ? `${C.big.label} · training first` : `3 min halves · 11 v 11` });
       } else {
         g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 186, CW - 112, 150, 18); g.fill();
         const head = C.position === 1 ? (isTopDiv(C.div) ? 'CHAMPIONS!' : 'CHAMPIONS — PROMOTED!') : C.goingUp ? `PROMOTED! You finished ${ord(C.position)}` : C.goingDown ? `Relegated — you finished ${ord(C.position)}` : `Season over — you finished ${ord(C.position)}`;
         text(head, CW / 2, 240, 38, C.position === 1 || C.goingUp ? '#facc15' : C.goingDown ? '#fca5a5' : '#fff', 'center', '900');
         text(`${C.stats.goals} goals · ${C.stats.assists} assists in ${C.stats.apps} games`, CW / 2, 292, 26, '#93c5fd', 'center');
-        btn(`Start season ${C.season + 1}`, 56, 356, 440, 100, () => A.newSeason(), { primary: true, sub: C.joining ? `at ${C.joining.name}` : C.goingUp ? `in the ${divById(C.country.divs[0]).name}` : C.goingDown ? `in the ${divById(C.country.divs[1]).name}` : '' });
+        btn(`Start season ${C.season + 1}`, 56, 356, 330, 100, () => A.newSeason(), { primary: true, sub: C.joining ? `at ${C.joining.name}` : C.goingUp ? `in the ${divById(C.country.divs[0]).name}` : C.goingDown ? `in the ${divById(C.country.divs[1]).name}` : '' });
       }
-      btn('League table', CW - 56 - 440, 356, 440, 100, () => { this.tableDiv = C.div; this.go('table'); }, { sub: `${ord(C.position)} · ${C.row.pts} pts` });
+      btn('League table', CW - 56 - 330, 356, 330, 100, () => { this.tableDiv = C.div; this.go('table'); }, { sub: `${ord(C.position)} · ${C.row.pts} pts` });
+      // MEDICAL ROOM (0.8): your fitness and injuries
+      if (C.body) {
+        const B = C.body, fc = B.fit >= 80 ? '#22c55e' : B.fit >= 60 ? '#facc15' : '#ef4444';
+        btn(B.injured ? 'Medical ●' : 'Medical', 402, 356, 220, 100, () => A.medical(), { sub: B.injured ? 'Injured' : `Fitness ${B.fit}%`, selected: B.injured || B.fit < 70, size: 30 });
+        g.fillStyle = 'rgba(0,0,0,0.3)'; round(g, 420, 440, 184, 8, 4); g.fill();
+        g.fillStyle = B.injured ? '#ef4444' : fc; round(g, 420, 440, Math.max(8, 184 * B.fit / 100), 8, 4); g.fill();
+      }
       btn('Upgrade', 56, 470, 212, 100, () => this.go('upgrade'), { sub: `${C.points} point${C.points === 1 ? '' : 's'}`, size: 30 });
       // FC NEWS: star players, upsets, the title race
       btn(C.news && !C.news.seen ? 'FC News ●' : 'FC News', 284, 470, 212, 100, () => { A.readNews?.(); this.go('cnews'); },
@@ -679,8 +687,8 @@ export class Menu {
       const N = C.news;
       text('FC NEWS', 56, 52, 40, '#fff', 'left', '900');
       text(N ? `Gameweek ${N.gw} · Season ${C.season}` : 'No news yet', 250, 52, 24, '#93c5fd', 'left', '600');
-      const COL = { title: '#facc15', you: '#93c5fd', star: '#86efac', upset: '#fca5a5', boot: '#fdba74', transfer: '#c4b5fd', rumour: '#f9a8d4' };
-      const BG = { title: 'rgba(250,204,21,0.16)', upset: 'rgba(239,68,68,0.13)', star: 'rgba(34,197,94,0.11)', transfer: 'rgba(139,92,246,0.18)', rumour: 'rgba(236,72,153,0.13)' };
+      const COL = { title: '#facc15', you: '#93c5fd', star: '#86efac', upset: '#fca5a5', boot: '#fdba74', transfer: '#c4b5fd', rumour: '#f9a8d4', injury: '#f87171', back: '#4ade80' };
+      const BG = { title: 'rgba(250,204,21,0.16)', upset: 'rgba(239,68,68,0.13)', star: 'rgba(34,197,94,0.11)', transfer: 'rgba(139,92,246,0.18)', rumour: 'rgba(236,72,153,0.13)', injury: 'rgba(239,68,68,0.22)', back: 'rgba(34,197,94,0.2)' };
       if (!N) text('Play a match and the news will tell you about the star players, shock results and the title race.', 56, 140, 24, '#cbd5e1');
       (N ? N.stories : []).forEach((st, i) => {
         const y = 80 + i * 86, h = 80;
@@ -768,6 +776,8 @@ export class Menu {
         text(p.pos, 140, y + 19, 16, '#fff', 'center', '800');
         text(p.you ? `${p.name} (YOU)` : p.name, 190, y + 19, 22, p.you ? '#fde047' : '#fff', 'left', p.you ? '900' : '600');
         if (p.star) text('★ STAR PLAYER', 470, y + 19, 16, '#facc15', 'left', '800');
+        else if (p.out) textFit(`+ in for ${p.out.name} (injured)`, 430, y + 19, 200, 15, '#fca5a5', 'left', '700');   // (0.8) a reserve
+        else if (p.you && !opp && C.body && C.body.injured) text('+ INJURED', 470, y + 19, 16, '#fca5a5', 'left', '900');
         // rating bar + number
         g.fillStyle = 'rgba(255,255,255,0.1)'; round(g, 640, y + 12, 220, 12, 6); g.fill();
         g.fillStyle = rc(p.rating); round(g, 640, y + 12, 220 * Math.max(0.05, (p.rating - 40) / 59), 12, 6); g.fill();
@@ -982,10 +992,24 @@ export class Menu {
         text(msg, CW / 2, 250, 30, F.cup.won ? '#22c55e' : '#ef4444', 'center', '900');
       } else text(F.outcome === 'W' ? 'WIN' : F.outcome === 'L' ? 'LOSS' : 'DRAW', CW / 2, 250, 30, col, 'center', '900');
       g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 290, CW - 112, 170, 18); g.fill();
-      text(`Your rating: ${F.rating.toFixed(1)}`, 90, 330, 32, '#fff', 'left', '900');
-      text(`Goals ${F.goals} · Assists ${F.assists}${F.clean ? ' · Clean sheet' : ''}`, 90, 378, 26, '#e0e7ff', 'left', '600');
-      text(`+${F.earned} upgrade points${F.coins ? `  ·  +${F.coins} coins` : ''}`, 90, 424, 28, '#facc15', 'left', '800');
+      const Bf = F.body;
+      if (F.skipped) {   // (0.8) you were injured: the team played without you
+        text('You missed this match', 90, 330, 32, '#fca5a5', 'left', '900');
+        text(Bf && Bf.injury ? `Injured: ${Bf.injury.name}` : 'Injured', 90, 378, 26, '#e0e7ff', 'left', '600');
+        text(Bf && Bf.out ? `Back in ${Bf.days} day${Bf.days === 1 ? '' : 's'} · see the physio!` : 'You are FIT for the next match!', 90, 424, 26, Bf && Bf.out ? '#fde68a' : '#86efac', 'left', '800');
+      } else {
+        text(`Your rating: ${F.rating.toFixed(1)}`, 90, 330, 32, '#fff', 'left', '900');
+        text(`Goals ${F.goals} · Assists ${F.assists}${F.clean ? ' · Clean sheet' : ''}`, 90, 378, 26, '#e0e7ff', 'left', '600');
+        text(`+${F.earned} upgrade points${F.coins ? `  ·  +${F.coins} coins` : ''}`, 90, 424, 28, '#facc15', 'left', '800');
+      }
       text(`League position: ${ord(F.position)}`, CW - 90, 330, 28, '#fff', 'right', '800');
+      if (Bf) {
+        const fc = Bf.fit >= 80 ? '#86efac' : Bf.fit >= 60 ? '#fde047' : '#fca5a5';
+        text(`Fitness ${Bf.fit}%`, CW - 90, 378, 24, fc, 'right', '800');
+        if (Bf.injury && !F.skipped) text(Bf.cameOff ? `Came off hurt (${Bf.cameOff}')` : `INJURED: ${Bf.injury.name}`, CW - 90, 414, 21, '#fca5a5', 'right', '800');
+        if (Bf.injury && !F.skipped) text(Bf.out ? `Out for ${Bf.days} days` : 'Fit for the next match', CW - 90, 442, 19, '#fde68a', 'right', '700');
+        else if (Bf.mates && !F.skipped) text(`${Bf.mates} team-mate${Bf.mates === 1 ? '' : 's'} injured`, CW - 90, 420, 20, '#fdba74', 'right', '700');
+      }
       const TR = F.trophy && !F.trophy.done ? F.trophy : null;
       if (TR) {   // you won something: CHAMPIONS / FC CUP WINNERS / PROMOTED
         g.fillStyle = 'rgba(250,204,21,0.2)'; round(g, 56, 470, CW - 112, 110, 18); g.fill();
@@ -994,7 +1018,8 @@ export class Menu {
         btn(TR.kind === 'promoted' ? 'Celebrate!' : 'Lift the trophy!', CW - 56 - 360, 484, 330, 82, () => A.liftTrophy(), { primary: true, size: 32 });
       }
       btn('Continue', CW - 56 - 300, CH - 104, 300, 72, () => this.go('hub'), { primary: !TR, size: 30 });
-      btn('Upgrade stats', 56, CH - 104, 300, 72, () => this.go('upgrade'), { size: 28 });
+      if (F.body && (F.body.out || F.body.fit < 70)) btn('Medical room', 56, CH - 104, 300, 72, () => A.medical(), { size: 28, sub: F.body.out ? 'See the physio' : 'Get your fitness back' });
+      else btn('Upgrade stats', 56, CH - 104, 300, 72, () => this.go('upgrade'), { size: 28 });
     }
 
     if (this.screen === 'maps') {

@@ -10,6 +10,7 @@
 import { TEAMS, teamById, DIVISIONS, DIV_IDS, COUNTRIES, isTopDiv, countryOfDiv, divById, venueTier } from './teams.js';
 import { FORMATIONS, formationOf, shapeFor, slotFor } from './formations.js';
 import { managerOf } from './managers.js';
+import { rollInjury, DAY_OF, restDay, MIN_FIT, SESSIONS, daysText, aInjury } from './injuries.js';
 
 // ---------- made-up squads for the other clubs (for the news: same names all season) ----------
 const FIRST = ['Alfie', 'Ben', 'Callum', 'Danny', 'Eli', 'Finn', 'George', 'Harvey', 'Isaac', 'Jake', 'Kai', 'Leon', 'Mason', 'Owen', 'Piers', 'Reece',
@@ -63,6 +64,12 @@ export const TIER_INFO = {
 export function groundPoints(pos, wonCup = false) {
   const p = pos === 1 ? 3 : pos <= 4 ? 2 : pos <= 8 ? 1 : pos <= 14 ? 0 : pos <= 17 ? -1 : -2;
   return p + (wonCup ? 1 : 0);
+}
+// (0.8) the reserve who plays when a team-mate is injured
+function reserveName(id, slot, season, sq) {
+  const used = new Set(sq.map((p) => p.name));
+  for (let k = 0; k < 20; k++) { const h = hashS(id + ':res:' + slot + ':' + season + ':' + k); const nm = `${FIRST[h % FIRST.length]} ${LAST[(h >>> 8) % LAST.length]}`; if (!used.has(nm)) return nm; }
+  return 'Reserve';
 }
 function pickScorer(id) {
   const sq = squadOf(id), tot = sq.reduce((a, p) => a + p.w, 0);
@@ -378,9 +385,10 @@ export class Career {
     const D = this.data, line = positionById(D.player.pos).line;
     const clean = theirs === 0 && (line === 'GK' || line === 'DEF');
     const outcome = tie.knockout ? (you.won ? 'W' : 'L') : mine > theirs ? 'W' : mine < theirs ? 'L' : 'D';
-    const earned = 2 + perf.goals * 3 + perf.assists * 2 + (outcome === 'W' ? 3 : outcome === 'D' ? 1 : 0) + (you.won && tie.final ? 12 : 0) + (clean ? 2 : 0);
+    const earned = perf.skipped ? 0 : 2 + perf.goals * 3 + perf.assists * 2 + (outcome === 'W' ? 3 : outcome === 'D' ? 1 : 0) + (you.won && tie.final ? 12 : 0) + (clean ? 2 : 0);
     D.player.points += earned;
-    D.careerStats.goals += perf.goals; D.careerStats.assists += perf.assists; D.careerStats.apps++;
+    if (!perf.skipped) { D.careerStats.goals += perf.goals; D.careerStats.assists += perf.assists; D.careerStats.apps++; }
+    this.bodyAfter('elite', perf, tie.opponent); this.tidyBody();   // (0.8)
     this.save();
     return { outcome, earned, mine, theirs, clean, pens: you.pens || null, won: !!you.won, round: tie.round, final: tie.final, cup: tie.knockout, elite: true, knockout: tie.knockout, venue: tie.venue };
   }
@@ -396,9 +404,13 @@ export class Career {
   // Ratings follow the club's strength and move a point or so every season.
   squad(id, shape = formationOf(teamById(id))) {
     const D = this.data, base = D.strengths[id] ?? teamById(id).strength, sq = squadOf(id), F = FORMATIONS[shape].slots;
+    const out = this.matesOut(id);   // (0.8) injured team-mates: a reserve plays instead
     return sq.map((p, slot) => {
       const drift = (hashS(id + ':' + slot + ':s' + D.season) % 3) - 1;
-      return { slot, num: SHIRT[slot], pos: F[slot].label, name: p.name, rating: Math.max(45, Math.min(97, Math.round(base + p.off + drift))), star: slot === sq.star };
+      const rating = Math.max(45, Math.min(97, Math.round(base + p.off + drift)));
+      const o = out[slot];
+      if (o) return { slot, num: SHIRT[slot], pos: F[slot].label, name: reserveName(id, slot, D.season, sq), rating: Math.max(45, rating - 6 - (hashS(id + ':res' + slot) % 3)), star: false, reserve: true, out: { name: p.name, inj: o.name, days: Math.max(1, o.until - this.body.day) } };
+      return { slot, num: SHIRT[slot], pos: F[slot].label, name: p.name, rating, star: slot === sq.star };
     });
   }
   // ---------- FORMATIONS (0.5) ----------
@@ -457,16 +469,22 @@ export class Career {
     const mine = fx.isHome ? hg : ag, theirs = fx.isHome ? ag : hg;
     const outcome = mine > theirs ? 'W' : mine < theirs ? 'L' : 'D';
     const line = positionById(D.player.pos).line;
-    const clean = theirs === 0 && (line === 'GK' || line === 'DEF');
-    // upgrade points: playing, goals, assists, result, clean sheet
-    const earned = 2 + perf.goals * 3 + perf.assists * 2 + (outcome === 'W' ? 2 : outcome === 'D' ? 1 : 0) + (clean ? 2 : 0);
+    const clean = theirs === 0 && (line === 'GK' || line === 'DEF') && !perf.skipped;
+    // upgrade points: playing, goals, assists, result, clean sheet (none if you missed it: injured)
+    const earned = perf.skipped ? 0 : 2 + perf.goals * 3 + perf.assists * 2 + (outcome === 'W' ? 2 : outcome === 'D' ? 1 : 0) + (clean ? 2 : 0);
     D.player.points += earned;
     const S = D.seasonStats;
-    S.apps++; S.goals += perf.goals; S.assists += perf.assists; S.ratingSum += perf.rating; if (clean) S.cleanSheets++;
-    D.careerStats.apps++; D.careerStats.goals += perf.goals; D.careerStats.assists += perf.assists;
-    try { this.makeNews(fx, hg, ag, perf); } catch (e) { console.warn('news', e); }   // FC News for this gameweek
+    if (!perf.skipped) {
+      S.apps++; S.goals += perf.goals; S.assists += perf.assists; S.ratingSum += perf.rating; if (clean) S.cleanSheets++;
+      D.careerStats.apps++; D.careerStats.goals += perf.goals; D.careerStats.assists += perf.assists;
+    }
+    this.bodyAfter('league', perf, fx.opponent);   // (0.8) fitness + injuries
     D.week++;
     if (D.week === 2 && !D.cup) this.drawCup();
+    this.tidyBody();                  // (healed? needs next week's fixtures)
+    D.week--;
+    try { this.makeNews(fx, hg, ag, perf); } catch (e) { console.warn('news', e); }   // FC News for this gameweek
+    D.week++;
     this.save();
     return { outcome, earned, mine, theirs, clean, results };
   }
@@ -509,7 +527,7 @@ export class Career {
     }
     // 2) YOUR MATCH
     const mine = fx.isHome ? hg : ag, theirs = fx.isHome ? ag : hg, opp = fx.isHome ? fx.away : fx.home;
-    const youBit = perf.goals >= 3 ? `You scored a HAT-TRICK!` : perf.goals === 2 ? 'You scored twice.' : perf.goals === 1 ? 'You scored.' : perf.assists ? `You set up ${perf.assists === 1 ? 'a goal' : perf.assists + ' goals'}.` : `Your rating: ${perf.rating.toFixed(1)}.`;
+    const youBit = perf.skipped ? 'You missed it (injured).' : perf.goals >= 3 ? `You scored a HAT-TRICK!` : perf.goals === 2 ? 'You scored twice.' : perf.goals === 1 ? 'You scored.' : perf.assists ? `You set up ${perf.assists === 1 ? 'a goal' : perf.assists + ' goals'}.` : `Your rating: ${perf.rating.toFixed(1)}.`;
     stories.push({ kind: perf.goals >= 2 ? 'star' : 'you', head: perf.goals >= 3 ? 'HAT-TRICK HERO: YOU' : perf.goals === 2 ? 'STAR MAN: YOU' : 'YOUR MATCH', teams: [D.club, opp],
       text: `${name(fx.home)} ${hg}–${ag} ${name(fx.away)} · ${mine > theirs ? 'a win' : mine < theirs ? 'a defeat' : 'a draw'}. ${youBit}` });
     // 3) STAR PLAYERS of the gameweek (braces and hat-tricks; your division first)
@@ -550,7 +568,9 @@ export class Career {
     // 6) TRANSFER RUMOURS (0.6): always kept (the other stories make room for them)
     let rumours = [];
     try { rumours = this.makeRumours(perf); } catch (e) { console.warn('rumours', e); }
-    D.news = { season: D.season, gw, stories: [...stories.slice(0, 6 - rumours.length), ...rumours], seen: false };
+    // INJURY NEWS (0.8): you hurt, you back, team-mates hurt — at the top
+    const B = this.body, inj = (B.newsQ || []).slice(0, 2); B.newsQ = [];
+    D.news = { season: D.season, gw, stories: [...inj, ...stories.slice(0, Math.max(1, 6 - rumours.length - inj.length)), ...rumours].slice(0, 6), seen: false };
   }
 
   // ---------- TRANSFER RUMOURS (0.6) ----------
@@ -564,7 +584,7 @@ export class Career {
     const name = (id) => teamById(id).name, sur = (n) => n.split(' ').slice(1).join(' ') || n;
     const win = gw < 19 ? 'January window' : gw < 22 ? 'transfer window' : 'summer window';
     // about YOU
-    let chance = 0.12 + perf.goals * 0.18 + perf.assists * 0.08 + (perf.rating >= 7.5 ? 0.2 : 0) + ((gw >= 14 && gw <= 21) || gw >= 32 ? 0.15 : 0);
+    let chance = perf.skipped ? 0.04 : 0.12 + perf.goals * 0.18 + perf.assists * 0.08 + (perf.rating >= 7.5 ? 0.2 : 0) + ((gw >= 14 && gw <= 21) || gw >= 32 ? 0.15 : 0);
     if (this.joining) chance = 0;   // (already signed for a new club)
     if (Math.random() < Math.min(0.8, chance)) {
       const level = overall(D.player) + 4 + Math.min(8, Math.floor((SS.goals + SS.assists) / 3)) + (perf.goals >= 2 ? 3 : 0);
@@ -684,14 +704,119 @@ export class Career {
     const mine = tie.isHome ? hg : ag, theirs = tie.isHome ? ag : hg;
     const D = this.data, line = positionById(D.player.pos).line;
     const clean = theirs === 0 && (line === 'GK' || line === 'DEF');
-    const earned = 2 + perf.goals * 3 + perf.assists * 2 + (you.won ? 3 : 0) + (you.won && tie.final ? 10 : 0) + (clean ? 2 : 0);
+    const earned = perf.skipped ? 0 : 2 + perf.goals * 3 + perf.assists * 2 + (you.won ? 3 : 0) + (you.won && tie.final ? 10 : 0) + (clean ? 2 : 0);
     D.player.points += earned;
-    D.careerStats.goals += perf.goals; D.careerStats.assists += perf.assists; D.careerStats.apps++;
+    if (!perf.skipped) { D.careerStats.goals += perf.goals; D.careerStats.assists += perf.assists; D.careerStats.apps++; }
+    this.bodyAfter('cup', perf, tie.opponent); this.tidyBody();   // (0.8)
     this.save();
     return { outcome: you.won ? 'W' : 'L', earned, mine, theirs, clean, pens: you.pens, won: you.won, round: tie.round, final: tie.final, cup: true };
   }
 
   setDifficulty(level) { this.data.difficulty = level; this.save(); }
+
+  // ---------- INJURIES + FITNESS (0.8) — see injuries.js ----------
+  // body = { fit (% at day), day (of your last match), inj: {name, kind, until, total, vs} | null,
+  //          mates: {club, list: {slot: {name, until}}}, med: {day, done: []}, newsQ: [] }
+  get body() {
+    const D = this.data;
+    if (!D.body) D.body = { fit: 100, day: 0, inj: null, mates: { club: D.club, list: {} }, med: { day: 0, done: [] }, newsQ: [] };
+    return D.body;
+  }
+  // the day your next match is on (Elite Cup: day 2, cup: day 3, league: day 6 of the gameweek)
+  matchDay(kind) { return this.data.week * 7 + (DAY_OF[kind] || 6); }
+  get nextKind() { if (this.seasonOver) return null; const t = this.specialTie(); return t ? t.comp : 'league'; }
+  get nextDay() { const k = this.nextKind; return k ? this.matchDay(k) : 38 * 7 + 6; }
+  // your fitness on a day (rest brings it back)
+  fitAt(day) {
+    const B = this.body; let f = B.fit;
+    for (let d = 0, n = Math.min(60, Math.max(0, day - B.day)); d < n && f < 100; d++) f = Math.min(100, f + restDay(f));
+    return Math.round(f);
+  }
+  get fitness() { return Math.min(100, this.fitAt(this.nextDay) + (this.body.boost || 0)); }   // fitness for your next match (rest + the medical room)
+  // injured for your next match?
+  get injured() { const B = this.body; return !!(B.inj && B.inj.until > this.nextDay); }
+  // injured team-mates of a club: { slot: {name, until} }
+  matesOut(id) { const M = this.data.body && this.data.body.mates; return M && M.club === id ? M.list : {}; }
+  hurtMate(slot, inj, day) {
+    const B = this.body, D = this.data;
+    if (B.mates.club !== D.club) B.mates = { club: D.club, list: {} };
+    if (slot === this.mySlot || B.mates.list[slot] || Object.keys(B.mates.list).length >= 3) return;
+    const p = squadOf(D.club)[slot]; if (!p) return;
+    B.mates.list[slot] = { name: inj.name, until: day + inj.days };
+    B.newsQ.push({ kind: 'injury', head: `INJURY: ${p.name.toUpperCase()}`, teams: [D.club], text: `Your team-mate ${p.name} has ${aInjury(inj.name)}. He is out for ${daysText(inj.days)}. A reserve plays instead.` });
+  }
+  // after each of your matches (played or missed). perf: { cost, injury: {name, kind, days}, mates: [slots], skipped }
+  bodyAfter(kind, perf = {}, opp = null) {
+    const B = this.body, D = this.data, day = this.matchDay(kind);
+    if (!perf.skipped) B.back = false;   // (the manager's "welcome back" is only for your first game back)
+    else if (B.inj) B.inj.missed = (B.inj.missed || 0) + 1;
+    B.fit = Math.max(MIN_FIT, Math.min(100, this.fitAt(day) + (B.boost || 0)) - (perf.skipped ? 0 : perf.cost || 0));
+    B.day = day; B.boost = 0;
+    if (perf.injury && !perf.skipped) {
+      const I = perf.injury;
+      B.inj = { name: I.name, kind: I.kind, until: day + I.days, total: I.days, vs: opp ? opp.name : '', from: day, missed: 0 };
+      B.newsQ.push({ kind: 'injury', you: true, head: 'INJURY NEWS: YOU', teams: [D.club], text: `You picked up ${aInjury(I.name)}${opp ? ` against ${opp.name}` : ''}. You are out for about ${daysText(I.days)}. The physio in the medical room can get you back sooner.` });
+    }
+    for (const slot of perf.mates || []) this.hurtMate(slot, rollInjury('contact'), day);
+    // the odd knock in training (team-mates)
+    if (kind === 'league' && Math.random() < 0.07) {
+      const slots = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter((s) => s !== this.mySlot);
+      this.hurtMate(slots[Math.floor(Math.random() * slots.length)], rollInjury(Math.random() < 0.5 ? 'muscle' : 'contact'), day);
+    }
+    B.med = { day, done: [] };   // the medical room is open again
+  }
+  // after the fixtures move on: who is fit again?
+  tidyBody() {
+    const B = this.body, D = this.data, nd = this.nextDay;
+    if (B.inj && B.inj.until <= nd) {
+      const I = B.inj, st = B.newsQ.find((x) => x.kind === 'injury' && x.you);
+      if (!I.missed && st) {   // just a knock: fit again before your next match
+        st.head = 'JUST A KNOCK'; st.kind = 'back';
+        st.text = `You picked up ${aInjury(I.name)}${I.vs ? ` against ${I.vs}` : ''}, but you will be fit for the next match.`;
+      } else B.newsQ.push({ kind: 'back', you: true, head: 'BACK FROM INJURY: YOU', teams: [D.club], text: `Good news: your ${I.name.toLowerCase()} has healed${I.missed ? ` after missing ${I.missed} match${I.missed === 1 ? '' : 'es'}` : ''}. You are fit to play again!` });
+      B.inj = null; B.back = !!I.missed;
+    }
+    if (B.mates.club !== D.club) B.mates = { club: D.club, list: {} };
+    for (const [slot, m] of Object.entries(B.mates.list)) if (m.until <= nd) delete B.mates.list[slot];
+  }
+  // the medical room: physio / ice bath / bike, one go each between two matches
+  medDone(id) { const B = this.body; return B.med && B.med.day === B.day && B.med.done.includes(id); }
+  medSession(id) {
+    const B = this.body, S = SESSIONS[id];
+    if (!S || this.medDone(id)) return null;
+    if (!B.med || B.med.day !== B.day) B.med = { day: B.day, done: [] };
+    const fitBefore = this.fitness, daysBefore = B.inj ? B.inj.until - B.day : 0, wasOut = this.injured;
+    if (id === 'physio' && B.inj) B.inj.until -= S.days;
+    else B.boost = (B.boost || 0) + S.fit;   // (on top of the rest you get before your next match)
+    B.med.done.push(id);
+    const healed = wasOut && !this.injured;
+    if (healed) {   // the physio got you fit for your next match!
+      B.newsQ = B.newsQ.filter((x) => !(x.kind === 'injury' && x.you));
+      B.newsQ.push({ kind: 'back', you: true, head: 'BACK FROM INJURY: YOU', teams: [this.data.club], text: `The physio has sorted out your ${B.inj.name.toLowerCase()}. You are fit to play again!` });
+      B.back = !!B.inj.missed; B.inj = null;
+    }
+    this.save();
+    return { id, fitBefore, fitAfter: this.fitness, daysBefore, daysAfter: B.inj ? Math.max(0, B.inj.until - B.day) : 0, healed };
+  }
+  // injured: your next match is played without you (simulated, a little weaker)
+  skipMatch() {
+    const tie = this.specialTie(), fx = tie || this.nextFixture(); if (!fx) return null;
+    const D = this.data, S = { ...D.strengths, [D.club]: (D.strengths[D.club] || 70) - 2 };
+    let hg, ag, pens = null;
+    if (tie && tie.knockout) ({ hg, ag, pens } = simulateCup(fx.home, fx.away, S));
+    else [hg, ag] = simulate(fx.home, fx.away, S);
+    const perf = { goals: 0, assists: 0, rating: 0, skipped: true };
+    const res = tie ? (tie.comp === 'elite' ? this.finishEliteMatch(hg, ag, perf, pens) : this.finishCupMatch(hg, ag, perf, pens)) : this.finishMatch(hg, ag, perf);
+    return { ...res, hg, ag, fx, tie };
+  }
+  // the summer: everyone is fit again (a very long injury can carry on into the new season)
+  summerRest() {
+    const B = this.body, shift = 38 * 7 + 42;
+    B.fit = 100; B.boost = 0; B.med = { day: 0, done: [] };
+    if (B.inj) { B.inj.until -= shift; if (B.inj.until <= 6) B.inj = null; }
+    B.day = 0;
+    B.mates = { club: this.data.club, list: {} };
+  }
 
   upgrade(attr) {
     const P = this.data.player;
@@ -765,6 +890,7 @@ export class Career {
     if (T.kind === 'january') {
       const from = D.club;
       D.club = id;
+      this.body.mates = { club: id, list: {} };   // (0.8) new team-mates
       (D.transfers = D.transfers || []).push({ season: D.season, week: D.week, from, to: id });
       this.transferNews(from, id);
     }
@@ -818,6 +944,7 @@ export class Career {
     D.transfer = null;
     const ids = (d) => TEAMS.filter((t) => D.divs[t.id] === d).map((t) => t.id);
     D.season++; D.week = 0;
+    this.summerRest();   // (0.8) fit again after the summer (long injuries can carry on)
     D.leagues = Object.fromEntries(DIV_IDS.map((d) => [d, newLeague(ids(d))]));
     D.seasonStats = { apps: 0, goals: 0, assists: 0, ratingSum: 0, cleanSheets: 0 };
     D.scorers = {}; D.news = null;   // new season: fresh Golden Boot race and news

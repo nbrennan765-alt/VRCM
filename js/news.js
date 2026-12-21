@@ -12,6 +12,10 @@ export const NEWS = [
       'BETTER GRAPHICS: natural grass with a criss-cross mowing pattern like a real stadium · real-looking turf round the pitch · a starry night sky with the Milky Way · fabric on the kits · more athletic arms and legs',
       'NEW GOALKEEPER GLOVES: a brand-new glove model · fitted cuff, a wrist strap with a VRCM tab, coloured fingertips, chevron stripes on the back and a shiny latex palm',
       'STORE: a new GLOVES tab with 8 designs (Classic is free) · 6 new boots (Arctic, Mint, Sunset, Toxic, Royal, Lava) · 4 new balls (Neon, Ruby, Ocean, Sunset) · 4 new bucket hats (Arctic, Jungle, Sunset and Night Camo)',
+      'INJURIES (career): a bad tackle can hurt you, and tired legs can pull a muscle · when you get hurt: A = come off (the rest of the match is played for you) or B = play on (you are slower and it gets worse) · team-mates get hurt too and a reserve plays instead (see Squad)',
+      'MISS MATCHES: while you are injured, Play match becomes Skip match and the team plays without you · FC News tells you who is injured and when you are back',
+      'FITNESS: every match costs fitness (the more you run, the more it costs) and rest brings it back · low fitness = slower, a shorter sprint and more injuries · your fitness is on the career screen',
+      'MEDICAL ROOM at your club\'s training centre (career screen › Medical): the PHYSIO heals injuries 3 days faster, the ICE BATH gives +12% fitness, the EXERCISE BIKE +8% · one go at each after every match · a big fitness board shows your fitness, your injury and the squad\'s injury list',
     ],
   },
   {

@@ -43,7 +43,7 @@ export class Locomotion {
     if (this.exhausted && this.ballSprint >= 3) this.exhausted = false;
     const canSprint = this.ballSprint > 0 && !this.exhausted;
     if (wantsSprint && canSprint) want = mag * topSpeed();
-    want *= M.speedScale ?? 1; // Settings › Run speed
+    want *= (M.speedScale ?? 1) * (M.fitScale ?? 1); // Settings › Run speed · career fitness (0.8)
 
     // sprint-with-ball meter: drains while sprinting with the ball, refills otherwise
     const sprinting = wantsSprint && canSprint;

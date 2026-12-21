@@ -38,6 +38,8 @@ import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf
 import { TEAMS, teamById, homeKit, awayKit, venueTier, badgeCanvas, stadiumStars, DIV_IDS, COUNTRIES, countryOfDiv, isTopDiv, divById } from './teams.js';
 import { Voice } from './voice.js';
 import { Flares } from './flares.js';
+import { rollInjury, matchCost, speedScale, sprintScale, contactChance, muscleChance, AI_HURT, SESSIONS, daysText } from './injuries.js';
+import { drawMedBoard, physioLines } from './medical.js';
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
 
@@ -78,7 +80,7 @@ function loadMap(id, remember = true, venue = null) {
     if (t) venue = { team: t, tier: venueTier(t) }; else id = 'starter';
   }
   world = buildWorld(scene, id, venue);
-  if (venue) world.id = venue.room ? 'locker' : 'home:' + venue.team.id;
+  if (venue) world.id = venue.room ? 'locker' : venue.medical ? 'medical' : 'home:' + venue.team.id;
   // some maps change the ball (snow: orange ball, slower rolling, less bounce)
   Object.assign(CONFIG.ball, BALL_DEFAULTS, world.ballFeel || {});
   renderer.toneMappingExposure = world.exposure;
@@ -336,7 +338,13 @@ const menu = new Menu(scene, {
   },
   readNews: () => { if (career.data.news && !career.data.news.seen) { career.data.news.seen = true; career.save(); } },
   resetCareer: () => { career.reset(); menu.go('newlevel'); },
-  playMatch: () => { if (online.active || online.phase === 'searching') online.leave(true); startMatch(); },
+  playMatch: () => {
+    if (online.active || online.phase === 'searching') online.leave(true);
+    if (career.exists && career.injured) { skipInjured(); return; }   // (0.8) injured: the team plays without you
+    startMatch();
+  },
+  skipMatch: () => skipInjured(),
+  medical: () => { if (online.active || online.phase === 'searching') online.leave(true); startMedical(); },
   resume: () => menu.close(),
   quitMatch: () => { stopMatch(); menu.go('hub'); },
   upgrade: (a) => { career.upgrade(a); },
@@ -637,6 +645,7 @@ function frame(dt, cam = camera, draw = true) {
   if (G.mode !== 'menu' && G.room) roomStep(dt);
   if (G.mode !== 'menu' && G.tunnel) tunnelStep(dt);
   if (G.mode !== 'menu' && G.ceremony) ceremonyStep(dt);
+  if (G.mode !== 'menu' && G.medical) medStep(dt);
   if (G.mode === 'menu') { // menu: slow orbit camera
     const a = G.time * 0.05;
     rig.rotation.y = 0;
@@ -716,9 +725,19 @@ function careerSummary() {
     window: career.transferWindow, market: marketView(), joining: career.joining, transfers: D.transfers || [],
     squad: { ...mySquad(), manager: managerOf(club).name },
     oppSquad: (() => { const o = (career.specialTie() || next || {}).opponent; return o ? { team: o, players: career.squad(o.id), strength: D.strengths[o.id], shape: formationName(formationOf(o)), manager: managerOf(o).name } : null; })(),
-    myShape: career.myShape,
+    myShape: career.myShape, body: bodyView(),
     ground: { name: club.ground || `${club.name} Stadium`, tier: career.groundTier(club.id), stars: career.groundStars(club.id), meter: career.groundMeter,
       info: TIER_INFO[career.groundTier(club.id)], ifNow: groundPoints(pos, false) } };
+}
+// INJURIES + FITNESS (0.8) for the menus and the medical room
+function bodyView() {
+  const B = career.body, D = career.data, inj = B.inj && B.inj.until > B.day ? B.inj : null;
+  const mates = Object.entries(career.matesOut(D.club)).map(([slot, m]) => {
+    const p = squadOf(D.club)[slot];
+    return { num: NUMBERS[slot], name: p ? p.name : 'Player', inj: m.name, days: Math.max(1, m.until - B.day) };
+  });
+  return { fit: career.fitness, injured: career.injured, injury: inj ? { name: inj.name, days: Math.max(1, inj.until - B.day), out: career.injured } : null,
+    mates, done: B.med && B.med.day === B.day ? [...B.med.done] : [] };
 }
 // your club's squad with YOU in your position (your rating = your overall)
 function mySquad() {
@@ -769,6 +788,7 @@ function clearScenes() {
   if (G.ceremony) { G.ceremony.dispose(); G.ceremony = null; }
   if (G.training) { scene.remove(G.training.keeper); G.training = null; }
   if (G.tunnel) clearTunnel();
+  if (G.medical) clearMedical();
 }
 const KEEPER_KIT = { shirt: '#22c55e', shorts: '#111827', trim: '#14532d', second: '#16a34a', pattern: 'pin' };
 
@@ -782,7 +802,7 @@ function startLockerRoom(ht = null) {   // ht = the match, paused at HALF-TIME (
   const surname = (n) => n.split(' ').slice(1).join(' ') || n;
   const rated = career.squad(club.id, career.myShape);
   const shirts = squadOf(club.id).map((p, slot) => {
-    const you = slot === mySlot, name = you ? (prefs.name || 'You') : surname(p.name), num = NUMBERS[slot];
+    const you = slot === mySlot, name = you ? (prefs.name || 'You') : surname(rated[slot] ? rated[slot].name : p.name), num = NUMBERS[slot];   // (0.8: an injured team-mate's reserve has his peg)
     return { you, num, name, slot, rating: you ? overall(D.player) : rated[slot].rating, canvas: hangingShirt(slot === 0 ? { ...KEEPER_KIT } : kit, name, num) };
   });
   const opp = fx.opponent, style = TEAM_STYLES[opp.style] || TEAM_STYLES.balanced, trait = TEAM_TRAITS[opp.trait];
@@ -835,6 +855,8 @@ function startLockerRoom(ht = null) {   // ht = the match, paused at HALF-TIME (
       home: !!fx.isHome, ourPos: sameDiv ? career.position() : 0, oppPos: sameDiv ? oppPos : 0, week: D.week, last,
       diff: (D.strengths[club.id] || 0) - (D.strengths[opp.id] || 0), style: opp.style, trait: opp.trait,
       danger: danger.name.split(' ').slice(1).join(' ') || danger.name, goals: SS.goals || 0, apps: SS.apps || 0,
+      fit: career.fitness, back: !!career.body.back,
+      mateOut: (() => { const o = career.squad(club.id).find((p) => p.out); return o ? o.out.name.split(' ').slice(1).join(' ') || o.out.name : null; })(),
       rumour: (() => { const N = D.news, st = N && N.season === D.season && N.gw === D.week && N.stories.find((x) => x.kind === 'rumour' && x.you); return st ? teamById(st.teams[0]).name : null; })() });
   }
   G.room = { mates, t: 0, door: world.door, fx, ht: !!ht, mood: ht ? Math.sign(ht.score[0] - ht.score[1]) : 0, boss: { mesh: boss, bub, lines: talk, i: -1, t: ht ? 0.8 : 1.2, tex: [] } };
@@ -1078,6 +1100,7 @@ function endCeremony() {
 }
 // A (VR) / C (test mode) in the locker room or at a celebration
 function sceneAction() {
+  if (G.medical) { medAction(); return; }
   if (G.room) { leaveRoom(); return; }
   if (G.tunnel) { endTunnel(); return; }
   const C = G.ceremony; if (!C) return;
@@ -1228,6 +1251,12 @@ function beginMatch(keepWorld = false) {
   CONFIG.move.dashBoost = 4 + r01(D.player.attrs.defending) * 1.5;
   const pos = positionById(D.player.pos);
   CONFIG.role = pos.id === 'GK' ? 'keeper' : 'outfield';
+  // FITNESS (0.8): tired legs = a bit slower and a shorter sprint (the injury chances are below)
+  const fit = career.fitness, lvl = D.difficulty || 'expert';
+  savedRatings.sprintSecs = CONFIG.move.ballSprintSeconds;
+  CONFIG.move.fitScale = speedScale(fit); CONFIG.move.ballSprintSeconds = savedRatings.sprintSecs * sprintScale(fit);
+  G.body = { fit, lvl, dist: 0, injury: null, playOn: false, muscle: Math.random() < muscleChance(fit, lvl) ? { at: 12 + Math.random() * 72 } : null };
+  G.hurt = null;
   G.match = new Match({
     scene, kits, userSlot: career.mySlot, minutes: 6, formations: [career.myShape, formationOf(opp)], ai: DIFFICULTY[D.difficulty || 'expert'], names: [club.short, opp.short],
     teams: [club, opp],   // (0.6: each club's manager + dugout)
@@ -1266,6 +1295,8 @@ function beginMatch(keepWorld = false) {
     onKickoff: (team) => { if (G.match) userToKickoff(team); },
     onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7),
     fight: fightThisMatch,
+    injRate: AI_HURT,                     // (0.8) players can get hurt
+    onUserFouled: () => userFouled(),
     onFight: () => { sound.roar(); flash('FIGHT! Pushing and shoving · the ref is on his way', '#f87171', 3); world.screen.show('FIGHT!', 'Pushing and shoving'); G.screenHoldT = 5; },
     onSub: (team, off, on) => { world.screen.show('SUBSTITUTION', `${team === 0 ? career.club.short : opp.short}: #${on} ON · #${off} OFF`); G.screenHoldT = 4; },
     // HALF-TIME (0.6): a few seconds of the whistle, then back to the locker room for the team talk
@@ -1290,7 +1321,7 @@ function beginMatch(keepWorld = false) {
   menu.close();
   sound.crowd(1);
   { const os = teamStyle({ style: opp.style, trait: opp.trait, id: opp.id });
-    flash(`${fx.isHome ? 'Home' : 'Away'} v ${opp.name} · they play: ${os.styleName}${os.traitName ? ' · ' + os.traitName : ''}`, '#fde047', 5); }
+    flash(fit < 70 ? `Fitness ${fit}%: you're tired · slower, a shorter sprint and more injuries` : `${fx.isHome ? 'Home' : 'Away'} v ${opp.name} · they play: ${os.styleName}${os.traitName ? ' · ' + os.traitName : ''}`, fit < 70 ? '#fdba74' : '#fde047', 5); }
 }
 // back to your formation position for a kick-off (your own half). If you're the striker and
 // it's our kick-off, you stand at the ball to take it.
@@ -1319,13 +1350,14 @@ function goalFx(side, late = false, who = null) {
   if (side) flares.burst(side, world.flare, late ? 11 : 7, late ? 12 : 9);   // late goal: the whole end lights up
 }
 function stopMatch() {
-  G.htT = 0;
+  G.htT = 0; G.hurt = null; G.body = null; CONFIG.move.fitScale = 1;
   if (G.halfMatch) { if (G.match) G.halfMatch.dispose(); else G.match = G.halfMatch; G.halfMatch = null; }   // quit at half-time
   if (!G.match) return;
   G.match.dispose(); G.match = null;
   if (savedRatings) {
-    const { touchGain, radius, dash, ...r } = savedRatings;
+    const { touchGain, radius, dash, sprintSecs, ...r } = savedRatings;
     Object.assign(CONFIG.ratings, r); CONFIG.feet.touchGain = touchGain; CONFIG.feet.radius = radius; CONFIG.move.dashBoost = dash;
+    if (sprintSecs) CONFIG.move.ballSprintSeconds = sprintSecs;
     savedRatings = null;
   }
   CONFIG.role = prefs.role;
@@ -1337,7 +1369,9 @@ function endMatch() {
   const hg = fx.isHome ? mine : theirs, ag = fx.isHome ? theirs : mine;
   const line = positionById(career.data.player.pos).line;
   const rating = m.userRating(mine > theirs, mine < theirs, theirs === 0, line);
-  const perf = { goals: m.userStats.goals, assists: m.userStats.assists, rating };
+  const Bd = G.body || { dist: 600 };
+  const perf = { goals: m.userStats.goals, assists: m.userStats.assists, rating,
+    cost: matchCost(Bd.dist), injury: Bd.injury, mates: [...(m.injuries || [])] };   // (0.8) fitness + injuries
   // the real shootout result (home pens, away pens), if there was one
   const pens = m.so && m.so.done ? (fx.isHome ? [m.so.score[0], m.so.score[1]] : [m.so.score[1], m.so.score[0]]) : null;
   const res = m.comp === 'elite' ? career.finishEliteMatch(hg, ag, perf, pens) : m.cup ? career.finishCupMatch(hg, ag, perf, pens) : career.finishMatch(hg, ag, perf);
@@ -1345,6 +1379,8 @@ function endMatch() {
     goals: m.userStats.goals, assists: m.userStats.assists, earned: res.earned, clean: res.clean, position: career.position(),
     cup: res.cup || res.elite ? { round: res.round, won: res.won, pens: res.pens, final: res.final, name: m.compName, knockout: res.cup } : null };
   G.fulltime.coins = 0; // coins now come once a day (see dailyCoins), not per match
+  G.fulltime.body = { fit: career.fitness, cost: perf.cost, injury: Bd.injury, out: career.injured, cameOff: m.cameOff || 0, playOn: !!Bd.playOn,
+    days: career.body.inj ? Math.max(1, career.body.inj.until - career.body.day) : 0, mates: perf.mates.length };
   G.fulltime.trophy = trophyWon(res);   // won something? the full-time screen offers the celebration
   stopMatch();
   openMenu('fulltime');
@@ -1354,6 +1390,7 @@ function matchStep(dt) {
   if (!G.match) return;
   userObj.pos.set(headWorld.x, 0, headWorld.z); userObj.vel.copy(rigVel);
   G.match.update(dt, ball, userObj, G.time);
+  if (bodyStep(dt)) return;   // (0.8) fitness + injuries (true = you came off: the match is over)
   // added time (0.6): the big screens show it too, then LAST ATTACK!
   const ST = G.match.stoppage, LA = G.match.lastAttack;
   if (ST && G.shownStoppage !== ST) { G.shownStoppage = ST; world.screen.show(`+${ST.added}`, 'MINUTES ADDED TIME'); G.screenHoldT = 6; }
@@ -1371,6 +1408,7 @@ function matchStep(dt) {
 // and the manager talks about the first half. Walk out of the door (or press A) for the second half.
 function startHalfTime() {
   const m = G.match; if (!m) return;
+  if (G.hurt) hurtChoice(false);
   for (const p of [...m.players, ...(m.managers || [])]) m.endMood(p);
   if (m.celeb) { m.celeb = null; m.resetPoses?.(); }
   m.group.visible = false;
@@ -1391,6 +1429,194 @@ function secondHalf() {
   world.screen.show('2ND HALF', `${career.club.short} ${m.score[0]} – ${m.score[1]} ${m.opponent.short}`); G.screenHoldT = 4;
   flash(`SECOND HALF · ${career.club.short} ${m.score[0]} – ${m.score[1]} ${m.opponent.short}`, '#fde047', 4);
   setTimeout(() => { if (G.match === m) { flares.burst(1, world.flare, 4, 6); flares.burst(-1, world.flare, 4, 6); } }, 400);
+}
+
+// ---------- INJURIES + FITNESS in a match (0.8) ----------
+// You can get hurt when you're fouled (more when you're tired), and tired legs can pull a muscle.
+// Hurt: A = come off (the rest of the match is played for you) · B = play on (slower, and the
+// injury gets worse). No answer in 12 s = you play on. AI players get hurt too (match.js).
+function bodyStep(dt) {
+  const m = G.match, B = G.body; if (!m || !B) return false;
+  B.dist += Math.hypot(rigVel.x, rigVel.z) * dt;   // how far you ran (fitness cost at full time)
+  if (B.muscle && !B.injury && !G.hurt && !m.so && !m.finished && !(G.htT > 0) && !m.restart && m.gameMin >= B.muscle.at &&
+      (loco.state === 'sprinting' || m.gameMin >= B.muscle.at + 8)) { B.muscle = null; hurtYou(rollInjury('muscle')); }
+  if (G.hurt && (G.hurt.t -= dt) <= 0) hurtChoice(false);
+  return !G.match;
+}
+function userFouled() {
+  const B = G.body; if (!B || B.injury || G.hurt || !G.match) return;
+  if (Math.random() < contactChance(B.fit, B.lvl)) hurtYou(rollInjury('contact'));
+}
+function hurtYou(inj) {
+  if (!G.body || G.body.injury || G.hurt || !G.match) return;
+  G.hurt = { inj, t: 12 };
+  const a = G.mode === 'vr' ? 'A' : 'C', b = G.mode === 'vr' ? 'B' : 'R';
+  flash(`OUCH! ${inj.name.toUpperCase()} · ${a} = come off · ${b} = play on`, '#f87171', 5);
+  world.screen.show('INJURY', `${(prefs.name || 'YOU').toUpperCase().slice(0, 12)} IS HURT`); G.screenHoldT = 5;
+  sound.whistle(false);
+}
+function hurtChoice(off) {
+  const H = G.hurt, B = G.body; if (!H || !B) return;
+  G.hurt = null;
+  if (off && G.match) {
+    // you come off: the rest of the match is played without you
+    B.injury = H.inj;
+    const D = career.data, m = G.match;
+    m.simulateRest((D.strengths[D.club] || 70) - 2 - (D.strengths[m.opponent.id] || 70));
+    endMatch();
+    flash(`You came off injured (${H.inj.name}) · the rest was played for you`, '#fca5a5', 4);
+    return;
+  }
+  // you play on: slower, and the injury gets worse
+  B.injury = { ...H.inj, days: Math.round(H.inj.days * 1.4) + 1 }; B.playOn = true;
+  CONFIG.move.fitScale = (CONFIG.move.fitScale || 1) * 0.8;
+  flash('You play on… you are slower now, and it may get worse', '#fdba74', 4);
+}
+// INJURED: your next match is played without you (from the career screen)
+function skipInjured() {
+  const before = career.body.inj ? { ...career.body.inj } : null;
+  const res = career.skipMatch(); if (!res) return;
+  const fx = res.fx;
+  G.fulltime = { home: teamById(fx.home), away: teamById(fx.away), hg: res.hg, ag: res.ag, outcome: res.outcome, rating: 0, goals: 0, assists: 0, earned: 0, clean: false,
+    position: career.position(), coins: 0, skipped: true,
+    cup: res.cup || res.elite ? { round: res.round, won: res.won, pens: res.pens, final: res.final, name: res.tie ? res.tie.compName : null, knockout: res.cup } : null,
+    body: { fit: career.fitness, out: career.injured, injury: before, days: career.body.inj ? Math.max(1, career.body.inj.until - career.body.day) : 0 } };
+  G.fulltime.trophy = trophyWon(res);
+  if (menu.isOpen) menu.go('fulltime'); else openMenu('fulltime');
+}
+
+// ---------- THE MEDICAL ROOM (0.8) ----------
+// At your club's training centre: the physio (heals injuries faster), the ice bath and the
+// exercise bike (fitness). Walk to a green ring and press A. One go at each between two matches.
+// Walk out of the door (or open the menu) to go back to your career.
+function startMedical() {
+  if (!career.exists) return;
+  const club = career.club;
+  loadMap('medical', false, { team: club, medical: { colours: [club.c1, club.c2], clubName: club.name, badge: badgeCanvas(club, 256) } });
+  CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false;
+  const M = world.med;
+  // the physio: white top with a green cross, club-coloured trim, dark trousers
+  const cross = document.createElement('canvas'); cross.width = cross.height = 128;
+  { const q = cross.getContext('2d'); q.fillStyle = '#16a34a'; q.fillRect(44, 14, 40, 100); q.fillRect(14, 44, 100, 40); }
+  const cloth = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75, envMapIntensity: 0.3 });
+  const physio = buildPlayer(kitMats({ shirt: '#f1f5f9', shorts: '#1f2937', socks: '#1f2937', trim: club.c1, second: club.c1, pattern: 'plain', badge: cross }), 0, false,
+    { noNumber: true, noShadow: false, boot: 0xf8fafc, trousers: cloth('#1f2937'), jacket: cloth('#f1f5f9') });
+  physio.rotation.order = 'YXZ';
+  physio.position.set(M.physioAt.x, 0, M.physioAt.z); physio.rotation.y = Math.PI / 2;   // across the table, facing you
+  scene.add(physio);
+  const bub = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
+  bub.scale.set(1.5, 0.49, 1); bub.position.set(0, 2.38, 0); bub.visible = false; physio.add(bub);
+  G.medical = { physio, bub, tex: [], lines: [], li: -1, lt: 1.2, t: 0, session: null };
+  setPlayer(0, 1.4, 0);                              // in the middle, looking at the fitness board
+  ball.place(-2.2, 3.7); ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);
+  G.fulltime = null; menu.close(); loco.stop(); sound.crowd(0);
+  redrawMed();
+  flash(`MEDICAL ROOM · ${club.name} training centre`, '#86efac', 4);
+}
+function medInfo() {
+  const v = bodyView(), t = career.specialTie(), fx = t || career.nextFixture(), B = career.body;
+  const inDays = Math.max(1, career.nextDay - B.day);
+  return { ...v, name: prefs.name || 'You', short: prefs.name || 'mate',
+    next: fx ? `v ${fx.opponent.name} · ${t ? t.compName : 'Gameweek ' + fx.week} · in ${inDays} day${inDays === 1 ? '' : 's'}` : 'The season is over' };
+}
+function redrawMed() {
+  const Md = G.medical, M = world.med; if (!Md || !M) return;
+  const info = medInfo();
+  drawMedBoard(M.board.canvas, info); M.board.tex.needsUpdate = true;
+  for (const st of M.stations) st.ring.material.color.set(info.done.includes(st.id) ? 0x64748b : 0x22c55e);
+  Md.lines = physioLines(info); Md.li = -1; Md.lt = Math.min(Md.lt, 1.2);
+}
+function medNear() {
+  const M = world.med; if (!M) return null;
+  return M.stations.find((st) => Math.hypot(headWorld.x - st.x, headWorld.z - st.z) < 0.9) || null;
+}
+function medAction() {
+  const Md = G.medical; if (!Md || Md.session) return;
+  const st = medNear();
+  if (!st) { flash('Walk to a green ring first', '#fca5a5', 1.6); return; }
+  if (career.medDone(st.id)) { flash(`${SESSIONS[st.id].name}: done! Come back after your next match`, '#93c5fd', 2.5); return; }
+  // ICE BATH: you get in (waist-deep) · BIKE: you get on and pedal · PHYSIO: he works on you at the table
+  if (st.into) { setPlayer(st.into.x, st.into.z, st.id === 'bike' ? 0 : Math.PI / 2); rig.position.y = st.into.y; }
+  Md.session = { st, t: 0, dur: 5, pos: rig.position.clone() };
+  loco.stop();
+  flash(st.id === 'ice' ? 'In you get! Brrr… it is 6°C' : st.id === 'bike' ? 'Pedal! Keep those legs moving' : 'The physio gets to work…', '#93c5fd', 2.5);
+}
+function medStep(dt) {
+  const Md = G.medical, M = world.med; if (!Md || !M) return;
+  Md.t += dt;
+  const S = Md.session, { arms, head } = Md.physio.userData;
+  // the physio: talks, looks at you; during treatment he leans over the table and works
+  Md.lt -= dt;
+  if (Md.lt <= 0 && Md.lines.length) {
+    Md.li = (Md.li + 1) % (Md.lines.length + 1);
+    if (Md.li === Md.lines.length) { Md.bub.visible = false; Md.lt = 6; }
+    else {
+      const tx = bubbleTexture(Md.lines[Md.li]); Md.tex.push(tx);
+      if (Md.tex.length > 3) Md.tex.shift().dispose();
+      Md.bub.material.map = tx; Md.bub.material.needsUpdate = true; Md.bub.visible = true;
+      Md.lt = Math.max(2.6, Math.min(4, 1.4 + Md.lines[Md.li].length * 0.07));
+    }
+  }
+  if (S && S.st.id === 'physio') {
+    const w = Math.sin(Md.t * 7) * 0.25;
+    Md.physio.rotation.x = 0.32;
+    arms[0].rotation.set(-1.15 + w, 0, -0.15); arms[1].rotation.set(-1.15 - w, 0, 0.15);
+    head.rotation.set(0.35, 0, 0);
+  } else {
+    Md.physio.rotation.x = 0;
+    const talking = Md.bub.visible;
+    arms[0].rotation.set(talking ? -0.5 + Math.sin(Md.t * 3) * 0.25 : -0.05, 0, -0.12);
+    arms[1].rotation.set(talking ? -0.35 + Math.sin(Md.t * 2.3 + 1) * 0.2 : -0.05, 0, 0.12);
+    const p = Md.physio.position, yaw = Math.atan2(headWorld.x - p.x, headWorld.z - p.z) - Md.physio.rotation.y;
+    head.rotation.set(0, THREE.MathUtils.clamp(Math.atan2(Math.sin(yaw), Math.cos(yaw)), -0.9, 0.9), 0);
+  }
+  // the rings: the one you stand in glows
+  const near = S ? null : medNear();
+  for (const st of M.stations) { st.ring.material.opacity = st === near ? 0.65 + 0.35 * Math.abs(Math.sin(Md.t * 4)) : 0.8; st.ring.scale.setScalar(st === near ? 1.08 : 1); }
+  if (S) {
+    // hold still for the session
+    rig.position.copy(S.pos); loco.stop(); rigVel.set(0, 0, 0);
+    S.t += dt;
+    if (S.st.id === 'bike') { M.crank.rotation.x -= dt * 9; M.wheel.rotation.x -= dt * 22; }
+    if (S.st.id === 'ice') M.water.scale.setScalar(1 + Math.sin(Md.t * 6) * 0.01);
+    if (S.t >= S.dur) {
+      const r = career.medSession(S.st.id);
+      Md.session = null; rig.position.y = 0;
+      setPlayer(S.st.x, S.st.z, S.st.face);
+      if (r) {
+        const fitTxt = r.fitAfter !== r.fitBefore ? `Fitness ${r.fitBefore}% → ${r.fitAfter}%` : `Fitness ${r.fitAfter}%`;
+        if (S.st.id === 'physio' && r.daysBefore > 0) flash(r.healed ? 'The physio fixed it: you are FIT for your next match!' : `Physio done: back in ${daysText(r.daysAfter)} now (was ${daysText(r.daysBefore)})`, '#86efac', 4);
+        else flash(`${SESSIONS[S.st.id].name} done! ${fitTxt}`, '#86efac', 3.5);
+      }
+      redrawMed();
+      Md.lines = [r && r.healed ? "You're fit! Go and score!" : S.st.id === 'ice' ? 'Cold, eh? It helps!' : S.st.id === 'bike' ? 'Good work on the bike!' : 'That should help.', ...Md.lines];
+      Md.li = -1; Md.lt = 0;
+    }
+    return;
+  }
+  // out of the door = back to the career screen
+  const Dr = world.door;
+  if (Dr && headWorld.x < Dr.x && Math.abs(headWorld.z - Dr.z) < Dr.w) leaveMedical();
+}
+function medLine() {
+  const Md = G.medical, S = Md && Md.session, a = G.mode === 'vr' ? 'A' : 'C';
+  if (S) { const k = Math.min(5, Math.floor((S.t / S.dur) * 5)); return `${SESSIONS[S.st.id].name}  ${'■'.repeat(k)}${'□'.repeat(5 - k)}  ${Math.max(1, Math.ceil(S.dur - S.t))} s`; }
+  const st = medNear();
+  if (st) return career.medDone(st.id) ? `${SESSIONS[st.id].name}: done ✓ · come back after your next match` : `Press ${a}: ${SESSIONS[st.id].name} (${st.id === 'physio' && !career.body.inj ? '+5% fitness' : SESSIONS[st.id].what})`;
+  return `Fitness ${career.fitness}%${career.injured ? ' · INJURED' : ''} · walk to a green ring · out of the door = career`;
+}
+function leaveMedical() {
+  if (!G.medical) return;
+  setPlayer(0, 1.4, 0); loco.stop();
+  openMenu('hub');
+}
+function clearMedical() {
+  const Md = G.medical; if (!Md) return;
+  scene.remove(Md.physio);
+  for (const t of Md.tex) t.dispose();
+  Md.bub.material.dispose();
+  if (Md.session) rig.position.y = 0;
+  G.medical = null;
 }
 
 // ===================== VR =====================
@@ -1426,8 +1652,9 @@ function stepVR(dt) {
   const inBox = inOwnBox(headWorld.x, headWorld.z);
   const carry = carrying();
 
-  if (G.match && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) G.match.callForBall();
-  else if ((G.room || G.ceremony || G.tunnel) && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) sceneAction();
+  if (G.hurt && G.match && !menu.isOpen && (Rh.pressed(BTN.A) || Rh.pressed(BTN.B))) hurtChoice(Rh.pressed(BTN.A));   // (0.8) hurt: A = come off, B = play on
+  else if (G.match && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) G.match.callForBall();
+  else if ((G.room || G.ceremony || G.tunnel || G.medical) && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) sceneAction();
   if (nearStore() && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) openMenu('shop');
 
   // --- goalkeepers: Y switches between gloves and feet ---
@@ -1618,8 +1845,9 @@ function stepDesktop(dt) {
   }
 
   if (ev.reset && !G.match) ballToFeet();
-  if (ev.call && G.match) G.match.callForBall();
-  else if (ev.call && (G.room || G.ceremony || G.tunnel)) sceneAction();
+  if (G.hurt && G.match && (ev.call || ev.reset)) hurtChoice(!!ev.call);   // (0.8) hurt: C = come off, R = play on
+  else if (ev.call && G.match) G.match.callForBall();
+  else if (ev.call && (G.room || G.ceremony || G.tunnel || G.medical)) sceneAction();
   if (ev.call && nearStore() && !menu.isOpen) openMenu('shop');
   if (ev.kick !== null) desktopKick(ev.kick);
   physics(dt, true);
@@ -1797,6 +2025,8 @@ function hudUpdate(dt, { carry, isKeeper, inBox }) {
     hint: online.active ? online.hudLine()
       : G.training ? trainingLine()
       : G.room || G.ceremony || G.tunnel ? sceneLine()
+      : G.medical ? medLine()
+      : G.match && G.hurt ? `YOU'RE HURT (${G.hurt.inj.name}) · ${G.mode === 'vr' ? 'A' : 'C'} = come off · ${G.mode === 'vr' ? 'B' : 'R'} = play on (${Math.ceil(G.hurt.t)})`
       : G.match ? `${matchLine()} · ${G.match.lastTouch.team === 0 && G.match.isOffside(0, { pos: headWorld }) ? 'YOU ARE OFFSIDE · step back' : 'A: call for ball'}`
       : G.mode === 'desktop'
       ? (isKeeper ? 'Q / DASH in your box · KICK near the ball' : 'Hold KICK near the ball · look up to lift it')
@@ -1934,4 +2164,7 @@ window.__leaveRoom = () => leaveRoom();
 window.__ceremony = (T) => startCeremony(T);
 window.__trophyWon = (res) => trophyWon(res);
 window.__sceneAction = () => sceneAction();
+window.__hurt = (kind) => hurtYou(rollInjury(kind || 'contact'));   // (0.8 tests)
+window.__hurtChoice = (off) => hurtChoice(off);
+window.__med = { start: () => startMedical(), action: () => medAction(), near: () => medNear(), line: () => medLine(), view: () => bodyView() };
 window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, menu, camera, renderer, scene, flares };
