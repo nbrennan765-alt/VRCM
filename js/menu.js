@@ -1135,10 +1135,13 @@ export class Menu {
 
     // ---------- VRCM Store ----------
     if (this.screen === 'shop') {
-      title('VRCM Store', 'Original VRCM boots, balls, hats, gloves & bundles');
+      // real-money bundles are hidden until real-money buying is switched on (PAYMENTS_ON in shop.js)
+      const money = !!st.paymentsOn;
+      title('VRCM Store', money ? 'Original VRCM boots, balls, hats, gloves & bundles' : 'Original VRCM boots, balls, hats & gloves');
       chip();
-      const tab = this.shopTab || 'bundles';
-      [['bundles', 'Bundles'], ['boots', 'Boots'], ['balls', 'Balls'], ['hats', 'Hats'], ['gloves', 'Gloves']].forEach(([id, nm], i) =>
+      let tab = this.shopTab || (money ? 'bundles' : 'boots');
+      if (!money && tab === 'bundles') tab = 'boots';
+      [...(money ? [['bundles', 'Bundles']] : []), ['boots', 'Boots'], ['balls', 'Balls'], ['hats', 'Hats'], ['gloves', 'Gloves']].forEach(([id, nm], i) =>
         btn(nm, 56 + i * 140, 168, 130, 56, () => { this.shopTab = id; this.shopMsg = ''; this.draw(); }, { selected: tab === id, size: 24 }));
       if (this.shopMsg) text(this.shopMsg, CW - 60, 196, 21, this.shopMsgOk ? '#86efac' : '#fca5a5', 'right', '800');
       if (tab === 'bundles') {
@@ -1157,7 +1160,8 @@ export class Menu {
         g.fillStyle = '#dc2626'; round(g, x + w - 236, y + 112, 200, 30, 9); g.fill(); text('LIMITED · OG', x + w - 136, y + 127, 16, '#fff', 'center', '900');
         text('Tap to see the bundle', x + w - 40, y + h - 30, 18, '#bfdbfe', 'right', '600');
       } else {
-        const items = tab === 'boots' ? st.shopBoots : tab === 'hats' ? st.shopHats : tab === 'gloves' ? st.shopGloves : st.shopBalls;
+        const all = tab === 'boots' ? st.shopBoots : tab === 'hats' ? st.shopHats : tab === 'gloves' ? st.shopGloves : st.shopBalls;
+        const items = money ? all : all.filter((it) => !it.bundle || st.owned[tab].includes(it.id));   // (bundle-only items: only if you already own them)
         carousel('shop_' + tab, 80, 248, CW - 160, 300, Math.ceil(items.length / 2), 210, 14, (col, x, y, w, h, o) => {
           for (let r = 0; r < 2; r++) {
             const it = items[col * 2 + r]; if (!it) continue;
@@ -1181,6 +1185,7 @@ export class Menu {
       text('50 free coins every day (new day at 12 am UK time)', 300, CH - 66, 18, '#93c5fd', 'left', '500');
       back();
     }
+    if (this.screen === 'bundle' && !st.paymentsOn) { this.screen = 'shop'; this.shopTab = 'boots'; this.draw(); return; }
     if (this.screen === 'bundle') {
       const B = st.bundles.find((b) => b.id === (this.bundleId || 'og')) || st.bundles[0];
       const owned = Object.entries(B.items).every(([k, ids]) => ids.every((id) => st.owned[k].includes(id)));
