@@ -559,12 +559,49 @@ export class Menu {
         const x = 56 + (i >= 6 ? 472 : 0), y = 264 + (i % 6) * 54;
         g.fillStyle = p.talking ? 'rgba(74,222,128,0.28)' : 'rgba(255,255,255,0.08)'; round(g, x, y, 440, 48, 12); g.fill();
         if (p.talking) { g.fillStyle = '#4ade80'; g.beginPath(); g.arc(x + 20, y + 24, 8, 0, Math.PI * 2); g.fill(); }
-        if (p.badge) { const bw = badgeWidth(g, p.badge, 20); textFit(p.name, x + 38, y + 25, 262 - bw, 22, '#fff', 'left', '800'); drawBadge(g, p.badge, x + 306, y + 25, 20, 'right'); }
-        else { textFit(p.name, x + 38, y + 25, 190, 22, '#fff', 'left', '800'); text(p.pid || '', x + 300, y + 25, 16, '#93c5fd', 'right', '700'); }
-        btn(p.muted ? 'Muted' : 'Mute', x + 316, y + 5, 116, 38, () => A.toggleMute(p.key), { selected: p.muted, size: 18 });
+        if (p.badge) { const bw = badgeWidth(g, p.badge, 20); textFit(p.name, x + 38, y + 25, 196 - bw, 22, '#fff', 'left', '800'); drawBadge(g, p.badge, x + 240, y + 25, 20, 'right'); }
+        else { textFit(p.name, x + 38, y + 25, 140, 22, '#fff', 'left', '800'); text(p.pid || '', x + 238, y + 25, 15, '#93c5fd', 'right', '700'); }
+        btn(p.muted ? 'Muted' : 'Mute', x + 246, y + 5, 90, 38, () => A.toggleMute(p.key), { selected: p.muted, size: 18 });
+        btn('Report', x + 342, y + 5, 92, 38, () => { this.reportFor = { key: p.key, name: p.name, pid: p.pid }; this.reportDone = null; this.go('report'); }, { size: 18 });   // (0.8)
       });
-      text('Mutes are remembered (by player ID) for next time. Voices come from where each player is.', 58, 606, 17, '#93c5fd', 'left', '500');
+      text('Mutes are remembered (by player ID) for next time. Someone being mean? Tap Report.', 58, 606, 17, '#93c5fd', 'left', '500');
       btn('‹ Back', 56, CH - 80, 200, 62, () => this.go('online'), { size: 28 });
+    }
+
+    // ---------- REPORT A PLAYER (0.8) ----------
+    if (this.screen === 'report' && this.reportFor) {
+      const P = this.reportFor;
+      title('Report a player', `${P.name || 'Player'}${P.pid ? ' · ' + P.pid : ''}`);
+      text('What did they do?', 58, 206, 28, '#fff', 'left', '800');
+      [['Bad language', 'Swearing or rude words'], ['Bullying', 'Being mean or picking on people'], ['Cheating', 'Breaking the game'], ['Something else', 'Anything that made you feel bad']].forEach(([r, sub], i) => {
+        btn(r, 56 + (i % 2) * 464, 244 + Math.floor(i / 2) * 124, 448, 108, () => { this.reportDone = A.reportPlayer(P, r); this.go('reported'); }, { sub, size: 30 });
+      });
+      text('They will be muted straight away.', 58, 516, 22, '#93c5fd', 'left', '600');
+      btn('‹ Back', 56, CH - 104, 220, 72, () => this.go('voice'), { size: 30 });
+    }
+    if (this.screen === 'reported' && this.reportDone) {
+      const R = this.reportDone;
+      title('Player reported', 'They are muted now. You will not hear them again.');
+      // the report card: take a picture of it for the VRCM Discord
+      g.fillStyle = 'rgba(0,0,0,0.32)'; round(g, 56, 168, 520, 300, 20); g.fill();
+      g.strokeStyle = '#f87171'; g.lineWidth = 3; round(g, 56, 168, 520, 300, 20); g.stroke();
+      text('VRCM REPORT', 84, 206, 26, '#f87171', 'left', '900');
+      [['Player', `${R.name}${R.pid ? ' (' + R.pid + ')' : ''}`], ['Reason', R.reason], ['When', R.when], ['Where', R.room], ['Reported by', `${R.by}${R.byId ? ' (' + R.byId + ')' : ''}`]].forEach(([k, v], i) => {
+        text(k, 84, 252 + i * 44, 20, '#93c5fd', 'left', '700');
+        textFit(v, 230, 252 + i * 44, 330, 22, '#fff', 'left', '800');
+      });
+      // what to do next (VRCM can't send reports by itself)
+      text('VRCM can\'t send reports by itself yet.', 604, 196, 21, '#fde68a', 'left', '800');
+      text('To tell the VRCM team:', 604, 232, 21, '#fff', 'left', '700');
+      text('1. Take a picture of this screen:', 604, 274, 20, '#fff', 'left', '600');
+      text('hold the Meta button and', 630, 302, 19, '#cbd5e1', 'left', '600');
+      text('press a trigger', 630, 328, 19, '#cbd5e1', 'left', '600');
+      text('2. Post it in the VRCM Discord:', 604, 370, 20, '#fff', 'left', '600');
+      text('discord.gg/cMqgFvrmb', 630, 398, 19, '#93c5fd', 'left', '700');
+      text('If someone makes you feel unsafe, leave the room', 58, 512, 21, '#fca5a5', 'left', '700');
+      text('and tell an adult you trust.', 58, 542, 21, '#fca5a5', 'left', '700');
+      btn('Leave room', 56, CH - 104, 260, 72, () => { A.leaveOnline(); this.go('online'); }, { size: 28 });
+      btn('Done', CW - 56 - 260, CH - 104, 260, 72, () => this.go('voice'), { primary: true, size: 30 });
     }
 
     if (this.screen === 'onlineEnd') {

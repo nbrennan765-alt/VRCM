@@ -302,6 +302,15 @@ const menu = new Menu(scene, {
   toggleBadge: () => { prefs.showBadge = prefs.showBadge === false; savePrefs(); flash(prefs.showBadge ? 'Your badge is ON' : 'Your badge is OFF · nobody can see it', '#facc15', 2.5); },
   toggleMuteAll: () => { voice.setMuteAll(!voice.muteAll); },
   toggleMute: (key) => { voice.toggleMute(key); },
+  // REPORT a player (0.8): they're muted for good (remembered by player ID) and you get a report card
+  // to take a picture of for the VRCM Discord (VRCM has no server of its own, so it can't send reports itself)
+  reportPlayer: (p, reason) => {
+    if (!voice.isMuted(p.key)) voice.toggleMute(p.key);
+    let when = '';
+    try { when = new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { when = new Date().toISOString().slice(0, 16).replace('T', ' '); }
+    return { name: p.name || 'Player', pid: p.pid || '', reason, when, room: online.code ? `Private room ${online.code}` : online.mode ? `Online ${online.mode}` : 'Online',
+      by: prefs.name || 'Player', byId: (prefs.owner ? OWNER_ID : prefs.playerId) || '' };
+  },
   setSock: (i) => { prefs.sock = i; savePrefs(); applyPrefs(); },
   setBall: (id) => { prefs.ball = id; savePrefs(); applyPrefs(); },
   setName: (n) => { const r = checkName(n); if (r.ok) { prefs.name = r.name; savePrefs(); } return r; },
