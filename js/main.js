@@ -19,6 +19,7 @@ import { DesktopControls } from './desktop.js';
 import { Legs } from './legs.js';
 import { arenaCollide } from './arena.js';
 import { Online, REGIONS, MODES, defaultRegion } from './online.js';
+import { RemotePlayer } from './remote.js';
 import { Gloves } from './gloves.js';
 import { checkName } from './names.js';
 import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, SHOP_GLOVES, gloveById, BUNDLES, PAYMENTS_ON, localCurrency, bootDesignById } from './shop.js';
@@ -405,27 +406,31 @@ function menuReopen() { const sc = menu.screen; headInfo(); menu.open(sc, headWo
 function openMenu(screen = 'main') { headInfo(); menu.open(screen, headWorld, G.bodyYaw); }
 
 // ---------- mirror (Hub): your avatar, only visible in the reflection ----------
+// (0.8) the mirror shows you the way OTHER PLAYERS see you online (the VRFS-style model from
+// avatar.js, driven by your real head and boots), so you can check hats — and masks later
 var avatar; // (var without a value: hoisted, so the mirror can be set up early)
+function myLook() {
+  return { name: prefs.name || 'Player', pid: '', nb: 1, boot: prefs.boot, sock: prefs.sock,
+    bootDesign: prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? prefs.bootDesign : null,
+    hat: prefs.hat && prefs.owned.hats.includes(prefs.hat) ? prefs.hat : null };
+}
 function buildAvatar() {
-  if (avatar) { scene.remove(avatar); avatar = null; }
+  if (avatar) { avatar.dispose(); avatar = null; }
   if (!world || !world.mirror) return;
-  const kit = career.exists && career.club ? homeKit(career.club) : { shirt: '#1e3a8a', shorts: '#ffffff' };
-  const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
-  avatar = buildPlayer(kitMats({ ...kit, socks: '#' + SOCK_COLOURS[prefs.sock][1].toString(16).padStart(6, '0') }), 9, false, {
-    skin: SKINS[2], hair: HAIRS[0], boot: design ? design.upper : BOOT_COLOURS[prefs.boot][1], sock: SOCK_COLOURS[prefs.sock][1],
-    hat: prefs.hat ? makeHat(prefs.hat) : null,
-  });
-  avatar.visible = false;
-  scene.add(avatar);
+  const kit = career.exists && career.club ? homeKit(career.club) : { shirt: '#1e3a8a', shorts: '#ffffff', socks: '#1e3a8a' };
+  avatar = new RemotePlayer(scene, 'mirror');
+  avatar.setLook(myLook(), { name: 'Mirror', shirt: kit.shirt, shorts: kit.shorts, socks: kit.socks ?? kit.shirt, trim: kit.trim, css: '#ffffff' });
+  if (avatar.tag) avatar.tag.visible = false;
+  avatar.group.visible = false;
   const glass = world.mirror.glass, draw = glass.onBeforeRender;
   glass.onBeforeRender = (...a) => {
     if (!avatar) return draw.apply(glass, a);
     // show the avatar (and hide your floating boots/socks) just for the reflection
-    avatar.visible = true;
+    avatar.group.visible = true;
     const hidden = [feet.left.mesh, feet.right.mesh, legs.group].filter((o) => o.visible);
     hidden.forEach((o) => { o.visible = false; });
     draw.apply(glass, a);
-    avatar.visible = false; hidden.forEach((o) => { o.visible = true; });
+    avatar.group.visible = false; hidden.forEach((o) => { o.visible = true; });
   };
 }
 function updateMirror() {
@@ -433,10 +438,13 @@ function updateMirror() {
   const near = Math.hypot(headWorld.x - world.mirror.pos.x, headWorld.z - world.mirror.pos.z) < 14;
   world.mirror.glass.visible = near;            // the mirror only costs anything when you're near it
   if (!avatar || !near) return;
-  const s = THREE.MathUtils.clamp(headWorld.y / 1.72, 0.7, 1.2);
-  avatar.scale.setScalar(s);
-  avatar.position.set(headWorld.x, 0, headWorld.z);
-  avatar.rotation.y = G.bodyYaw + Math.PI;
+  // same pose as the one sent to other players (online.js sendPose)
+  const P = avatar.pose;
+  P.h.copy(headWorld); camera.getWorldQuaternion(P.q); P.y = G.bodyYaw;
+  P.s = G.mode === 'vr' ? (calib.data.headY || 1.6) : 1.7;
+  P.l.p.copy(feet.left.center); P.l.q.copy(feet.left.bootQ);
+  P.r.p.copy(feet.right.center); P.r.q.copy(feet.right.bootQ);
+  avatar.apply();
 }
 
 // ---------- loading screen: shown when you start, then the menu opens by itself ----------

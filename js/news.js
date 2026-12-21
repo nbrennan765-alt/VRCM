@@ -15,6 +15,7 @@ export const NEWS = [
       'INJURIES (career): a bad tackle can hurt you, and tired legs can pull a muscle · when you get hurt: A = come off (the rest of the match is played for you) or B = play on (you are slower and it gets worse) · team-mates get hurt too and a reserve plays instead (see Squad)',
       'MISS MATCHES: while you are injured, Play match becomes Skip match and the team plays without you · FC News tells you who is injured and when you are back',
       'FITNESS: every match costs fitness (the more you run, the more it costs) and rest brings it back · low fitness = slower, a shorter sprint and more injuries · your fitness is on the career screen',
+      'NEW LOOK FOR ONLINE PLAYERS: other players online are now smooth grey players with no arms and a shiny visor over the eyes (ready for masks!) · their shirt has their name and number on the back · bucket hats still show · AI players look the same as before · the mirror in the Hub shows you the way other players see you',
       'REPORT A PLAYER (Voice chat menu): tap Report next to anyone who is mean, swears or cheats · they are muted straight away and you get a report card · take a picture of it (hold the Meta button and press a trigger) and post it in the VRCM Discord',
       'MEDICAL ROOM at your club\'s training centre (career screen › Medical): the PHYSIO heals injuries 3 days faster, the ICE BATH gives +12% fitness, the EXERCISE BIKE +8% · one go at each after every match · a big fitness board shows your fitness, your injury and the squad\'s injury list',
     ],
