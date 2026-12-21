@@ -1,16 +1,14 @@
 // ============================================================
 // remote.js — OTHER players online.
-// (0.8) Each one is a VRFS-style player (avatar.js): a grey mannequin
-// with no arms, a visor, and a jersey with their name + number —
-// NOT the AI footballer model. Head turns where they look, body
-// follows where they face, and their BOOTS + LEGS move exactly
+// Each one is a VRFS-style footballer: head turns where they look,
+// body follows where they face, and their BOOTS + LEGS move exactly
 // like their controllers (boot position and rotation are sent ~20×
 // a second and smoothed). Socks and knees come out of the boots
 // (legrig.js); thighs hang from the shorts toward the knees.
 // Name + player ID float above their head. Kit = team colours.
 // ============================================================
 import * as THREE from 'three';
-import { buildOnlineAvatar, disposeAvatar, MANNEQUIN } from './avatar.js';
+import { buildPlayer, kitMats, SKINS, HAIRS } from './match.js';
 import { makeBoot, paintBoot, ANKLE } from './feet.js';
 import { LegRig, legSizes } from './legrig.js';
 import { makeHat } from './hats.js';
@@ -78,15 +76,19 @@ export class RemotePlayer {
     this.visible = false;
   }
 
-  // look: { name, pid, boot, bootDesign, sock, hat }, kit: ONLINE_KITS[n] / PRACTICE_KIT
+  // look: { name, pid, skin, boot, bootDesign, sock, hat }, kit: ONLINE_KITS[n] / PRACTICE_KIT
   setLook(look = {}, kit = PRACTICE_KIT) {
     const key = JSON.stringify([look.name, look.pid, look.nb, look.boot, look.bootDesign, look.sock, look.hat, kit.name]);
     if (key === this.lookKey) return;
     this.lookKey = key;
     this.clear();
     const h = hash(this.id);
+    const skin = SKINS[(look.skin ?? h) % SKINS.length], hair = HAIRS[(h >> 3) % HAIRS.length];
     const sockHex = SOCK_COLS[look.sock ?? 0] ?? SOCK_COLS[0];
-    this.body = buildOnlineAvatar(kit, { name: look.name || '', num: look.num ?? [7, 8, 9, 10, 11][h % 5], hat: look.hat ? makeHat(look.hat) : null });
+    this.body = buildPlayer(kitMats(kit), 5 + (h % 5), false, { skin, hair, sock: sockHex, hat: look.hat ? makeHat(look.hat) : null, noLegs: true });
+    for (const l of this.body.userData.legs) l.hip.visible = false;   // legs come from the boots instead
+    const shadow = this.body.children.find((o) => o.geometry && o.geometry.type === 'CircleGeometry');
+    if (shadow) shadow.visible = false;
     this.group.add(this.body);
     // boots: same model as yours, in their colour / Store design
     const design = look.bootDesign ? bootDesignById(look.bootDesign) : null;
@@ -95,7 +97,7 @@ export class RemotePlayer {
       paintBoot(b, design ? design.upper : BOOT_COLS[look.boot ?? 0] ?? BOOT_COLS[0], design || {});
       b.userData.glow.visible = false; this.group.add(b);
     }
-    this.legs = new LegRig({ sock: sockHex, shorts: kit.shorts, skin: MANNEQUIN });
+    this.legs = new LegRig({ sock: sockHex, shorts: kit.shorts, skin: skin.color.getHex() });
     this.group.add(this.legs.group);
     this.tag = nameTag(look.name || 'Player', look.pid || '', kit.css || '#93c5fd', !!look.nb);   // (nb: they turned their badge off)
     this.group.add(this.tag);
@@ -105,7 +107,6 @@ export class RemotePlayer {
 
   clear() {
     this.group.traverse((o) => { if (o.material && o.material.map && o.isSprite) o.material.map.dispose(); });
-    disposeAvatar(this.body);
     this.group.clear();
     this.body = this.boots = this.legs = this.tag = this.talk = null;
   }
