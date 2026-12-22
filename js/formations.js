@@ -61,3 +61,28 @@ export function shapeFor(team, pos) {
   return FALLBACK[pos] || '433';
 }
 export const formationName = (id) => (FORMATIONS[id] || FORMATIONS['433']).name;
+
+// (0.8) TACTICS FOR EACH MATCH: managers change shape depending on who they play.
+//   • against a MUCH stronger team (6+ rating points better): a careful shape (5-3-2, 4-2-3-1, 4-4-2)
+//   • against a MUCH weaker team: an attacking shape (4-3-3, 4-1-2-1-2, 4-2-3-1)
+//   • otherwise: a shape that beats THEIR shape (e.g. 3 centre-backs against two strikers,
+//     wingers against a narrow diamond or wing-backs)
+// The choice is the same every time for the same match-up in a season (so screens agree), but
+// changes between opponents and seasons. Your team only picks shapes that have YOUR position in them.
+const COUNTER = {
+  '433': ['4231', '433', '442'],     // their 3 up front: an extra holding midfielder
+  '442': ['433', '352', '4231'],     // their 2 strikers: 3 in midfield, or 3 centre-backs
+  '4231': ['433', '442', '4231'],
+  '352': ['433', '4231', '442'],     // their wing-backs: wingers to get in behind them
+  '532': ['433', '4231', '41212'],   // a deep 5: more attackers
+  '41212': ['433', '442', '4231'],   // a narrow diamond: width
+};
+const CAREFUL = ['532', '4231', '442'], BOLD = ['433', '41212', '4231'];
+export function shapeVs(team, opp, gap, pos = null, season = 1) {
+  const list = gap <= -6 ? CAREFUL : gap >= 6 ? BOLD : COUNTER[formationOf(opp)] || COUNTER['433'];
+  const own = formationOf(team), start = hash(team.id + ':' + opp.id + ':' + season) % list.length;
+  const order = list.map((_, i) => list[(start + i) % list.length]);
+  if (list.includes(own) && hash(team.id + ':keep:' + opp.id + season) % 3 === 0) order.unshift(own);   // sometimes they just stick with their usual shape
+  if (!pos) return order[0];
+  return order.find((f) => FORMATIONS[f].slots.some((x) => x.pos === pos)) || shapeFor(team, pos);
+}

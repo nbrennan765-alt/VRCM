@@ -153,56 +153,79 @@ export class Foot {
     // Holding the trigger (power stance) only adds a little more.
     // the boot you see moves 1:1 with your hand, but a leg swings faster than an arm:
     // the kick uses your swing × swingGain (your body's own running speed counts 1:1)
-    const swing = v1.subVectors(this.vel, rigVel).length() * F.swingGain;
+    const rawRel = v1.subVectors(this.vel, rigVel), rawSp = rawRel.length();
+    const swing = rawSp * F.swingGain;
     const hard = THREE.MathUtils.smoothstep(swing, 3.0, 11.0);
-    const full = F.powerGain * (0.8 + 0.45 * shoot);
-    const gain = shin ? 1.0 : this.power ? full * 1.1 : THREE.MathUtils.lerp(F.touchGain, full * 0.88, hard);
+    // (0.8) RISING SWING = LIFT: how much your boot is moving UP as it goes through the ball
+    // (like getting your foot under it for a lofted pass or a chip). A flat swing stays low.
+    const rise = rawSp > 0.5 ? THREE.MathUtils.smoothstep(rawRel.y / Math.max(0.5, Math.hypot(rawRel.x, rawRel.z)), 0.12, 0.75) : 0;
+    // (0.8) REAL KICK PHYSICS: the ball only gets part of the boot's speed — a leg has a mass
+    // (about 1.2 kg loose, 3 kg in a hard locked-ankle strike) and the ball 0.43 kg. The gains are
+    // raised to match, so a full swing hits as hard as before, but medium swings are a bit gentler.
+    const legM = shin ? 1.5 : THREE.MathUtils.lerp(1.2, 3.0, this.power ? 1 : hard), massK = legM / (legM + 0.43);
+    const full = F.powerGain * (0.8 + 0.45 * shoot) / 0.875;
+    const gain = shin ? 1.0 : this.power ? full * 1.1 : THREE.MathUtils.lerp(F.touchGain / 0.80, full * 0.88, hard);
     effV.subVectors(this.vel, rigVel).multiplyScalar(gain * F.swingGain);
-    if (!this.power) effV.y *= 0.3;                   // lifting your hand doesn't launch the ball upward
+    // lifting your hand on its own doesn't launch the ball (but a rising SWING lifts it — see 'rise')
+    if (!this.power) effV.y *= THREE.MathUtils.lerp(0.3, 0.75, rise);
     effV.add(rigVel);
 
     vrel.subVectors(ball.vel, effV);
     const vn = vrel.dot(n);
     if (vn >= 0 || this.cool > 0) return 0; // already separating
 
-    const soft = !this.power && !shin && -vn < F.softTouchSpeed;
+    // (0.8) SOFT → HARD with NO JUMP: touches blend smoothly into kicks (before, a touch a tiny
+    // bit too hard suddenly went from a 2 m/s dribble to an 8 m/s kick)
+    const firm = shin || this.power ? 1 : THREE.MathUtils.smoothstep(-vn, 1.6, 5.0);
     // soft touches: better dribblers kill the ball's bounce and keep it close
-    let e = shin ? 0.35 : this.power ? 0.66 : soft ? THREE.MathUtils.lerp(0.45, 0.06, drib) : THREE.MathUtils.lerp(F.touchBounce, 0.62, hard);
-    // grip between boot and ball: hard swipes across the ball grab it more (that's what makes it curl)
-    const mu = soft ? THREE.MathUtils.lerp(0.25, 0.65, drib) : THREE.MathUtils.lerp(0.3, 0.55, hard);
+    let e = shin ? 0.35 : this.power ? 0.66 : THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.45, 0.08, drib), THREE.MathUtils.lerp(F.touchBounce, 0.62, hard), firm);
+    // grip between boot and ball
+    const mu = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.25, 0.6, drib), THREE.MathUtils.lerp(0.4, 0.6, hard), firm);
 
-    // KEEP IT DOWN (VRFS-like): a boot clipping the bottom of the ball shouldn't send it to
-    // the moon. The push direction can only point so far upward — normal touches stay on the
-    // grass, hard hits rise a bit, power shots (laces) can lift more. Chips still work by
-    // scooping under it with the boot under the floor (see 'scoop' below).
+    // HOW HIGH IT GOES: the push can only point so far upward. A flat strike — even a hard one
+    // through the middle — stays low (no more balls in the stands by accident). A RISING swing
+    // (or scooping under it with the boot below the grass) is what lifts it: lofted passes, chips, lobs.
     const scoop = !this.power && !shin && this.center.y < 0.02 && n.y > 0.6; // toe under the ball, boot below the grass
-    const maxUp = shin ? 0.25 : this.power ? 0.32 : scoop ? 0.7 : THREE.MathUtils.lerp(0.1, 0.22, hard);   // (0.6: a bit lower)
+    const flatUp = shin ? 0.25 : this.power ? 0.2 : THREE.MathUtils.lerp(0.1, 0.17, hard);
+    const maxUp = scoop ? Math.max(0.72, flatUp + 0.6 * rise) : flatUp + (shin ? 0 : 0.58 * rise);
     nI.copy(n);
     if (nI.y > maxUp) { const hl = Math.hypot(nI.x, nI.z) || 1; const k = Math.sqrt(1 - maxUp * maxUp) / hl; nI.set(nI.x * k, maxUp, nI.z * k); }
     let vnI = vrel.dot(nI);
     if (vnI > -0.05) { nI.copy(n); vnI = vn; e = Math.min(e, 0.15); } // e.g. lifting a boot up under the ball: a soft pop, no launch
     vt.copy(vrel).addScaledVector(nI, -vnI);         // sliding part of the contact
-    ball.vel.addScaledVector(nI, -(1 + e) * vnI);    // normal impulse
-    J.copy(vt).multiplyScalar(-mu);                  // friction impulse
+    const Jn = -(1 + e) * massK * vnI;               // push (as a change of ball speed)
+    ball.vel.addScaledVector(nI, Jn);
+    // (0.8) FRICTION LIKE A REAL BALL (Coulomb): the boot can only grip as hard as it pushes
+    // (μ × push), and never more than it takes to stop the boot sliding over the ball
+    // (a hollow ball: 0.4 × the sliding speed). Before, a swipe could give 13+ turns a second
+    // and kill the ball's speed; now curl is steady: about 3-6 turns a second for a good curler.
+    const vts = vt.length();
+    const jt = Math.min(mu * Jn, 0.4 * massK * vts);
+    if (vts > 1e-4) J.copy(vt).multiplyScalar(-jt / vts); else J.set(0, 0, 0);
     ball.vel.add(J);
     // friction at the contact point spins the ball (curl off the inside/outside of the boot)
-    // (hollow ball: spin = 1.5 × sideways impulse / radius — a swipe across it really spins it)
+    // (hollow ball: spin = 1.5 × sideways impulse / radius)
+    // (a real boot also WRAPS round the ball during the ~10 ms contact, which adds curl that a
+    //  simple contact can't — curlWrap puts that back, so a good inside-foot curler spins ~5 turns/s)
     v1.copy(n).multiplyScalar(-ball.r).cross(J).multiplyScalar(1.5 / (ball.r * ball.r));
-    // backspin from clipping under the ball makes it float up (Magnus) — keep that small
-    if (!this.power) ball.spin.multiplyScalar(0.85);
+    if (!shin) v1.y *= F.curlWrap ?? 2;   // (only the sideways curl — not backspin, so strikes don't float up)
+    if (!this.power) ball.spin.multiplyScalar(THREE.MathUtils.lerp(0.85, 0.4, firm));   // a new strike mostly replaces old spin
+    else ball.spin.multiplyScalar(0.4);
     ball.spin.add(v1);
-    const sw = ball.spin.length(); if (sw > 90) ball.spin.multiplyScalar(90 / sw);   // ~14 turns a second at most
+    const sw = ball.spin.length(); if (sw > 63) ball.spin.multiplyScalar(63 / sw);   // ~10 turns a second at most (a real top free kick)
 
     // DRIBBLING (VRFS-style close control): a soft touch while you run keeps the ball
     // just ahead of you instead of firing it away — its speed relative to you is capped,
-    // it stays on the grass, and better dribblers keep it tighter.
-    if (soft) {
+    // it stays on the grass, and better dribblers keep it tighter. (0.8: fades out smoothly
+    // as the touch gets firmer, instead of switching off all at once)
+    const dw = shin || this.power ? 0 : 1 - firm;
+    if (dw > 0) {
       const maxRel = THREE.MathUtils.lerp(2.4, 1.3, drib);          // m/s faster than you, at most
       const rx = ball.vel.x - rigVel.x, rz = ball.vel.z - rigVel.z, rs = Math.hypot(rx, rz);
-      if (rs > maxRel) { ball.vel.x = rigVel.x + rx / rs * maxRel; ball.vel.z = rigVel.z + rz / rs * maxRel; }
-      if (ball.vel.y > 0.6) ball.vel.y = 0.6;                         // no popping up on a dribble
-      ball.spin.multiplyScalar(0.5);
-      ball.dribbleT = 0.45;                                          // brief "ball at your feet" grip (ball.js)
+      if (rs > maxRel) { const k = THREE.MathUtils.lerp(rs, maxRel, dw) / rs; ball.vel.x = rigVel.x + rx * k; ball.vel.z = rigVel.z + rz * k; }
+      if (ball.vel.y > 0.6) ball.vel.y = THREE.MathUtils.lerp(ball.vel.y, 0.6, dw);   // no popping up on a dribble
+      ball.spin.multiplyScalar(1 - 0.5 * dw);
+      if (dw > 0.5) ball.dribbleT = 0.45;                            // brief "ball at your feet" grip (ball.js)
     }
 
     // sole-of-the-boot trap: stepping on top of the ball stops it

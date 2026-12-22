@@ -720,7 +720,7 @@ export class Menu {
         text(C.cupTie ? `${C.cupTie.compName.toUpperCase()} · ${C.cupTie.round}${C.cupTie.final ? ` at ${EL ? C.elite.final : C.cupFinal}` : ` · ${N.isHome ? 'Home' : 'Away'}`}` : `Gameweek ${C.next.week} · ${C.next.isHome ? 'Home' : 'Away'}`, nx + 24, ny + 28, 22, EL ? '#d8b4fe' : C.cupTie ? '#facc15' : '#93c5fd', 'left', C.cupTie ? '900' : '600');
         const home = N.isHome ? C.club : N.opponent, away = N.isHome ? N.opponent : C.club;
         badge(home, nx + 30, ny + 40, 104); text(home.name, nx + 146, ny + 92, 26, '#fff', 'left', '800');
-        const plays = (t) => `${formationName(t.id === C.club.id ? C.myShape : formationOf(t))} · ${(TEAM_STYLES[t.style] || TEAM_STYLES.balanced).name}${TEAM_TRAITS[t.trait] ? ' · ' + TEAM_TRAITS[t.trait].name : ''}`;
+        const plays = (t) => `${formationName(t.id === C.club.id ? C.myShape : (C.oppShape || formationOf(t)))} · ${(TEAM_STYLES[t.style] || TEAM_STYLES.balanced).name}${TEAM_TRAITS[t.trait] ? ' · ' + TEAM_TRAITS[t.trait].name : ''}`;
         textFit(plays(home), nx + 146, ny + 122, 270, 18, '#93c5fd', 'left', '600');
         textFit(plays(N.isHome ? N.opponent : C.club), CW - nx - 146, ny + 122, 270, 18, '#93c5fd', 'right', '600');
         text('v', CW / 2, ny + 92, 34, '#facc15', 'center', '900');

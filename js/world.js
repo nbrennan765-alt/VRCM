@@ -17,7 +17,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mergeByMaterial } from './merge.js';
 import { bootModel } from './feet.js';
 import { makeHat } from './hats.js';
-import { Reflector } from 'three/addons/objects/Reflector.js';
 import { bootDesignById } from './shop.js';
 import { CONFIG } from './config.js';
 
@@ -486,14 +485,107 @@ function storeKiosk(g, ctx, x, z, rotY) {
 // A full-length mirror (Hub, next to the Store) so you can see your outfit.
 // The game puts YOUR avatar (kit, boots, socks, hat) in front of it — you only see
 // the avatar in the reflection, not in your own view.
+// (0.8) THE MIRROR, rebuilt for VR. It no longer films the whole stadium a second time (that
+// picture was blurry in the headset and cost frame rate). Instead it's a "window" into a mirror
+// world: your own player model is drawn there, flipped like a reflection, as real 3D — so it's
+// sharp and correct in both eyes — standing on mirrored grass in front of a mirrored night
+// stadium (the stands, sky and floodlights are painted, worked out for each eye's angle).
+// How: 1) the glass marks its pixels in the stencil buffer, 2) the backdrop is painted there and
+// the depth pushed far back, 3) the mirror world draws only inside those pixels, 4) a faint glass sheen.
+// main.js puts your model (remote.js RemotePlayer) into ctx.mirror.world and moves it with you.
+const MIRROR_ORDER = 900;
+function mirrorBackdropMat(n) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uN: { value: n.clone() } },
+    vertexShader: `varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
+      vec4 p = projectionMatrix * viewMatrix * w; gl_Position = vec4(p.xy, p.w * 0.99999, p.w); }`,   // (depth right at the back)
+    fragmentShader: `uniform vec3 uN; varying vec3 vW;
+      float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main() {
+        vec3 d = normalize(vW - cameraPosition), r = reflect(d, uN);
+        float el = r.y, az = atan(r.x, r.z);
+        vec3 c = mix(vec3(0.10, 0.20, 0.42), vec3(0.02, 0.05, 0.16), smoothstep(0.0, 0.6, el));   // night sky
+        // the stands: a dark bowl with crowd dots
+        float st = smoothstep(0.32, 0.28, el) * step(-0.02, el);
+        vec2 cell = floor(vec2(az * 130.0, el * 160.0));
+        float row = smoothstep(0.0, 0.3, fract(el * 160.0));   // rows of seats
+        vec3 crowd = mix(vec3(0.06, 0.08, 0.15), vec3(0.16 + 0.3 * h(cell), 0.15 + 0.25 * h(cell + 3.1), 0.2 + 0.3 * h(cell + 7.3)), 0.22 * row);
+        crowd *= 0.75 + 0.5 * smoothstep(0.3, 0.0, el);   // lit more near the pitch
+        c = mix(c, crowd, st);
+        // floodlights on the roof
+        float fl = 0.0;
+        for (int i = 0; i < 4; i++) { float a = -2.4 + float(i) * 1.6; fl += exp(-pow((az - a) * 9.0, 2.0) - pow((el - 0.36) * 22.0, 2.0)); }
+        c += vec3(1.0, 0.97, 0.88) * fl * 1.4;
+        // grass below the horizon (the near grass is real 3D in the mirror world)
+        c = mix(c, vec3(0.03, 0.16, 0.05), step(el, -0.02));
+        gl_FragColor = vec4(c, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth,
+    stencilWrite: true, stencilFunc: THREE.EqualStencilFunc, stencilRef: 1, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp,
+  });
+}
+// make a material only draw inside the mirror (for things in the mirror world)
+export function mirrorOnly(m) {
+  const c = m.clone();
+  c.stencilWrite = true; c.stencilFunc = THREE.EqualStencilFunc; c.stencilRef = 1;
+  c.stencilFail = c.stencilZFail = c.stencilZPass = THREE.KeepStencilOp;
+  return c;
+}
 function outfitMirror(g, ctx, x, z, rotY) {
   const grp = new THREE.Group(); grp.position.set(x, 0, z); grp.rotation.y = rotY; g.add(grp);
   const mw = 2.2, mh = 2.6;
-  // (0.8) sharper: the reflection picture is bigger (it was 1024×1024 for the whole mirror, so it looked blurry in the headset)
-  const glass = new Reflector(new THREE.PlaneGeometry(mw, mh), { textureWidth: 1600, textureHeight: 1890, color: 0xd4d7de, clipBias: 0.003, multisample: 2 });
-  glass.position.set(0, mh / 2 + 0.25, 0.06); grp.add(glass);
+  const glassGeo = new THREE.PlaneGeometry(mw, mh);
+  const glassAt = new THREE.Vector3(0, mh / 2 + 0.25, 0.06);
+  // 1) mark the mirror's pixels (only where nothing is in front of it)
+  const mask = new THREE.Mesh(glassGeo, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false,
+    stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilRef: 1, stencilZPass: THREE.ReplaceStencilOp }));
+  mask.position.copy(glassAt); mask.renderOrder = MIRROR_ORDER; grp.add(mask);
+  grp.updateMatrixWorld(true);
+  const n = new THREE.Vector3(0, 0, 1).applyQuaternion(grp.getWorldQuaternion(new THREE.Quaternion())).normalize();
+  const o = glassAt.clone().applyMatrix4(grp.matrixWorld);
+  // 2) the painted mirrored stadium, and depth pushed back so the mirror world can draw
+  const back = new THREE.Mesh(glassGeo, mirrorBackdropMat(n));
+  back.position.copy(glassAt); back.renderOrder = MIRROR_ORDER + 1; grp.add(back);
+  // 3b) after the mirror world: put the glass's own depth back, so see-through things BEHIND the
+  //     mirror (shadows, signs, crowd cards) don't show through it
+  const seal = new THREE.Mesh(glassGeo, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, depthFunc: THREE.AlwaysDepth,
+    stencilWrite: true, stencilFunc: THREE.EqualStencilFunc, stencilRef: 1, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp }));
+  seal.position.copy(glassAt); seal.renderOrder = MIRROR_ORDER + 4; grp.add(seal);
+  // 4) faint glass sheen on top (lighter at the top edge)
+  const { c: sc, g: sg } = hi(64, 256);
+  const sgr = sg.createLinearGradient(0, 0, 0, 256); sgr.addColorStop(0, 'rgba(255,255,255,0.16)'); sgr.addColorStop(0.4, 'rgba(255,255,255,0.03)'); sgr.addColorStop(1, 'rgba(255,255,255,0.06)');
+  sg.fillStyle = sgr; sg.fillRect(0, 0, 64, 256);
+  const sheen = new THREE.Mesh(glassGeo, new THREE.MeshBasicMaterial({ map: canvasTex(sc), transparent: true, depthWrite: false }));
+  sheen.position.copy(glassAt); sheen.renderOrder = MIRROR_ORDER + 5; grp.add(sheen);
+  // 3) the mirror world: everything in it is flipped through the glass
+  const world = new THREE.Group(); world.matrixAutoUpdate = false;
+  const R = new THREE.Matrix4().set(
+    1 - 2 * n.x * n.x, -2 * n.x * n.y, -2 * n.x * n.z, 0,
+    -2 * n.y * n.x, 1 - 2 * n.y * n.y, -2 * n.y * n.z, 0,
+    -2 * n.z * n.x, -2 * n.z * n.y, 1 - 2 * n.z * n.z, 0,
+    0, 0, 0, 1);
+  const M = new THREE.Matrix4().makeTranslation(o.x, o.y, o.z).multiply(R).multiply(new THREE.Matrix4().makeTranslation(-o.x, -o.y, -o.z));
+  g.updateMatrixWorld(true);
+  world.matrix.copy(new THREE.Matrix4().copy(g.matrixWorld).invert().multiply(M));
+  g.add(world);
+  // mirrored grass under your feet (real 3D, so your feet stand on it properly)
+  const { c: gc, g: gg } = hi(128, 128);
+  gg.fillStyle = '#1f6b2a'; gg.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 128; i += 16) { gg.fillStyle = (i / 16) % 2 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)'; gg.fillRect(0, i, 128, 16); }
+  const gt = canvasTex(gc); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(4, 4);
+  gt.repeat.set(16, 16);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), mirrorOnly(new THREE.MeshLambertMaterial({ map: gt })));
+  floor.rotation.x = -Math.PI / 2; floor.position.set(o.x + n.x * 28, 0.001, o.z + n.z * 28); floor.renderOrder = MIRROR_ORDER + 2;   // (the grass in FRONT of the mirror, seen flipped)
+  world.add(floor);
+  // the frame, neon edges and sign (unchanged)
   const frame = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.6 });
-  const back = new THREE.Mesh(new THREE.BoxGeometry(mw + 0.3, mh + 0.3, 0.1), frame); back.position.set(0, mh / 2 + 0.25, 0); grp.add(back);
+  // (the frame is a ring now, so the back of the mirror doesn't block the mirror world)
+  for (const [w, h, px, py] of [[mw + 0.3, 0.15, 0, mh + 0.325], [mw + 0.3, 0.15, 0, 0.175], [0.15, mh, -(mw / 2 + 0.075), mh / 2 + 0.25], [0.15, mh, mw / 2 + 0.075, mh / 2 + 0.25]]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1), frame); b.position.set(px, py, 0); grp.add(b);
+  }
+  const backPanel = new THREE.Mesh(new THREE.PlaneGeometry(mw + 0.3, mh + 0.3), frame);
+  backPanel.position.set(0, mh / 2 + 0.25, -0.05); backPanel.rotation.y = Math.PI; grp.add(backPanel);   // the back, facing backwards only
   const neon = new THREE.MeshBasicMaterial({ color: 0xfacc15, fog: false });
   for (const [w, h, px, py] of [[mw + 0.34, 0.05, 0, mh + 0.42], [mw + 0.34, 0.05, 0, 0.08], [0.05, mh + 0.34, -(mw / 2 + 0.17), mh / 2 + 0.25], [0.05, mh + 0.34, mw / 2 + 0.17, mh / 2 + 0.25]]) {
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.05), neon); b.position.set(px, py, 0.08); grp.add(b);
@@ -504,7 +596,7 @@ function outfitMirror(g, ctx, x, z, rotY) {
   sign.position.set(0, mh + 0.62, 0.02); grp.add(sign);
   grp.updateMatrixWorld(true);
   ctx.colliders.push({ a: new THREE.Vector3(-mw / 2, 1, 0.1).applyMatrix4(grp.matrixWorld), b: new THREE.Vector3(mw / 2, 1, 0.1).applyMatrix4(grp.matrixWorld), r: 0.3, soft: true, bounce: 0.4 });
-  ctx.mirror = { glass, pos: new THREE.Vector3(0, 0, 0.5).applyMatrix4(grp.matrixWorld) };
+  ctx.mirror = { glass: mask, parts: [mask, back, seal, sheen, world], world, order: MIRROR_ORDER + 3, pos: new THREE.Vector3(0, 0, 0.5).applyMatrix4(grp.matrixWorld) };
 }
 
 // deep blue night sky with stars and a glow over the stadium
@@ -1392,12 +1484,12 @@ function buildPitch(group, o) {
   for (let i = 0; i < 420; i++) {
     const x = Math.random() * cv.width, y = Math.random() * cv.height, r = 40 + Math.random() * 220;
     const rg = g.createRadialGradient(x, y, 0, x, y, r);
-    rg.addColorStop(0, Math.random() < 0.5 ? 'rgba(10,40,5,0.10)' : 'rgba(120,180,60,0.08)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+    rg.addColorStop(0, Math.random() < 0.5 ? 'rgba(10,40,5,0.065)' : 'rgba(120,180,60,0.05)'); rg.addColorStop(1, 'rgba(0,0,0,0)');   // (0.8: softer — smoother, like a TV pitch)
     g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2);
   }
   const img = g.getImageData(0, 0, cv.width, cv.height), d = img.data;
   for (let i = 0; i < d.length; i += 4) {
-    const n = (Math.random() - 0.5) * 46;               // blade-to-blade brightness
+    const n = (Math.random() - 0.5) * 32;               // blade-to-blade brightness
     const h = (Math.random() - 0.5) * 10;               // slight hue wobble
     d[i] += n * 0.45 + h; d[i + 1] += n; d[i + 2] += n * 0.3 - h * 0.5;
   }

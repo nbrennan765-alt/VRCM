@@ -153,7 +153,9 @@ export function teamTalk(c) {
   if (c.home) out.push(L(pick(['Our fans are here. Give them something!', 'Home game. Make it a fortress!', 'Get the crowd going!'])));
   else out.push(L(pick(['Away from home. Shut their fans up!', "It's loud here. Stay calm!", 'Our fans travelled. Do it for them!'])));
   // the plan
-  out.push(L(pick([`We play ${c.shape}.`, `${c.shape} today. Keep your shape!`, `Same shape: ${c.shape}.`])));
+  // (0.8) the shape changes with the opponent
+  if (c.usual && c.usual !== c.shape) out.push(L(pick([`New plan today: ${c.shape}, not our usual ${c.usual}.`, `They play ${c.theirs}. So we go ${c.shape}!`, `We change it up: ${c.shape} against their ${c.theirs}.`])));
+  else out.push(L(pick([`We play ${c.shape}.`, `${c.shape} today. Keep your shape!`, c.theirs ? `Our ${c.shape} against their ${c.theirs}.` : `Same shape: ${c.shape}.`])));
   const tips = [...(STYLE_TIP[c.style] || []), ...(TRAIT_TIP[c.trait] || [])];
   if (tips.length) out.push(L(pick(tips)));
   if (c.danger && Math.random() < 0.6) out.push(L(pick([`Watch ${c.danger}. He's their best!`, `Don't give ${c.danger} any space!`])));

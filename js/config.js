@@ -48,7 +48,8 @@ export const CONFIG = {
     touchGain: 0.85,        // controller speed × this = foot speed on normal touches
     powerGain: 1.1,         // controller speed × this in power-kick mode (scaled by shooting)
     touchBounce: 0.55,      // how bouncy normal contact is
-    softTouchSpeed: 2.9,    // boot speeds under this count as a "soft touch" (dribbling control)
+    softTouchSpeed: 2.9,    // (old, before 0.8: touches now blend smoothly into kicks between 1.6 and 5 m/s)
+    curlWrap: 2.0,          // (0.8) extra spin from the boot wrapping round the ball (curl strength)
     // 0.6: each boot is FIXED to its controller like the end of a leg (like VRFS), so swinging your arm
     // swings the boot out in a big arc, about 2× faster than your hand, like a real leg. swingGain tops
     // the kick up a little so a full swing hits as hard as before.

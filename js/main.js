@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CONFIG, inOwnBox } from './config.js';
-import { buildWorld, disposeWorld, mapAvailable, MAPS } from './world.js';
+import { buildWorld, disposeWorld, mapAvailable, MAPS, mirrorOnly } from './world.js';
 import { Ball, BALLS } from './ball.js';
 import { Foot, footTarget, yawQuat } from './feet.js';
 import { XRInput, BTN } from './input.js';
@@ -19,11 +19,12 @@ import { DesktopControls } from './desktop.js';
 import { Legs } from './legs.js';
 import { arenaCollide } from './arena.js';
 import { Online, REGIONS, MODES, defaultRegion } from './online.js';
+import { RemotePlayer } from './remote.js';
 import { Gloves } from './gloves.js';
 import { checkName } from './names.js';
 import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, SHOP_GLOVES, gloveById, BUNDLES, PAYMENTS_ON, localCurrency, bootDesignById } from './shop.js';
 import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } from './ids.js';
-import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS, bubbleTexture } from './match.js';
+import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS, bubbleTexture, pushOutOfBox } from './match.js';
 import { managerOf, buildManager, teamTalk, halfTimeTalk } from './managers.js';
 import { badgeOf } from './badges.js';
 import { GIFTS } from './gifts.js';
@@ -433,40 +434,44 @@ window.__online = online;
 function menuReopen() { const sc = menu.screen; headInfo(); menu.open(sc, headWorld, G.bodyYaw); }
 function openMenu(screen = 'main') { headInfo(); menu.open(screen, headWorld, G.bodyYaw); }
 
-// ---------- mirror (Hub): your avatar, only visible in the reflection ----------
+// ---------- mirror (Hub): you, the way OTHER PLAYERS see you online ----------
+// (0.8) your online player model (avatar.js, through remote.js) stands in the mirror world
+// (world.js) and copies your real head and boots every frame — sharp in VR, and cheap.
 var avatar; // (var without a value: hoisted, so the mirror can be set up early)
+function myLook() {
+  return { name: prefs.name || 'Player', pid: '', boot: prefs.boot, sock: prefs.sock,
+    bootDesign: prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? prefs.bootDesign : null,
+    hat: prefs.hat && prefs.owned.hats.includes(prefs.hat) ? prefs.hat : null };
+}
 function buildAvatar() {
-  if (avatar) { scene.remove(avatar); avatar = null; }
+  if (avatar) { avatar.dispose(); (avatar.mirrorMats || []).forEach((m) => m.dispose()); avatar = null; }
   if (!world || !world.mirror) return;
-  const kit = career.exists && career.club ? homeKit(career.club) : { shirt: '#1e3a8a', shorts: '#ffffff' };
-  const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
-  avatar = buildPlayer(kitMats({ ...kit, socks: '#' + SOCK_COLOURS[prefs.sock][1].toString(16).padStart(6, '0') }), 9, false, {
-    skin: SKINS[2], hair: HAIRS[0], boot: design ? design.upper : BOOT_COLOURS[prefs.boot][1], sock: SOCK_COLOURS[prefs.sock][1],
-    hat: prefs.hat ? makeHat(prefs.hat) : null,
+  const kit = career.exists && career.club ? homeKit(career.club) : { shirt: '#1e3a8a', shorts: '#ffffff', socks: '#1e3a8a' };
+  avatar = new RemotePlayer(world.mirror.world, 'mirror');
+  avatar.setLook(myLook(), { name: 'Mirror', shirt: kit.shirt, shorts: kit.shorts, socks: kit.socks ?? kit.shirt, trim: kit.trim, css: '#ffffff' });
+  // only drawn inside the mirror, after the mirror's backdrop
+  const done = new Map();
+  avatar.group.traverse((o) => {
+    if (o.isSprite) { o.visible = false; return; }        // no name tag in the mirror
+    if (!o.material) return;
+    o.renderOrder = world.mirror.order;
+    const one = (m) => { if (!done.has(m)) done.set(m, mirrorOnly(m)); return done.get(m); };
+    o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material);
   });
-  avatar.visible = false;
-  scene.add(avatar);
-  const glass = world.mirror.glass, draw = glass.onBeforeRender;
-  glass.onBeforeRender = (...a) => {
-    if (!avatar) return draw.apply(glass, a);
-    // show the avatar (and hide your floating boots/socks) just for the reflection
-    avatar.visible = true;
-    // (0.8) also hide everything stuck to your view (speed, sprint bar, messages) so it isn't in the reflection
-    const hidden = [feet.left.mesh, feet.right.mesh, legs.group, ...camera.children].filter((o) => o.visible);
-    hidden.forEach((o) => { o.visible = false; });
-    draw.apply(glass, a);
-    avatar.visible = false; hidden.forEach((o) => { o.visible = true; });
-  };
+  avatar.mirrorMats = [...done.values()];
 }
 function updateMirror() {
   if (!world || !world.mirror) return;
   const near = Math.hypot(headWorld.x - world.mirror.pos.x, headWorld.z - world.mirror.pos.z) < 14;
-  world.mirror.glass.visible = near;            // the mirror only costs anything when you're near it
+  for (const p of world.mirror.parts) p.visible = near;   // the mirror only costs anything when you're near it
   if (!avatar || !near) return;
-  const s = THREE.MathUtils.clamp(headWorld.y / 1.72, 0.7, 1.2);
-  avatar.scale.setScalar(s);
-  avatar.position.set(headWorld.x, 0, headWorld.z);
-  avatar.rotation.y = G.bodyYaw + Math.PI;
+  // the same pose that is sent to other players (online.js)
+  const P = avatar.pose;
+  P.h.copy(headWorld); camera.getWorldQuaternion(P.q); P.y = G.bodyYaw;
+  P.s = G.mode === 'vr' ? (calib.data.headY || 1.6) : 1.7;
+  P.l.p.copy(feet.left.center); P.l.q.copy(feet.left.bootQ);
+  P.r.p.copy(feet.right.center); P.r.q.copy(feet.right.bootQ);
+  avatar.apply();
 }
 
 // ---------- loading screen: shown when you start, then the menu opens by itself ----------
@@ -763,7 +768,8 @@ function careerSummary() {
     news: D.news && D.news.season === D.season ? D.news : null, big: bigGame(),
     window: career.transferWindow, market: marketView(), joining: career.joining, transfers: D.transfers || [],
     squad: { ...mySquad(), manager: managerOf(club).name },
-    oppSquad: (() => { const o = (career.specialTie() || next || {}).opponent; return o ? { team: o, players: career.squad(o.id), strength: D.strengths[o.id], shape: formationName(formationOf(o)), manager: managerOf(o).name } : null; })(),
+    oppSquad: (() => { const o = (career.specialTie() || next || {}).opponent; return o ? { team: o, players: career.squad(o.id, career.oppShape(o)), strength: D.strengths[o.id], shape: formationName(career.oppShape(o)), manager: managerOf(o).name } : null; })(),
+    oppShape: (() => { const o = (career.specialTie() || next || {}).opponent; return o ? career.oppShape(o) : null; })(),
     myShape: career.myShape, body: bodyView(),
     ground: { name: club.ground || `${club.name} Stadium`, tier: career.groundTier(club.id), stars: career.groundStars(club.id), meter: career.groundMeter,
       info: TIER_INFO[career.groundTier(club.id)], ifNow: groundPoints(pos, false) } };
@@ -846,8 +852,8 @@ function startLockerRoom(ht = null) {   // ht = the match, paused at HALF-TIME (
   });
   const opp = fx.opponent, style = TEAM_STYLES[opp.style] || TEAM_STYLES.balanced, trait = TEAM_TRAITS[opp.trait];
   const T = career.sortedTable(D.divs[opp.id]), oppPos = T.findIndex((r) => r.team.id === opp.id) + 1;
-  const danger = career.squad(opp.id).reduce((a, p) => (p.rating > a.rating ? p : a));
-  const plan = [`${formationName(formationOf(opp))} · ${style.name}`, trait ? trait.name : 'No weak spots', `Team rating ★ ${D.strengths[opp.id]}`, `Danger man: #${danger.num} ${danger.name.split(' ').slice(1).join(' ')} (${danger.rating})`];
+  const danger = career.squad(opp.id, career.oppShape(opp)).reduce((a, p) => (p.rating > a.rating ? p : a));
+  const plan = [`${formationName(career.oppShape(opp))} · ${style.name}`, trait ? trait.name : 'No weak spots', `Team rating ★ ${D.strengths[opp.id]}`, `Danger man: #${danger.num} ${danger.name.split(' ').slice(1).join(' ')} (${danger.rating})`];
   if (oppPos > 0 && D.week > 0) plan.push(`${oppPos}${oppPos === 1 ? 'st' : oppPos === 2 ? 'nd' : oppPos === 3 ? 'rd' : 'th'} in the ${divById(D.divs[opp.id]).short}`);
   const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
   const line = ht ? `HALF-TIME · ${club.short} ${ht.score[0]} – ${ht.score[1]} ${opp.short}` : cupTie ? `${cupTie.compName} · ${cupTie.round}` : `Gameweek ${fx.week} · ${fx.isHome ? 'Home' : 'Away'}`;
@@ -890,7 +896,7 @@ function startLockerRoom(ht = null) {   // ht = the match, paused at HALF-TIME (
       if (g) { const us = g.h === club.id ? g.hg : g.ag, th = g.h === club.id ? g.ag : g.hg; last = us > th ? 'W' : us < th ? 'L' : 'D'; }
     }
     const sameDiv = D.divs[opp.id] === career.div, SS = D.seasonStats || { goals: 0, apps: 0 };
-    talk = teamTalk({ opp: opp.name, shape: formationName(career.myShape), you, line: myLine, big: bigGame(), cup: cupTie ? { name: cupTie.compName, final: !!cupTie.final } : null,
+    talk = teamTalk({ opp: opp.name, shape: formationName(career.myShape), usual: formationName(formationOf(club)), theirs: formationName(career.oppShape(opp)), you, line: myLine, big: bigGame(), cup: cupTie ? { name: cupTie.compName, final: !!cupTie.final } : null,
       home: !!fx.isHome, ourPos: sameDiv ? career.position() : 0, oppPos: sameDiv ? oppPos : 0, week: D.week, last,
       diff: (D.strengths[club.id] || 0) - (D.strengths[opp.id] || 0), style: opp.style, trait: opp.trait,
       danger: danger.name.split(' ').slice(1).join(' ') || danger.name, goals: SS.goals || 0, apps: SS.apps || 0,
@@ -1297,8 +1303,9 @@ function beginMatch(keepWorld = false) {
   G.body = { fit, lvl, dist: 0, injury: null, playOn: false, muscle: Math.random() < muscleChance(fit, lvl) ? { at: 12 + Math.random() * 72 } : null };
   G.hurt = null;
   G.match = new Match({
-    scene, kits, userSlot: career.mySlot, minutes: 6, formations: [career.myShape, formationOf(opp)], ai: DIFFICULTY[D.difficulty || 'expert'], names: [club.short, opp.short],
+    scene, kits, userSlot: career.mySlot, minutes: 6, formations: [career.myShape, career.oppShape(opp)], ai: DIFFICULTY[D.difficulty || 'expert'], names: [club.short, opp.short],
     teams: [club, opp],   // (0.6: each club's manager + dugout)
+    lights: world.ballLights,   // (0.8: floodlights → each player casts a soft shadow from every light tower)
     styles: [{ style: club.style, trait: club.trait, id: club.id }, { style: opp.style, trait: opp.trait, id: opp.id }],   // each club plays its own way
     strengths: [levelStrength(D.strengths[club.id], DIFFICULTY[D.difficulty || 'expert'].mine), levelStrength(D.strengths[opp.id], DIFFICULTY[D.difficulty || 'expert'].theirs)],
     // PLAYER RATINGS (0.5): every player is his own rating (the team strength above ± how much better/worse he is)
@@ -1425,10 +1432,20 @@ function endMatch() {
   openMenu('fulltime');
 }
 // run the match for this frame (before the ball physics)
+const boxTmp = new THREE.Vector3();
 function matchStep(dt) {
   if (!G.match) return;
   userObj.pos.set(headWorld.x, 0, headWorld.z); userObj.vel.copy(rigVel);
   G.match.update(dt, ball, userObj, G.time);
+  // (0.8) goal kick / their keeper has the ball: you can't go in their 6-yard box
+  const BX = G.match.clearBox?.();
+  if (BX && BX.team !== 0) {
+    const p = boxTmp.set(headWorld.x, 0, headWorld.z);
+    if (pushOutOfBox(p, BX.end)) {
+      rig.position.x += p.x - headWorld.x; rig.position.z += p.z - headWorld.z;
+      if (!(G.boxWarnT > G.time)) { flash('Stay out of the 6-yard box!', '#fca5a5', 2); G.boxWarnT = G.time + 3; }
+    }
+  }
   if (bodyStep(dt)) return;   // (0.8) fitness + injuries (true = you came off: the match is over)
   // added time (0.6): the big screens show it too, then LAST ATTACK!
   const ST = G.match.stoppage, LA = G.match.lastAttack;

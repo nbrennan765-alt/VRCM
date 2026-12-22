@@ -8,7 +8,7 @@
 // Everything is saved on the headset (localStorage).
 // ============================================================
 import { TEAMS, teamById, DIVISIONS, DIV_IDS, COUNTRIES, isTopDiv, countryOfDiv, divById, venueTier } from './teams.js';
-import { FORMATIONS, formationOf, shapeFor, slotFor } from './formations.js';
+import { FORMATIONS, formationOf, shapeFor, slotFor, shapeVs } from './formations.js';
 import { managerOf } from './managers.js';
 import { rollInjury, DAY_OF, restDay, MIN_FIT, SESSIONS, daysText, aInjury } from './injuries.js';
 
@@ -415,7 +415,15 @@ export class Career {
   }
   // ---------- FORMATIONS (0.5) ----------
   // the shape your team plays (the club's own, or one with your position in it) and your slot in it
-  get myShape() { return shapeFor(this.club, this.data.player.pos); }
+  // (0.8) …and it changes with the opponent (formations.js shapeVs)
+  get nextOpponent() { if (!this.data || this.seasonOver) return null; const fx = this.specialTie() || this.nextFixture(); return fx ? fx.opponent : null; }
+  strengthGap(a, b) { const S = this.data.strengths; return (S[a.id] ?? a.strength) - (S[b.id] ?? b.strength); }
+  get myShape() {
+    const o = this.nextOpponent;
+    return o ? shapeVs(this.club, o, this.strengthGap(this.club, o), this.data.player.pos, this.data.season) : shapeFor(this.club, this.data.player.pos);
+  }
+  // the shape an opponent plays against YOU
+  oppShape(opp) { return shapeVs(opp, this.club, this.strengthGap(opp, this.club), null, this.data.season); }
   get mySlot() { const i = slotFor(this.myShape, this.data.player.pos); return i >= 0 ? i : positionById(this.data.player.pos).slot; }
   // ---------- YOUR STADIUM (0.5) ----------
   groundTier(id) { return (this.data.grounds && this.data.grounds[id]) || venueTier(teamById(id)); }

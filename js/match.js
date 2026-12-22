@@ -19,6 +19,35 @@ import { CONFIG } from './config.js';
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width, G = 9.81;
 const GW = CONFIG.goal.width, GH = CONFIG.goal.height;
+// (0.8) FLOODLIGHT SHADOWS (like on TV): under floodlights every player casts a long, faint shadow
+// away from EACH light tower (4 of them, in a cross). All of them are one InstancedMesh = one draw call.
+let FLOOD_TEX = null;
+function floodShadowTex() {
+  if (FLOOD_TEX) return FLOOD_TEX;
+  const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d');
+  // dark at the feet (bottom of the picture), fading out toward the head end
+  const along = g.createLinearGradient(0, 256, 0, 0); along.addColorStop(0, 'rgba(0,0,0,1)'); along.addColorStop(0.7, 'rgba(0,0,0,0.45)'); along.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = along; g.fillRect(0, 0, 64, 256);
+  g.globalCompositeOperation = 'destination-in';
+  const across = g.createLinearGradient(0, 0, 64, 0); across.addColorStop(0, 'rgba(0,0,0,0)'); across.addColorStop(0.5, 'rgba(0,0,0,1)'); across.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = across; g.fillRect(0, 0, 64, 256);
+  FLOOD_TEX = new THREE.CanvasTexture(c);
+  return FLOOD_TEX;
+}
+const UPV = new THREE.Vector3(0, 1, 0), SH_M = new THREE.Matrix4(), SH_Q = new THREE.Quaternion(), SH_P = new THREE.Vector3(), SH_S = new THREE.Vector3();
+
+// (0.8) THE 6-YARD BOX: at a goal kick, or while a keeper holds the ball, the OTHER team has to
+// stay out of the box at that end (5.5 m out from the goal line, 5.5 m wider than each post).
+export const BOX6 = { depth: 5.5, half: GW / 2 + 5.5 };
+export function pushOutOfBox(pos, end, margin = 0.25) {
+  const inX = Math.abs(pos.x) - (L / 2 - BOX6.depth), inZ = BOX6.half - Math.abs(pos.z);
+  if (Math.sign(pos.x) !== end || inX <= -margin || inZ <= -margin || Math.abs(pos.x) > L / 2 + 0.5) return false;
+  // out the nearest side: the front of the box, or a side of it
+  if (inX + margin < inZ + margin) pos.x = end * (L / 2 - BOX6.depth - margin);
+  else pos.z = Math.sign(pos.z || 1) * (BOX6.half + margin);
+  return true;
+}
+
 // 4-3-3 shape. [forward, across] in half-pitch units; forward is toward the goal you attack.
 export const FORMATION = [
   [-0.95, 0], [-0.62, -0.66], [-0.66, -0.24], [-0.66, 0.24], [-0.62, 0.66],
@@ -875,6 +904,42 @@ export class Match {
     if (mine && dist < 2.5) return R.spot.clone().addScaledVector(away.normalize(), 3).setY(0);
     return null;   // far enough away: stay
   }
+  // (0.8) who must keep out of a 6-yard box right now: { team (the team with the ball), end (+1/-1) } or null
+  clearBox() {
+    const R = this.restart;
+    if (R && R.kind === 'goalkick') return { team: R.team, end: Math.sign(R.spot.x) || 1 };
+    if (this.held) return { team: this.held.team, end: Math.sign(this.held.pos.x) || 1 };
+    return null;
+  }
+  // the floodlight shadows: made once, moved every frame
+  makeFloodShadows() {
+    const lights = (this.o.lights || []).filter((l) => l.pos);
+    if (lights.length < 2) return;   // daylight / indoors: just the blob under each player
+    const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2); geo.translate(0, 0, 0.5);   // starts at the feet, goes along +z
+    const mat = new THREE.MeshBasicMaterial({ map: floodShadowTex(), transparent: true, opacity: 0.3, depthWrite: false, color: 0x000000, polygonOffset: true, polygonOffsetFactor: -2 });
+    this.flood = new THREE.InstancedMesh(geo, mat, this.players.length * lights.length);
+    this.flood.renderOrder = 1; this.flood.frustumCulled = false; this.flood.userData.ownGeo = true;
+    this.floodLights = lights; this.group.add(this.flood);
+  }
+  floodStep() {
+    if (!this.flood) return;
+    let i = 0;
+    for (const p of this.players) {
+      const show = p.mesh.visible && !(p.fallT > 0);
+      for (const L0 of this.floodLights) {
+        const dx = p.pos.x - L0.pos.x, dz = p.pos.z - L0.pos.z, d = Math.hypot(dx, dz) || 1;
+        const len = show ? Math.min(6, Math.max(0.8, 1.85 * d / L0.pos.y)) : 0;
+        SH_Q.setFromAxisAngle(UPV, Math.atan2(dx, dz));
+        SH_P.set(p.pos.x, 0.013, p.pos.z); SH_S.set(show ? 0.7 : 0, 1, len);
+        this.flood.setMatrixAt(i++, SH_M.compose(SH_P, SH_Q, SH_S));
+      }
+    }
+    this.flood.instanceMatrix.needsUpdate = true;
+  }
+  holdBoxClear() {
+    const B = this.clearBox(); if (!B) return;
+    for (const p of this.players) if (p.team !== B.team && pushOutOfBox(p.pos, B.end)) p.mesh.position.set(p.pos.x, p.jumpY || 0, p.pos.z);
+  }
   // after the 3 seconds: nobody from the other team is allowed nearer than 9.15 m
   holdSetPieceLines() {
     const R = this.restart; if (!R || (R.kind !== 'free' && R.kind !== 'penalty') || R.back > 0) return;
@@ -1610,6 +1675,9 @@ export class Match {
     // kick-off: everyone stays in their own half (after moving, so nobody sneaks over)
     if (R && R.kind === 'kickoff') { this.holdKickoffLines(); for (const p of this.players) p.mesh.position.set(p.pos.x, 0, p.pos.z); }
     if (R && (R.kind === 'free' || R.kind === 'penalty')) { if (!this.fight) this.holdSetPieceLines(); for (const p of this.players) if (!(p.fallT > 0)) p.mesh.position.set(p.pos.x, p.jumpY || 0, p.pos.z); }
+    this.holdBoxClear();   // (0.8) goal kick / keeper's ball: the other team stays out of the 6-yard box
+    if (!this.flood && this.flood !== false) { this.makeFloodShadows(); if (!this.flood) this.flood = false; }
+    this.floodStep();
     // keep everyone on the pitch
     for (const p of this.players) { p.pos.x = clamp(p.pos.x, -L / 2 - 1, L / 2 + 1); p.pos.z = clamp(p.pos.z, -W / 2 - 1, W / 2 + 1); }
     // body colliders follow the players
