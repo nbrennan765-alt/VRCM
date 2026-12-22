@@ -109,15 +109,21 @@ function drawBallIcon(g, b, cx, cy, r) {
   g.fillStyle = b.base; g.fillRect(cx - r, cy - r, r * 2, r * 2);
   if (b.pattern === 'ogcamo') { g.beginPath(); g.rect(cx - r, cy - r, r * 2, r * 2); camoFill(g, cx - r, cy - r, r * 2, r * 2, 9); }
   if (b.pattern === 'blades') {   // white ball, three swirling blades (dark, mid, light)
+    const bc = Array.isArray(b.blades) ? b.blades : b.blades.cols;
     for (let k = 0; k < 3; k++) {
       const a = k * Math.PI * 2 / 3 - 0.3, A = (u, w) => [cx + (Math.cos(a) * u - Math.sin(a) * w) * r, cy + (Math.sin(a) * u + Math.cos(a) * w) * r];
       [[0, [0.12, 0, 1.0, -0.04, 0.84, 0.26]], [1, [0.4, 0.27, 1.02, 0.16, 0.96, 0.4]], [2, [0.56, 0.42, 1.0, 0.42, 0.94, 0.52]]].forEach(([ci, t]) => {
-        g.fillStyle = b.blades[ci]; g.beginPath(); g.moveTo(...A(t[0], t[1])); g.lineTo(...A(t[2], t[3])); g.lineTo(...A(t[4], t[5])); g.closePath(); g.fill();
+        g.fillStyle = bc[ci]; g.beginPath(); g.moveTo(...A(t[0], t[1])); g.lineTo(...A(t[2], t[3])); g.lineTo(...A(t[4], t[5])); g.closePath(); g.fill();
       });
     }
     g.strokeStyle = b.seam; g.lineWidth = Math.max(1, r * 0.04); g.beginPath();
     for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; g.lineTo(cx + Math.cos(a) * r * 0.42, cy + Math.sin(a) * r * 0.42); }
     g.closePath(); g.stroke();
+    if (b.blades.crowns) {   // a little white crown in the middle
+      const q = r * 0.2; g.fillStyle = '#f2f2f5'; g.beginPath();
+      [[-1, 0.45], [-1.1, -0.55], [-0.5, 0], [0, -0.95], [0.5, 0], [1.1, -0.55], [1, 0.45]].forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](cx + x * q, cy + y * q));
+      g.closePath(); g.fill(); g.fillRect(cx - 1.05 * q, cy + 0.6 * q, 2.1 * q, 0.32 * q);
+    }
   }
   const spot = (x, y, rr, col) => {
     g.fillStyle = col; g.beginPath();

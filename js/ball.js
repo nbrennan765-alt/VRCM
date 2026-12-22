@@ -293,7 +293,9 @@ export const ballById = (id) => ALL_BALLS.find((b) => b.id === id) || BALLS[0];
 // (one round each corner of a pyramid, so they're spread evenly). cols = [dark, mid, light].
 // Each group has 3 arms; each arm = a long dark blade, a mid-colour stroke beside it and a thin
 // light sliver. Edges are a little rough, like paint, and the seams still cross over the blades.
-function bladePainter(cols) {
+// spec: [dark, mid, light] or { cols: [...], speckle: true (paint-splatter dots), crowns: true (white crowns) }
+function bladePainter(spec) {
+  const cols = Array.isArray(spec) ? spec : spec.cols, speckle = !!spec.speckle, crowns = !!spec.crowns;
   const rgb = cols.map((h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
   const norm = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -314,7 +316,25 @@ function bladePainter(cols) {
     }
     return true;
   };
+  // crowns sit in the empty spaces between the blade groups (opposite each group)
+  const CROWN = [-1, 0.45, -1.1, -0.55, -0.5, 0, 0, -0.95, 0.5, 0, 1.1, -0.55, 1, 0.45];
+  const inPoly = (x, y, t) => {   // any shape (even-odd rule)
+    let ins = false;
+    for (let i = 0, j = t.length - 2; i < t.length; j = i, i += 2) {
+      if ((t[i + 1] > y) !== (t[j + 1] > y) && x < (t[j] - t[i]) * (y - t[i + 1]) / (t[j + 1] - t[i + 1]) + t[i]) ins = !ins;
+    }
+    return ins;
+  };
+  const crownAt = (x, y) => inPoly(x, y, CROWN) || (x > -1.05 && x < 1.05 && y > 0.6 && y < 0.92) ||
+    [[-1.1, -0.62], [0, -1.02], [1.1, -0.62]].some(([a, b]) => (x - a) ** 2 + (y - b) ** 2 < 0.0256);
+  const WHITE = [242, 242, 245];
   return (vx, vy, vz) => {
+    if (crowns) for (const G of groups) {
+      const dc = -(vx * G.c[0] + vy * G.c[1] + vz * G.c[2]);
+      if (dc < 0.9) continue;
+      const S = 0.15, px = (vx * G.e1[0] + vy * G.e1[1] + vz * G.e1[2]) / dc / S, py = -(vx * G.e2[0] + vy * G.e2[1] + vz * G.e2[2]) / dc / S;
+      if (crownAt(px, py)) return WHITE;
+    }
     for (const G of groups) {
       const dc = vx * G.c[0] + vy * G.c[1] + vz * G.c[2];
       if (dc < 0.5) continue;
@@ -327,6 +347,8 @@ function bladePainter(cols) {
         for (const [ci, t] of ARM) if (inTri(u, w, t)) {
           // brush marks: the outer end of the light stroke frays a little
           if (ci === 2 && u > 1.15 && Math.sin(w * 90 + u * 4) > 0.7 - (u - 1.15) * 2) return null;
+          // paint splatter: dark dots through the colour, more of them toward the outer end
+          if (speckle && ci !== 1 && Math.sin(173 * vx + 51 * vy) * Math.sin(149 * vz - 67 * vx) * Math.sin(131 * vy + 97 * vz) > 0.42 - Math.max(0, u - 0.85) * 1.1) return null;
           return rgb[ci];
         }
       }

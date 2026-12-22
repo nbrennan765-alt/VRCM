@@ -49,6 +49,9 @@ export const SHOP_BALLS = [
     pattern: 'blades', blades: ['#0b1d4a', '#1d4ed8', '#38bdf8'] },
   { id: 'redblade', name: 'Red Blade', desc: 'White, red & black', price: 600, giftOnly: true, base: '#f3f3f1', panel: '#f3f3f1', seam: '#cfd1d5',
     pattern: 'blades', blades: ['#111111', '#dc2626', '#9ca3af'] },
+  // matches the Crown Storm boots: black with purple paint-splatter blades, white blades and white crowns
+  { id: 'crownball', name: 'Crown Storm', desc: 'Black & purple · crowns', price: 700, giftOnly: true, base: '#141416', panel: '#141416', seam: '#2e2e34',
+    pattern: 'blades', blades: { cols: ['#6d28d9', '#f1f1f3', '#a855f7'], speckle: true, crowns: true } },
   // OG Bundle only (not sold for coins)
   { id: 'ogball', name: 'OG Ball', desc: 'OG camo · red', bundle: 'og', base: '#e9e9e9', panel: '#c8101b', seam: '#141414', pattern: 'ogcamo' },
 ];
