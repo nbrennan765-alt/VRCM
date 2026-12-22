@@ -195,11 +195,12 @@
 </template>
 
 <script type="module">
-import { HELPERS } from './js/gifts.js';
 import { SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, SHOP_GLOVES } from './js/shop.js';
 import { indexFromId, checkOwnerCode } from './js/ids.js';
 import { checkMessage } from './js/names.js';
 import * as N from './js/giftnet.js';
+// the helper list is always loaded fresh (so "Check again" works straight after AJayy adds you)
+const { HELPERS } = await import('./js/gifts.js?t=' + Date.now());
 
 const $ = (id) => document.getElementById(id);
 const KEY = 'vrcm-helper-key';
