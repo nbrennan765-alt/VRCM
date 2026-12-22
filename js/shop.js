@@ -65,6 +65,8 @@ export const SHOP_HATS = [
   { id: 'junglecamo', name: 'Jungle Camo', desc: 'Green camo', price: 350 },
   { id: 'sunsetcamo', name: 'Sunset Camo', desc: 'Orange & pink camo', price: 400 },
   { id: 'nightcamo', name: 'Night Camo', desc: 'Dark camo · cyan', price: 450 },
+  // Crown Storm set (GIFT ONLY for now)
+  { id: 'crownhat', name: 'Crown Storm', desc: 'Black & purple · crown', price: 500, giftOnly: true },
 ];
 
 // 0.8: goalkeeper GLOVE designs (the Classic pair is free). Colours: latex palm, backhand, accent
@@ -77,6 +79,8 @@ export const SHOP_GLOVES = [
   { id: 'infernoglove', name: 'Inferno', price: 450, latex: '#e5e7eb', back: '#b91c1c', accent: '#facc15', cuff: '#111111', strap: '#ef4444', ink: '#ffffff' },
   { id: 'galaxyglove', name: 'Galaxy', price: 600, latex: '#ede9fe', back: '#3b0764', accent: '#22d3ee', cuff: '#1e1b4b', strap: '#7c3aed', ink: '#ffffff' },
   { id: 'goldglove', name: 'Midnight Gold', price: 1000, latex: '#fef3c7', back: '#111111', accent: '#facc15', cuff: '#111111', strap: '#ca8a04', ink: '#111111' },
+  // Crown Storm set (GIFT ONLY for now): black, purple + white streaks, crown patch, black palm with purple splatter
+  { id: 'crownglove', name: 'Crown Storm', price: 700, giftOnly: true, latex: '#16161b', back: '#0b0b0e', accent: '#7c3aed', cuff: '#0b0b0e', strap: '#7c3aed', ink: '#ffffff', pattern: 'crownstorm' },
   { id: 'chromeglove', name: 'Chrome', price: 1500, latex: '#f8fafc', back: '#cbd5e1', accent: '#111111', cuff: '#334155', strap: '#94a3b8', ink: '#111111' },
 ];
 export const gloveById = (id) => SHOP_GLOVES.find((g) => g.id === id) || SHOP_GLOVES[0];

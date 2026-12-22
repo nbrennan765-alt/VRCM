@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { drawCrownPatch, splatterCanvas } from './hats.js';
 
 const PALM_R = 0.085;            // contact sphere of each glove
 const GRAB_RANGE = 0.17;         // palm-to-ball-surface distance you can catch from
@@ -61,8 +62,27 @@ function logoTex(D) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
+// (0.8) Crown Storm gloves: a crown patch for the back of the hand
+// (black with purple + white streaks, fading out at the edges into the black glove)
+function crownTex() {
+  const W = 256, H = 288, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  g.drawImage(splatterCanvas(W, H, ['#0b0b0e', '#7c3aed', '#f1f1f3', '#9333ea'], 5, -0.7).c, 0, 0);
+  drawCrownPatch(g, 128, 150, 70);
+  // soft edges
+  g.globalCompositeOperation = 'destination-in';
+  const fx = g.createLinearGradient(0, 0, W, 0); fx.addColorStop(0, 'rgba(0,0,0,0)'); fx.addColorStop(0.12, '#000'); fx.addColorStop(0.88, '#000'); fx.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = fx; g.fillRect(0, 0, W, H);
+  const fy = g.createLinearGradient(0, 0, 0, H); fy.addColorStop(0, 'rgba(0,0,0,0)'); fy.addColorStop(0.1, '#000'); fy.addColorStop(0.9, '#000'); fy.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = fy; g.fillRect(0, 0, W, H);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+// splatter noise (smooth enough for vertex colours): > 0 in blotches
+const splat = (x, y, z) => Math.sin(x * 310 + y * 170) * Math.sin(y * 260 - z * 190) * Math.sin(z * 280 + x * 150);
+
 export function makeGlove(side, design = DEFAULT_GLOVE) {
   const D = { ...DEFAULT_GLOVE, ...design };
+  const storm = D.pattern === 'crownstorm';
+  const WHITE = new THREE.Color('#f1f1f3');
   const COL = { latex: new THREE.Color(D.latex), back: new THREE.Color(D.back), accent: new THREE.Color(D.accent),
     cuff: new THREE.Color(D.cuff), strap: new THREE.Color(D.strap), dark: new THREE.Color('#0d0e11') };
   const s = side === 'left' ? 1 : -1;   // palm faces inward: +x on the left hand, -x on the right
@@ -85,7 +105,7 @@ export function makeGlove(side, design = DEFAULT_GLOVE) {
       }
       return out;
     };
-    latexParts.push(paint(keep(Lg, true), () => COL.latex));
+    latexParts.push(paint(keep(Lg, true), storm ? (nx, ny, nz, x, y, z) => (splat(x, y, z) > 0.32 ? COL.accent : COL.latex) : () => COL.latex));
     bodyParts.push(paint(keep(Bg, false), (nx, ny, nz, x, y, z) => {
       if (extra) { const e = extra(nx, ny, nz, x, y, z); if (e) return e; }
       return nx * s > latexFrom - trim ? COL.accent : backCol;
@@ -94,7 +114,11 @@ export function makeGlove(side, design = DEFAULT_GLOVE) {
   // hand: a padded rounded block, a little wider at the knuckles (x = thickness, y = width, z = length; fingers point -z)
   const hand = part(new RoundedBoxGeometry(0.048, 0.098, 0.1, 6, 0.02), new THREE.Vector3(0, -0.002, -0.046));
   { const P = hand.attributes.position; for (let i = 0; i < P.count; i++) { const z = P.getZ(i); P.setY(i, P.getY(i) * (1 + 0.09 * Math.min(1, Math.max(0, (-z - 0.01) / 0.08)))); } }   // (its own smooth normals are kept)
-  two(hand, 0.42, 0.14);
+  // (Crown Storm: diagonal purple + white streaks across the back)
+  two(hand, 0.42, 0.14, COL.back, storm ? (nx, ny, nz, x, y, z) => {
+    const b = ((y * 0.9 + z * 1.1) * 38 + splat(x, y, z) * 0.25) % 1, k = b < 0 ? b + 1 : b;
+    return k < 0.2 ? COL.accent : k > 0.55 && k < 0.63 ? WHITE : null;
+  } : null);
   // four fat padded fingers, gently curled toward the palm; ACCENT fingertips on the back
   const lens = [0.076, 0.084, 0.078, 0.064], ys = [0.0345, 0.0118, -0.0118, -0.0345];
   for (let i = 0; i < 4; i++) {
@@ -107,7 +131,7 @@ export function makeGlove(side, design = DEFAULT_GLOVE) {
   two(capsule(0.0142, 0.066, ta, tdir, new THREE.Vector3(1.05, 1, 1)), -0.05, 0.18, COL.back,
     (nx, ny, nz, x, y, z) => ((new THREE.Vector3(x, y, z).sub(ta).dot(tdir)) > 0.066 - 0.022 ? COL.accent : null));
   // two chevron stripes across the back of the hand (accent)
-  for (const [z0, w] of [[-0.02, 0.0062], [-0.052, 0.0055]]) for (const sy of [-1, 1]) {
+  if (!storm) for (const [z0, w] of [[-0.02, 0.0062], [-0.052, 0.0055]]) for (const sy of [-1, 1]) {
     bodyParts.push(paint(capsule(w, 0.058, new THREE.Vector3(-s * 0.0255, sy * 0.002, z0), new THREE.Vector3(0, sy * 0.86, -0.5), new THREE.Vector3(0.35, 1, 1)), () => COL.accent));
   }
   // short fitted cuff: a soft sleeve that tapers to the wrist, with a rolled rim
@@ -129,6 +153,10 @@ export function makeGlove(side, design = DEFAULT_GLOVE) {
   // the VRCM tab on the strap (back of the wrist)
   const tab = new THREE.Mesh(new THREE.PlaneGeometry(0.036, 0.018), new THREE.MeshStandardMaterial({ map: logoTex(D), roughness: 0.5 }));
   tab.position.set(-s * 0.0468, 0, 0.027); tab.rotation.y = -s * Math.PI / 2; tab.rotateZ(Math.PI / 2 * s); g.add(tab);   // (reads across the wrist)
+  if (storm) {   // the crown patch on the back of the hand
+    const cp = new THREE.Mesh(new THREE.PlaneGeometry(0.064, 0.058), new THREE.MeshStandardMaterial({ map: crownTex(), transparent: true, depthWrite: false, roughness: 0.7 }));
+    cp.position.set(-s * 0.0256, 0, -0.047); cp.rotation.y = -s * Math.PI / 2; cp.rotateZ(Math.PI / 2 * s); g.add(cp);
+  }
   g.scale.setScalar(1.2); // keeper gloves are big
   return g;
 }

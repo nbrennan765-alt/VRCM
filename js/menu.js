@@ -10,7 +10,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { TEAMS, badgeCanvas, teamById, stadiumStars, COUNTRIES, countryOfDiv, isTopDiv, divById } from './teams.js';
-import { drawHatIcon } from './hats.js';
+import { drawHatIcon, drawCrownPatch } from './hats.js';
 import { VERSION, NEWS } from './news.js';
 const teamObj = (id) => teamById(id);
 const teamName = (id) => (teamById(id) || { name: id }).name;
@@ -99,6 +99,7 @@ function drawGloveIcon(g, d, cx, cy, s) {
   g.fillStyle = d.strap; g.fillRect(-20, 28, 40, 13);
   g.fillStyle = d.ink; g.font = 'italic 900 9px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('VRCM', 0, 35);
   g.fillStyle = d.accent; g.fillRect(-19, 47, 38, 3);
+  if (d.pattern === 'crownstorm') drawCrownPatch(g, 0, 6, 9);   // (0.8) crown patch on the back
   g.restore();
 }
 
