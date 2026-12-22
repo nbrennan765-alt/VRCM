@@ -489,7 +489,8 @@ function storeKiosk(g, ctx, x, z, rotY) {
 function outfitMirror(g, ctx, x, z, rotY) {
   const grp = new THREE.Group(); grp.position.set(x, 0, z); grp.rotation.y = rotY; g.add(grp);
   const mw = 2.2, mh = 2.6;
-  const glass = new Reflector(new THREE.PlaneGeometry(mw, mh), { textureWidth: 1024, textureHeight: 1024, color: 0xc8ccd4, clipBias: 0.003 });
+  // (0.8) sharper: the reflection picture is bigger (it was 1024×1024 for the whole mirror, so it looked blurry in the headset)
+  const glass = new Reflector(new THREE.PlaneGeometry(mw, mh), { textureWidth: 1600, textureHeight: 1890, color: 0xd4d7de, clipBias: 0.003, multisample: 2 });
   glass.position.set(0, mh / 2 + 0.25, 0.06); grp.add(glass);
   const frame = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.6 });
   const back = new THREE.Mesh(new THREE.BoxGeometry(mw + 0.3, mh + 0.3, 0.1), frame); back.position.set(0, mh / 2 + 0.25, 0); grp.add(back);

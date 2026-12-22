@@ -451,7 +451,8 @@ function buildAvatar() {
     if (!avatar) return draw.apply(glass, a);
     // show the avatar (and hide your floating boots/socks) just for the reflection
     avatar.visible = true;
-    const hidden = [feet.left.mesh, feet.right.mesh, legs.group].filter((o) => o.visible);
+    // (0.8) also hide everything stuck to your view (speed, sprint bar, messages) so it isn't in the reflection
+    const hidden = [feet.left.mesh, feet.right.mesh, legs.group, ...camera.children].filter((o) => o.visible);
     hidden.forEach((o) => { o.visible = false; });
     draw.apply(glass, a);
     avatar.visible = false; hidden.forEach((o) => { o.visible = true; });
