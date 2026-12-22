@@ -143,7 +143,7 @@ if (!prefs.glove) prefs.glove = 'classic';
 // the owner (A-0) is given every item in the game, including ones added in future updates
 function giveOwnerEverything() {
   if (!prefs.owner) return;
-  for (const [k, list] of [['boots', SHOP_BOOTS], ['balls', SHOP_BALLS], ['hats', SHOP_HATS], ['gloves', SHOP_GLOVES]]) for (const it of list) if (!prefs.owned[k].includes(it.id)) prefs.owned[k].push(it.id);
+  for (const [k, list] of [['boots', SHOP_BOOTS], ['balls', SHOP_BALLS], ['hats', SHOP_HATS], ['gloves', SHOP_GLOVES]]) for (const it of list) if (!it.giftOnly && !prefs.owned[k].includes(it.id)) prefs.owned[k].push(it.id);   // (gift-only items come as a gift)
 }
 giveOwnerEverything();
 if (!Number.isFinite(prefs.coins)) prefs.coins = START_COINS;
@@ -294,6 +294,7 @@ const menu = new Menu(scene, {
     if (!item) return { ok: false, reason: 'Not found' };
     if (prefs.owned[kind].includes(id)) return { ok: false, reason: 'You already own it' };
     if (item.bundle) return { ok: false, reason: 'Only in the OG Bundle' };
+    if (item.giftOnly) return { ok: false, reason: 'Only as a gift' };
     if (!canGetLimited(item, prefs.playerId, prefs.owner)) return { ok: false, reason: 'Sold out: only for the first players' };
     if (!prefs.owner && prefs.coins < item.price) return { ok: false, reason: `You need ${item.price - prefs.coins} more coins` };
     if (!prefs.owner) prefs.coins -= item.price;      // the owner (A-0) gets everything free

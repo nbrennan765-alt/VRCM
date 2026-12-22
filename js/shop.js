@@ -27,6 +27,9 @@ export const SHOP_BOOTS = [
   { id: 'toxic', name: 'Toxic', price: 550, upper: 0x111111, accent: 0x84cc16, panel: 0x1a2e05, plate: 0x84cc16 },
   { id: 'royal', name: 'Royal', price: 650, upper: 0x1d4ed8, accent: 0xfacc15, panel: 0x1e3a8a, plate: 0x0f172a },
   { id: 'lava', name: 'Lava', price: 750, upper: 0x1c1917, accent: 0xf97316, panel: 0x7c2d12, plate: 0xea580c },
+  // GIFT ONLY for now (not in the Store, the owner doesn't get it automatically): send it from the Helper Dashboard
+  { id: 'crownstorm', name: 'Crown Storm', price: 900, giftOnly: true, upper: 0x09090d, accent: 0x8b5cf6, panel: 0x111111, plate: 0xe5e7eb,
+    pattern: 'crownstorm', studs: 0x9333ea, laces: 0x111111, gloss: true },
   // OG Bundle only (not sold for coins)
   { id: 'ogboot', name: 'OG Camo', bundle: 'og', upper: 0x4b4b4b, accent: 0xc8101b, panel: 0x141414, plate: 0x141414, pattern: 'ogcamo' },
 ];

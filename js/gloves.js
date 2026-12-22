@@ -61,7 +61,7 @@ function logoTex(D) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
-function makeGlove(side, design = DEFAULT_GLOVE) {
+export function makeGlove(side, design = DEFAULT_GLOVE) {
   const D = { ...DEFAULT_GLOVE, ...design };
   const COL = { latex: new THREE.Color(D.latex), back: new THREE.Color(D.back), accent: new THREE.Color(D.accent),
     cuff: new THREE.Color(D.cuff), strap: new THREE.Color(D.strap), dark: new THREE.Color('#0d0e11') };

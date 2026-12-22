@@ -67,11 +67,19 @@ function drawBootIcon(g, d, cx, cy, s) {
   g.beginPath(); g.moveTo(-48, 14); g.quadraticCurveTo(-52, -6, -30, -10); g.lineTo(10, -18);
   g.quadraticCurveTo(26, -44, 42, -34); g.lineTo(46, 14); g.closePath(); g.fill();
   if (d.pattern === 'ogcamo') camoFill(g, -52, -46, 100, 62);
+  if (d.pattern === 'crownstorm') {   // purple + white slashes and a little crown
+    g.save(); g.beginPath(); g.moveTo(-48, 14); g.quadraticCurveTo(-52, -6, -30, -10); g.lineTo(10, -18); g.quadraticCurveTo(26, -44, 42, -34); g.lineTo(46, 14); g.closePath(); g.clip();
+    for (const [x, c, w] of [[-40, '#7c3aed', 9], [-24, '#9333ea', 11], [-10, '#f5f5fa', 6], [6, '#a855f7', 8], [20, '#4f46e5', 7], [-30, '#f5f5fa', 4]]) {
+      g.fillStyle = c; g.beginPath(); g.moveTo(x - 10, 16); g.lineTo(x + 28, -40); g.lineTo(x + 28 + w, -40); g.closePath(); g.fill();
+    }
+    g.restore();
+    g.fillStyle = '#f5f5fa'; g.beginPath(); g.moveTo(24, -12); g.lineTo(23, -20); g.lineTo(27, -16); g.lineTo(30, -22); g.lineTo(33, -16); g.lineTo(37, -20); g.lineTo(36, -12); g.closePath(); g.fill();
+  }
   g.fillStyle = hex(d.panel); g.beginPath(); g.moveTo(-6, -15); g.lineTo(14, -20); g.lineTo(18, -10); g.lineTo(-4, -6); g.closePath(); g.fill();
   g.strokeStyle = hex(d.accent); g.lineWidth = 4; g.beginPath(); g.moveTo(-34, 4); g.quadraticCurveTo(0, -4, 40, -8); g.stroke();
   g.lineWidth = 2.5; g.beginPath(); g.moveTo(-30, 9); g.quadraticCurveTo(0, 2, 41, -1); g.stroke();
   g.fillStyle = hex(d.plate); g.fillRect(-50, 14, 98, 7);
-  g.fillStyle = '#facc15'; for (let i = 0; i < 5; i++) g.fillRect(-42 + i * 20, 21, 7, 5);
+  g.fillStyle = d.studs ? '#' + d.studs.toString(16).padStart(6, '0') : '#facc15'; for (let i = 0; i < 5; i++) g.fillRect(-42 + i * 20, 21, 7, 5);
   g.restore();
 }
 
@@ -1211,7 +1219,7 @@ export class Menu {
         text('Tap to see the bundle', x + w - 40, y + h - 30, 18, '#bfdbfe', 'right', '600');
       } else {
         const all = tab === 'boots' ? st.shopBoots : tab === 'hats' ? st.shopHats : tab === 'gloves' ? st.shopGloves : st.shopBalls;
-        const items = money ? all : all.filter((it) => !it.bundle || st.owned[tab].includes(it.id));   // (bundle-only items: only if you already own them)
+        const items = (money ? all : all.filter((it) => !it.bundle || st.owned[tab].includes(it.id))).filter((it) => !it.giftOnly || st.owned[tab].includes(it.id));   // (bundle-only + gift-only items: only if you already own them)
         carousel('shop_' + tab, 80, 248, CW - 160, 300, Math.ceil(items.length / 2), 210, 14, (col, x, y, w, h, o) => {
           for (let r = 0; r < 2; r++) {
             const it = items[col * 2 + r]; if (!it) continue;

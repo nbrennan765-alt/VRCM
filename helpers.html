@@ -7,6 +7,12 @@
 <meta name="theme-color" content="#0b1530">
 <title>VRCM Helper Dashboard</title>
 <link rel="icon" href="icons/icon-192.png">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
 <style>
   :root { --bg:#081127; --card:#0f1d42; --card2:#13245a; --line:rgba(147,197,253,.18); --text:#f1f5f9; --soft:#9fb3d9; --gold:#facc15; --green:#22c55e; --red:#f43f5e; --cyan:#22d3ee; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -44,7 +50,10 @@
   .tabs button.on { background: var(--card2); color: #fff; box-shadow: inset 0 0 0 2px var(--cyan); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
   .item { position: relative; background: rgba(255,255,255,.05); border: 2px solid transparent; border-radius: 16px; padding: 8px 6px 10px; text-align: center; color: var(--text); font-weight: 800; font-size: 15px; }
-  .item svg { width: 100%; height: 74px; display: block; }
+  .item svg, .item img { width: 100%; height: 86px; display: block; object-fit: contain; }
+  .item img { animation: pop .25s ease-out; }
+  @keyframes pop { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
+  .gift .row canvas { width: 100%; height: 64px; display: block; }
   .item.on { border-color: var(--gold); background: rgba(250,204,21,.12); }
   .item.on::after { content: '✓'; position: absolute; top: 6px; right: 8px; width: 24px; height: 24px; border-radius: 50%; background: var(--gold); color: #111; font-size: 15px; line-height: 24px; }
   .item small { display: block; color: var(--soft); font-weight: 600; font-size: 12px; }
@@ -224,6 +233,86 @@ function pic(k, it) {
   return `<svg viewBox="0 0 120 70"><rect x="42" y="22" width="36" height="34" rx="9" fill="${it.back}"/>${[44, 53, 62, 71].map((x, i) => `<rect x="${x}" y="${6 + (i === 1 || i === 2 ? 0 : 3)}" width="8" height="26" rx="4" fill="${it.back}"/><rect x="${x}" y="${6 + (i === 1 || i === 2 ? 0 : 3)}" width="8" height="8" rx="4" fill="${it.accent}"/>`).join('')}<rect x="32" y="28" width="10" height="22" rx="5" fill="${it.back}" transform="rotate(-30 37 39)"/><path d="M48 36 L60 32 L72 36 M48 44 L60 40 L72 44" stroke="${it.accent}" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="43" y="54" width="34" height="12" rx="3" fill="${it.strap}"/></svg>`;
 }
 const KINDS = { boots: SHOP_BOOTS, balls: SHOP_BALLS, hats: SHOP_HATS, gloves: SHOP_GLOVES.filter((g) => !g.free) };
+
+// ---------- 3D: the REAL models from the game (boots, balls, hats, gloves) ----------
+// One small 3D renderer draws every picture. The item grid gets still 3D pictures; the gift
+// preview shows the things you picked slowly spinning. (No 3D on this device → flat pictures.)
+const TW = 240, TH = 176;
+const shots = new Map();     // 'kind:id' → picture (data URL)
+let R3 = null;
+const r3ready = (async () => {
+  try {
+    const THREE = await import('three');
+    const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js');
+    const [{ bootModel }, { makeHat }, { makeGlove }, { makeBallTexture }] = await Promise.all([import('./js/feet.js'), import('./js/hats.js'), import('./js/gloves.js'), import('./js/ball.js')]);
+    const canvas = document.createElement('canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(1); renderer.setSize(TW, TH, false);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15; renderer.outputColorSpace = THREE.SRGBColorSpace;
+    const scene = new THREE.Scene();
+    scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+    const key = new THREE.DirectionalLight(0xffffff, 2.4); key.position.set(1.5, 2.5, 2.5); scene.add(key);
+    const rim = new THREE.DirectionalLight(0x8ab4ff, 1.6); rim.position.set(-2.5, 1.2, -1.5); scene.add(rim);
+    scene.add(new THREE.HemisphereLight(0xdbe7ff, 0x1b2a55, 0.7));
+    const cam = new THREE.PerspectiveCamera(28, TW / TH, 0.05, 20);
+    const models = new Map();
+    // build one item, centred and sized to fit the picture, turned to its best side
+    function build(k, it) {
+      const holder = new THREE.Group(), m = new THREE.Group(); holder.add(m);
+      let obj;
+      if (k === 'boots') { obj = bootModel(it); obj.scale.x = -1; obj.rotation.y = 1.87; }        // a left boot: toe left, outside facing you
+      else if (k === 'balls') { obj = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 32), new THREE.MeshStandardMaterial({ map: makeBallTexture(it.base, it.panel, it.seam, it.accent, it.pattern), roughness: 0.42, envMapIntensity: 1.1 })); obj.rotation.set(0.4, -0.6, 0); }
+      else if (k === 'hats') { obj = makeHat(it.id); obj.rotation.set(0.28, -0.5, 0); }
+      else { obj = new THREE.Group(); const gl = makeGlove('right', it); gl.rotation.y = -Math.PI / 2; obj.add(gl); obj.rotation.z = 1.3; }   // back of the hand, fingers up
+      m.add(obj); m.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(m), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+      const sc = Math.min(1.45 / size.x, 1.0 / size.y);   // fill the picture
+      m.scale.setScalar(sc); m.position.copy(mid).multiplyScalar(-sc);
+      return holder;
+    }
+    function model(k, id) {
+      const key = k + ':' + id;
+      if (!models.has(key)) { const it = KINDS[k].find((x) => x.id === id); if (!it) return null; models.set(key, build(k, it)); }
+      return models.get(key);
+    }
+    function render(k, id, yaw = 0) {
+      const h = model(k, id); if (!h) return null;
+      h.rotation.y = yaw; scene.add(h);
+      cam.position.set(0, 0.42, 2.45); cam.lookAt(0, 0, 0);
+      renderer.render(scene, cam); scene.remove(h);
+      return canvas;
+    }
+    R3 = { render };
+  } catch (e) { R3 = null; }
+})();
+// still pictures for the grid, made one at a time so the page stays smooth
+let shotQueue = [];
+function queueShots(k) {
+  shotQueue = KINDS[k].map((it) => [k, it.id]).filter(([a, b]) => !shots.has(a + ':' + b));
+  r3ready.then(nextShot);
+}
+function nextShot() {
+  if (!R3 || !shotQueue.length) return;
+  const [k, id] = shotQueue.shift(), c = R3.render(k, id, 0);
+  if (c) {
+    shots.set(k + ':' + id, c.toDataURL('image/png'));
+    const el = document.querySelector(`#grid .item[data-id="${id}"] .pic`);
+    if (el && pick.kind === k) el.innerHTML = `<img alt="" src="${shots.get(k + ':' + id)}">`;
+  }
+  requestAnimationFrame(nextShot);
+}
+// the gift preview: the picked things spinning
+let spinLast = 0;
+function spinLoop(t) {
+  requestAnimationFrame(spinLoop);
+  if (!R3 || document.hidden || t - spinLast < 33) return;
+  spinLast = t;
+  document.querySelectorAll('#preview canvas[data-k]').forEach((cv, i) => {
+    const c = R3.render(cv.dataset.k, cv.dataset.id, t / 1400 + i * 0.9); if (!c) return;
+    const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); g.drawImage(c, 0, 0, cv.width, cv.height);
+  });
+}
+requestAnimationFrame(spinLoop);
 const nameOf = (k, id) => (KINDS[k].find((x) => x.id === id) || { name: id }).name;
 
 // ---------- screens ----------
@@ -301,9 +390,11 @@ function drawGrid() {
   const k = pick.kind;
   $('grid').innerHTML = KINDS[k].map((it) => {
     const on = pick.items.some(([a, b]) => a === k && b === it.id);
-    const extra = it.bundle ? 'OG Bundle' : it.until ? 'Limited' : it.desc || '';
-    return `<button class="item${on ? ' on' : ''}" data-id="${it.id}">${pic(k, it)}${it.name}<small>${extra}</small></button>`;
+    const extra = it.giftOnly ? '🎁 Gift only' : it.bundle ? 'OG Bundle' : it.until ? 'Limited' : it.desc || '';
+    const shot = shots.get(k + ':' + it.id);
+    return `<button class="item${on ? ' on' : ''}" data-id="${it.id}"><div class="pic">${shot ? `<img alt="" src="${shot}">` : pic(k, it)}</div>${it.name}<small>${extra}</small></button>`;
   }).join('');
+  queueShots(k);
   $('grid').querySelectorAll('.item').forEach((b) => b.onclick = () => {
     const i = pick.items.findIndex(([a, c]) => a === k && c === b.dataset.id);
     if (i >= 0) pick.items.splice(i, 1);
@@ -335,7 +426,7 @@ function update() {
   $('t-count').textContent = `${$('i-msg').value.length} / 80`;
   const mc = checkMessage(msg);
   $('e-msg').hidden = mc.ok; $('e-msg').textContent = mc.ok ? '' : mc.reason;
-  const tiles = pick.items.map(([k, id]) => `<div>${pic(k, KINDS[k].find((x) => x.id === id))}${esc(nameOf(k, id))}</div>`);
+  const tiles = pick.items.map(([k, id]) => `<div>${R3 ? `<canvas width="${TW}" height="${TH}" data-k="${k}" data-id="${id}"></canvas>` : pic(k, KINDS[k].find((x) => x.id === id))}${esc(nameOf(k, id))}</div>`);
   if (pick.coins) tiles.push(`<div><svg viewBox="0 0 120 70"><circle cx="60" cy="35" r="26" fill="#facc15" stroke="#a16207" stroke-width="5"/><text x="60" y="44" font-size="26" font-weight="900" text-anchor="middle" fill="#a16207">C</text></svg>${pick.coins.toLocaleString()} coins</div>`);
   $('preview').innerHTML = `<div class="t">You got a gift!</div><div class="from">FROM</div><div class="name">${esc(me.helper.name)}</div>
     <div class="msg">“${esc(msg || 'Enjoy your gift!')}”</div><div class="row">${tiles.join('') || '<div style="opacity:.6;padding:18px 6px">Pick something in step 2</div>'}</div>`;
@@ -392,6 +483,7 @@ async function loadHistory() {
 $('b-hist').onclick = loadHistory;
 
 route();
+r3ready.then(() => { if (me && me.helper && R3) update(); });
 </script>
 </body>
 </html>

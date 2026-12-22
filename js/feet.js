@@ -273,10 +273,104 @@ function ogCamoTexture() {
   return t;
 }
 
+// (0.8) CROWN STORM: glossy black with purple + violet lightning slashes, sharp white blades
+// and a white crown on the outside of the heel. Unlike the other patterns this picture covers the
+// WHOLE boot once (it isn't repeated): x = round the boot (0 = outside edge of the sole, 0.5 = over
+// the laces, 1 = inside edge), y = heel (top of the picture) → toe (bottom).
+// Things drawn here look about 0.7× as wide on the boot, so shapes are drawn wider to make up for it.
+function crownStormTexture() {
+  const W = 1024, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#09090d'; g.fillRect(0, 0, W, H);
+  // cracked, scaly finish (like the shiny black in the picture)
+  let seed = 42; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let i = 0; i < 900; i++) {
+    const x = rnd() * W, y = rnd() * H, r = 6 + rnd() * 16, sides = 5 + Math.floor(rnd() * 3), rot = rnd() * 6;
+    g.beginPath();
+    for (let k = 0; k <= sides; k++) { const a = rot + k / sides * Math.PI * 2, rr = r * (0.75 + rnd() * 0.4); g[k ? 'lineTo' : 'moveTo'](x + Math.cos(a) * rr * 1.4, y + Math.sin(a) * rr); }
+    g.strokeStyle = `rgba(150,150,190,${0.05 + rnd() * 0.08})`; g.lineWidth = 1.2; g.stroke();
+    if (rnd() < 0.15) { g.fillStyle = 'rgba(255,255,255,0.035)'; g.fill(); }
+  }
+  // a slash: a long blade, sharp at the toe end, wide at the heel end. Drawn on the outside
+  // and mirrored to the inside (x → 1 - x), so both sides of each boot match
+  const blade = (tx, ty, bx, by, w, col, a = 1) => {
+    for (const m of [0, 1]) {
+      const X = (x) => (m ? 1 - x : x) * W, Y = (y) => y * H;
+      const dx = bx - tx, dy = by - ty, L = Math.hypot(dx, dy), nx = -dy / L, ny = dx / L;
+      const grd = g.createLinearGradient(X(tx), Y(ty), X(bx), Y(by));
+      grd.addColorStop(0, col.replace('A', 0)); grd.addColorStop(0.25, col.replace('A', a)); grd.addColorStop(1, col.replace('A', a));
+      g.fillStyle = grd; g.beginPath();
+      g.moveTo(X(tx), Y(ty));
+      g.lineTo(X(bx + nx * w * 0.5), Y(by + ny * w * 0.5));
+      g.lineTo(X(bx + nx * w * 0.1 - dx * 0.06), Y(by + ny * w * 0.1 - dy * 0.06));
+      g.lineTo(X(bx - nx * w * 0.5), Y(by - ny * w * 0.5));
+      g.closePath(); g.fill();
+    }
+  };
+  // purple + violet slashes along the sides (toe-low → heel-high), some reaching over the toe
+  const P = 'rgba(147,51,234,A)', V = 'rgba(124,58,237,A)', L = 'rgba(192,132,252,A)', B = 'rgba(79,70,229,A)', Wt = 'rgba(245,245,250,A)';
+  blade(0.03, 0.97, 0.2, 0.42, 0.05, V);
+  blade(0.06, 0.92, 0.3, 0.36, 0.06, P);
+  blade(0.02, 0.8, 0.16, 0.3, 0.035, L, 0.9);
+  blade(0.1, 0.99, 0.36, 0.6, 0.05, B);
+  blade(0.12, 0.7, 0.3, 0.12, 0.07, P);
+  blade(0.04, 0.6, 0.12, 0.14, 0.04, V);
+  blade(0.2, 0.98, 0.42, 0.75, 0.03, L, 0.85);
+  // sharp white blades (thin, angular — not anyone's logo)
+  blade(0.05, 0.88, 0.24, 0.5, 0.045, Wt);
+  blade(0.1, 0.66, 0.24, 0.32, 0.04, Wt);
+  blade(0.24, 0.99, 0.4, 0.82, 0.025, Wt, 0.9);
+  // purple glow along the bottom edge
+  for (const m of [0, 1]) {
+    const grd = g.createLinearGradient(m ? W : 0, 0, m ? W - 90 : 90, 0);
+    grd.addColorStop(0, 'rgba(147,51,234,0.55)'); grd.addColorStop(1, 'rgba(147,51,234,0)');
+    g.fillStyle = grd; g.fillRect(m ? W - 90 : 0, 0, 90, H);
+  }
+  // the white crown on the outside of the heel
+  const crown = (cx, cy, s) => {
+    g.save(); g.translate(cx, cy); g.scale(s * 1.42, s);
+    g.fillStyle = '#f5f5fa'; g.shadowColor = 'rgba(168,85,247,0.8)'; g.shadowBlur = 8;
+    g.beginPath(); g.moveTo(-1, 0.45); g.lineTo(-1.1, -0.55); g.lineTo(-0.5, 0.0); g.lineTo(0, -0.95); g.lineTo(0.5, 0.0); g.lineTo(1.1, -0.55); g.lineTo(1, 0.45); g.closePath(); g.fill();
+    g.fillRect(-1.05, 0.6, 2.1, 0.32);
+    for (const x of [-1.1, 0, 1.1]) { g.beginPath(); g.arc(x, x ? -0.62 : -1.02, 0.16, 0, Math.PI * 2); g.fill(); }
+    g.restore();
+  };
+  crown(0.235 * W, 0.235 * H, 30);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(0.5, 1 / 3); t.anisotropy = 8;
+  return t;
+}
+
+// Crown Storm ankle collar: black knit, a glowing purple top edge and a white crown on each side + the back
+// (u = round the collar from the back of the heel, v = bottom → top)
+function crownStormCollar() {
+  const W = 1024, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#0b0b10'; g.fillRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(160,160,200,0.10)'; g.lineWidth = 2;
+  for (let x = 0; x < W; x += 7) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }   // knit ribs
+  const grd = g.createLinearGradient(0, 0, 0, 46); grd.addColorStop(0, '#a855f7'); grd.addColorStop(1, 'rgba(124,58,237,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, W, 46);
+  const crown = (cx, cy, s) => {
+    g.save(); g.translate(cx, cy); g.scale(s * 1.15, s);
+    g.fillStyle = '#f5f5fa'; g.shadowColor = 'rgba(168,85,247,0.9)'; g.shadowBlur = 10;
+    g.beginPath(); g.moveTo(-1, 0.45); g.lineTo(-1.1, -0.55); g.lineTo(-0.5, 0.0); g.lineTo(0, -0.95); g.lineTo(0.5, 0.0); g.lineTo(1.1, -0.55); g.lineTo(1, 0.45); g.closePath(); g.fill();
+    g.fillRect(-1.05, 0.6, 2.1, 0.32);
+    for (const x of [-1.1, 0, 1.1]) { g.beginPath(); g.arc(x, x ? -0.62 : -1.02, 0.16, 0, Math.PI * 2); g.fill(); }
+    g.restore();
+  };
+  for (const u of [0.25, 0.75]) crown(u * W, 140, 46);   // both sides
+  crown(0, 140, 34); crown(W, 140, 34);                   // the back (the picture wraps round)
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
 // Boot texture: the main colour with flowing white streaks and tiny pink/white flecks
 // (like the turquoise speed boots in VRFS). Re-made whenever you change boot colour.
 function bootTexture(baseHex, pattern) {
   if (pattern === 'ogcamo') return ogCamoTexture();
+  if (pattern === 'crownstorm') return crownStormTexture();
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   const base = new THREE.Color(baseHex);
@@ -405,6 +499,23 @@ function bootUpperGeometry(mirror) {
   return geo;
 }
 
+// (0.8) extra parts a design can change: stud colour (+ glow), lace colour, shiny upper
+function paintExtras(u, design) {
+  if (u.studMat) {
+    u.studMat.color.set(design.studs ?? 0xf2b705);
+    u.studMat.emissive.set(design.studs ?? 0x000000); u.studMat.emissiveIntensity = design.studs ? 0.9 : 0;
+  }
+  if (u.laceMat) u.laceMat.color.set(design.laces ?? 0xf8fafc);
+  // the ankle collar uses the upper's picture, except designs with their own collar
+  if (u.collarMat) {
+    if (u.collarMat.map && u.collarMat.map !== u.upperMat.map) u.collarMat.map.dispose();
+    u.collarMat.map = design.pattern === 'crownstorm' ? crownStormCollar() : u.upperMat.map;
+    u.collarMat.roughness = design.pattern === 'crownstorm' ? 0.75 : 0.55; u.collarMat.needsUpdate = true;
+  }
+  u.upperMat.roughness = design.gloss ? 0.28 : 0.55;
+  u.upperMat.metalness = design.gloss ? 0.12 : 0;
+  u.upperMat.envMapIntensity = design.gloss ? 0.8 : 0.3;
+}
 // Paint a boot (from makeBoot) in a colour or a Store design
 export function paintBoot(mesh, hex, design = {}) {
   const u = mesh.userData, m = u.upperMat;
@@ -414,6 +525,7 @@ export function paintBoot(mesh, hex, design = {}) {
   u.accentMat.color.set(design.accent ?? (light ? 0x111827 : 0xffffff));
   u.darkMat.color.set(design.panel ?? base.clone().multiplyScalar(light ? 0.75 : 0.55));
   u.plateMat.color.set(design.plate ?? 0x0f172a);
+  paintExtras(u, design);
 }
 
 // A boot to show off (Store displays): right boot in a design / colour
@@ -423,6 +535,7 @@ export function bootModel(design) {
   if (u.upperMat.map) u.upperMat.map.dispose();
   u.upperMat.map = bootTexture(design.upper, design.pattern);
   u.accentMat.color.set(design.accent); u.darkMat.color.set(design.panel); u.plateMat.color.set(design.plate);
+  paintExtras(u, design);
   grp.userData.body.position.y = 0;
   return grp;
 }
@@ -496,8 +609,13 @@ export function makeBoot(side) {
 
   // knitted ankle collar (same material) — the sock goes into this
   const colG = new THREE.CylinderGeometry(0.04, 0.045, 0.06, 20, 1);
+  { // (0.8) the round ends get one plain colour from the picture (no squashed pattern on top)
+    const uvA = colG.attributes.uv, ix = colG.index;
+    for (const gr of colG.groups.slice(1)) for (let i = gr.start; i < gr.start + gr.count; i++) uvA.setXY(ix.getX(i), 0.5, 0.5);
+  }
   shadeBoot(colG);
-  const collar = new THREE.Mesh(colG, upperMat);
+  const collarMat = new THREE.MeshStandardMaterial({ map: upperMat.map, vertexColors: true, roughness: 0.55, metalness: 0.0, envMapIntensity: 0.3 });
+  const collar = new THREE.Mesh(colG, collarMat);
   collar.position.set(0, y0 + 0.011 + 0.07, 0.085); collar.rotation.x = 0.22; body.add(collar);
 
 
@@ -521,5 +639,6 @@ export function makeBoot(side) {
   grp.add(body);
   grp.userData.body = body; grp.userData.glow = glow; grp.userData.upperMat = upperMat;
   grp.userData.accentMat = accentMat; grp.userData.darkMat = darkMat; grp.userData.plateMat = plateMat;
+  grp.userData.studMat = studMat; grp.userData.laceMat = laceMat; grp.userData.collarMat = collarMat;
   return grp;
 }
