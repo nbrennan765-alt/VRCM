@@ -3,8 +3,20 @@
 //   Each gift goes to one player ID: the items are added to what they own, and the next
 //   time they open the menu they see a "You got a gift!" screen with the message.
 //   Each gift is only given once (its id is remembered on their headset).
-//   items: { boots: [...], balls: [...], hats: [...] } — ids from shop.js
+//   items: { boots: [...], balls: [...], hats: [...], gloves: [...] } — ids from shop.js
+//   coins: extra coins (optional)
+// (0.8) Gifts can also be SENT FROM THE HELPER DASHBOARD (helpers.html) — see giftnet.js.
+// Only the keys in HELPERS can send those. To add a helper: they open helpers.html,
+// tap "Make my helper key" and send AJayy their helper code (64 letters/numbers);
+// it goes in the list below. To stop a helper, delete their line.
 // ============================================================
+
+// who can send gifts from the dashboard: helper code → { name, badge, all, maxCoins }
+//   all: true = can send a gift to EVERYONE (owner only)
+export const HELPERS = {
+  // AJayy: signs in on the dashboard with the owner code (this is the matching public key, not the code)
+  ded0ee463b665faed0e6a2cbd3eb1a79031fa96e9809aa2fbff46d8e83695e90: { name: 'AJayy', badge: 'owner', all: true, maxCoins: 50000 },
+};
 export const GIFTS = [
   { id: 'a3-boost-1', to: 'A-3', from: 'AJayy', fromBadge: 'owner', message: 'Thank you for boosting, big junior!',
     items: { hats: ['og'], boots: ['ogboot'] } },

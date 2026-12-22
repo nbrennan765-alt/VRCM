@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b1530">
+<title>VRCM Helper Dashboard</title>
+<link rel="icon" href="icons/icon-192.png">
+<style>
+  :root { --bg:#081127; --card:#0f1d42; --card2:#13245a; --line:rgba(147,197,253,.18); --text:#f1f5f9; --soft:#9fb3d9; --gold:#facc15; --green:#22c55e; --red:#f43f5e; --cyan:#22d3ee; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { background: var(--bg); }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(1200px 600px at 50% -10%, #1b3a8a 0%, rgba(8,17,39,0) 60%) no-repeat; color: var(--text);
+    font: 18px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; letter-spacing: .01em; }
+  main { max-width: 640px; margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 16px 60px; }
+  .bar { height: 5px; border-radius: 3px; background: linear-gradient(90deg, #ffd21f, #7ed67a 55%, #22d3ee); margin-bottom: 18px; }
+  header h1 { margin: 0; font-size: 30px; font-weight: 900; font-style: italic; letter-spacing: -.01em; }
+  header p { margin: 4px 0 18px; color: var(--soft); }
+  .card { background: linear-gradient(180deg, var(--card2), var(--card)); border: 1px solid var(--line); border-radius: 20px; padding: 18px; margin: 0 0 16px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+  .card h2 { margin: 0 0 4px; font-size: 21px; font-weight: 900; display: flex; align-items: center; gap: 10px; }
+  .num { width: 30px; height: 30px; border-radius: 50%; background: var(--gold); color: #111; font-size: 17px; font-weight: 900; display: inline-grid; place-items: center; flex: none; }
+  .hint { color: var(--soft); font-size: 16px; margin: 2px 0 12px; }
+  button { font: inherit; border: 0; cursor: pointer; }
+  .btn { display: block; width: 100%; padding: 16px 18px; border-radius: 16px; font-weight: 900; font-size: 19px; color: #fff; background: rgba(255,255,255,.1); border: 1px solid var(--line); margin-top: 10px; }
+  .btn.primary { background: linear-gradient(180deg, #fde047, #facc15); color: #111; border: 0; box-shadow: 0 6px 18px rgba(250,204,21,.3); }
+  .btn.green { background: linear-gradient(180deg, #34d399, #16a34a); border: 0; }
+  .btn.small { display: inline-block; width: auto; padding: 10px 14px; font-size: 16px; margin: 8px 8px 0 0; }
+  .btn:disabled { opacity: .4; cursor: default; box-shadow: none; }
+  input[type=text], input[type=password], textarea { width: 100%; font: inherit; font-size: 20px; color: var(--text); background: #0a1533; border: 2px solid var(--line); border-radius: 14px; padding: 14px; outline: none; }
+  input:focus, textarea:focus { border-color: var(--cyan); }
+  textarea { font-family: ui-monospace, Menlo, monospace; font-size: 15px; min-height: 80px; resize: vertical; }
+  .code { font-family: ui-monospace, Menlo, monospace; font-size: 17px; background: #0a1533; border: 2px dashed var(--gold); border-radius: 14px; padding: 12px 14px; word-break: break-all; line-height: 1.6; }
+  .warn { background: rgba(244,63,94,.12); border-left: 4px solid var(--red); border-radius: 10px; padding: 10px 12px; font-size: 16px; margin: 10px 0; }
+  .ok { background: rgba(34,197,94,.12); border-left: 4px solid var(--green); border-radius: 10px; padding: 12px 14px; margin: 10px 0; }
+  .note { background: rgba(250,204,21,.1); border-left: 4px solid var(--gold); border-radius: 10px; padding: 10px 12px; font-size: 16px; margin: 10px 0; color: #fde68a; }
+  .who { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .who b { font-size: 20px; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: 14px; font-weight: 800; background: rgba(34,211,238,.15); color: var(--cyan); margin-left: 6px; }
+  .pill.gold { background: rgba(250,204,21,.18); color: var(--gold); }
+  .link { background: none; color: var(--soft); text-decoration: underline; font-size: 15px; padding: 6px 0; }
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: #0a1533; padding: 5px; border-radius: 14px; margin-bottom: 12px; }
+  .tabs button { padding: 10px 4px; border-radius: 10px; background: none; color: var(--soft); font-weight: 800; font-size: 16px; }
+  .tabs button.on { background: var(--card2); color: #fff; box-shadow: inset 0 0 0 2px var(--cyan); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+  .item { position: relative; background: rgba(255,255,255,.05); border: 2px solid transparent; border-radius: 16px; padding: 8px 6px 10px; text-align: center; color: var(--text); font-weight: 800; font-size: 15px; }
+  .item svg { width: 100%; height: 74px; display: block; }
+  .item.on { border-color: var(--gold); background: rgba(250,204,21,.12); }
+  .item.on::after { content: '✓'; position: absolute; top: 6px; right: 8px; width: 24px; height: 24px; border-radius: 50%; background: var(--gold); color: #111; font-size: 15px; line-height: 24px; }
+  .item small { display: block; color: var(--soft); font-weight: 600; font-size: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { padding: 10px 16px; border-radius: 99px; background: rgba(255,255,255,.08); color: #fff; font-weight: 800; border: 2px solid transparent; }
+  .chip.on { border-color: var(--gold); background: rgba(250,204,21,.15); color: var(--gold); }
+  .ids { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .ids span { background: rgba(34,211,238,.15); color: var(--cyan); border-radius: 8px; padding: 3px 10px; font-weight: 800; }
+  .ids span.bad { background: rgba(244,63,94,.15); color: var(--red); }
+  .toggle { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-weight: 700; }
+  .toggle input { width: 26px; height: 26px; accent-color: var(--gold); }
+  .count { text-align: right; color: var(--soft); font-size: 14px; margin-top: 4px; }
+  /* the preview looks like the in-game gift screen */
+  .gift { border: 3px solid var(--gold); border-radius: 18px; padding: 14px 16px; background: rgba(0,0,0,.25); box-shadow: 0 0 24px rgba(250,204,21,.25); }
+  .gift .t { font-style: italic; font-weight: 900; font-size: 24px; }
+  .gift .from { color: #93c5fd; font-size: 13px; font-weight: 800; margin-top: 6px; }
+  .gift .name { font-weight: 900; font-size: 20px; }
+  .gift .msg { font-style: italic; font-weight: 800; color: #fde68a; margin: 6px 0; }
+  .gift .row { display: flex; gap: 8px; margin-top: 8px; }
+  .gift .row div { flex: 1; background: rgba(255,255,255,.07); border-radius: 12px; padding: 6px; text-align: center; font-size: 13px; font-weight: 800; }
+  .gift .row svg { width: 100%; height: 56px; }
+  .hist { border-top: 1px solid var(--line); padding: 12px 0; }
+  .hist:first-child { border-top: 0; }
+  .hist .top { display: flex; justify-content: space-between; gap: 8px; font-weight: 800; }
+  .hist .sub { color: var(--soft); font-size: 15px; }
+  .tag { font-size: 13px; font-weight: 800; padding: 2px 8px; border-radius: 99px; background: rgba(34,197,94,.15); color: var(--green); }
+  .tag.off { background: rgba(244,63,94,.15); color: var(--red); }
+  .spin { display: inline-block; width: 18px; height: 18px; border: 3px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -3px; margin-right: 8px; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  [hidden] { display: none !important; }
+  footer { color: #64748b; font-size: 14px; text-align: center; margin-top: 24px; }
+  footer a { color: #93c5fd; }
+</style>
+</head>
+<body>
+<main>
+  <div class="bar"></div>
+  <header>
+    <h1>VRCM Helper Dashboard</h1>
+    <p>Send boots, balls, hats, gloves and coins to VRCM players.</p>
+  </header>
+
+  <!-- 1. NOT SIGNED IN -->
+  <section id="v-start" hidden>
+    <div class="card">
+      <h2>Who are you?</h2>
+      <button class="btn primary" id="b-helper">I'm a helper</button>
+      <button class="btn" id="b-owner">I'm the owner (AJayy)</button>
+    </div>
+    <div class="card" id="c-helper" hidden>
+      <h2>New helper</h2>
+      <p class="hint">Make your own helper key on this phone. Then send AJayy your helper code so he can turn it on.</p>
+      <button class="btn primary" id="b-make">Make my helper key</button>
+      <button class="link" id="b-restore-open">I already have a backup key</button>
+      <div id="restore" hidden>
+        <p class="hint">Paste your backup key:</p>
+        <textarea id="i-restore" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        <button class="btn" id="b-restore">Use this key</button>
+        <div class="warn" id="e-restore" hidden></div>
+      </div>
+    </div>
+    <div class="card" id="c-owner" hidden>
+      <h2>Owner sign in</h2>
+      <p class="hint">Type your owner code.</p>
+      <input type="password" id="i-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Owner code">
+      <label class="toggle"><input type="checkbox" id="i-remember" checked> Remember me on this phone</label>
+      <button class="btn primary" id="b-signin">Sign in</button>
+      <div class="warn" id="e-code" hidden></div>
+    </div>
+  </section>
+
+  <!-- 2. HELPER KEY MADE, WAITING FOR AJAYY -->
+  <section id="v-wait" hidden>
+    <div class="card">
+      <h2>Almost ready! ⏳</h2>
+      <p class="hint">Send this <b>helper code</b> to AJayy. When he adds it to the game, you can send gifts.</p>
+      <div class="code" id="t-code"></div>
+      <button class="btn primary" id="b-copy-code">Copy helper code</button>
+      <p class="hint" style="margin-top:12px">Then come back and tap:</p>
+      <button class="btn" id="b-check">Check again</button>
+      <div class="warn" id="e-wait" hidden>Not turned on yet. Ask AJayy to add your helper code.</div>
+    </div>
+    <div class="card" data-backup></div>
+  </section>
+
+  <!-- 3. SEND A GIFT -->
+  <section id="v-send" hidden>
+    <div class="card who">
+      <div><span class="hint" style="margin:0">Signed in as</span><br><b id="t-me"></b><span class="pill" id="t-role"></span></div>
+      <button class="btn small" id="b-out">Sign out</button>
+    </div>
+
+    <div class="card">
+      <h2><span class="num">1</span> Who is it for?</h2>
+      <p class="hint">Type their player ID. For more than one, put a space between them.</p>
+      <input type="text" id="i-to" placeholder="e.g. B-12" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <div class="ids" id="t-ids"></div>
+      <label class="toggle" id="l-all" hidden><input type="checkbox" id="i-all"> 🎄 Everyone (lasts 30 days)</label>
+    </div>
+
+    <div class="card">
+      <h2><span class="num">2</span> Pick up to 3 things</h2>
+      <div class="tabs" id="tabs">
+        <button data-k="boots" class="on">Boots</button><button data-k="balls">Balls</button><button data-k="hats">Hats</button><button data-k="gloves">Gloves</button>
+      </div>
+      <div class="grid" id="grid"></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="num">3</span> Coins <span class="hint" style="margin:0;font-weight:600">(if you want)</span></h2>
+      <div class="chips" id="coins"></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="num">4</span> Message <span class="hint" style="margin:0;font-weight:600">(if you want)</span></h2>
+      <input type="text" id="i-msg" maxlength="80" placeholder="Thanks for playing VRCM!" autocomplete="off">
+      <div class="count" id="t-count">0 / 80</div>
+      <div class="warn" id="e-msg" hidden></div>
+      <p class="hint" style="margin:6px 0 0">Anyone could read gift messages, so never put private things in them.</p>
+    </div>
+
+    <div class="card">
+      <h2><span class="num">5</span> Check it and send</h2>
+      <div class="gift" id="preview"></div>
+      <button class="btn green" id="b-send" disabled>Send gift 🎁</button>
+      <div id="t-result"></div>
+    </div>
+
+    <div class="card">
+      <h2>Gifts you sent</h2>
+      <p class="hint">Cancel only works if they haven't opened VRCM since you sent it.</p>
+      <div id="hist"><p class="hint">Loading…</p></div>
+      <button class="btn small" id="b-hist">Refresh</button>
+    </div>
+    <div class="card" data-backup></div>
+  </section>
+
+  <footer>VRCM – Virtual Reality Career Mode · <a href="./">Play VRCM</a> · <a href="https://discord.gg/cMqgFvrmb">Discord</a></footer>
+</main>
+
+<template id="backup">
+  <h2>Your backup key 🔑</h2>
+  <p class="hint">If you lose this phone, your backup key gets your helper key back.</p>
+  <div class="warn"><b>Never send your backup key to anyone</b>, not even AJayy. It works like a password.</div>
+  <button class="btn" data-show>Show my backup key</button>
+  <div data-keybox hidden><div class="code" data-key></div><button class="btn" data-copy>Copy backup key</button></div>
+  <button class="link" data-forget>Remove my key from this phone</button>
+</template>
+
+<script type="module">
+import { HELPERS } from './js/gifts.js';
+import { SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, SHOP_GLOVES } from './js/shop.js';
+import { indexFromId, checkOwnerCode } from './js/ids.js';
+import { checkMessage } from './js/names.js';
+import * as N from './js/giftnet.js';
+
+const $ = (id) => document.getElementById(id);
+const KEY = 'vrcm-helper-key';
+const RELAYS = window.__giftRelays || N.RELAYS;   // (tests use their own relay)
+const store = { get() { try { return JSON.parse(localStorage.getItem(KEY) || sessionStorage.getItem(KEY) || 'null'); } catch (e) { return null; } },
+  set(v, keep) { try { (keep ? localStorage : sessionStorage).setItem(KEY, JSON.stringify(v)); } catch (e) { /* private mode */ } },
+  clear() { try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ } } };
+let me = null;    // { sk, pub, helper }
+
+// ---------- little pictures of each item ----------
+const hx = (n) => typeof n === 'number' ? '#' + n.toString(16).padStart(6, '0') : n;
+const HAT_COLS = { og: ['#c8101b', '#3f3f46', '#111'], arcticcamo: ['#f8fafc', '#bae6fd', '#94a3b8'], junglecamo: ['#3f6212', '#65a30d', '#1a2e05'],
+  sunsetcamo: ['#fb923c', '#f472b6', '#7c2d12'], nightcamo: ['#111827', '#22d3ee', '#374151'] };
+function pic(k, it) {
+  if (k === 'boots') { const u = hx(it.upper), a = hx(it.accent), p = hx(it.panel), s = hx(it.plate);
+    return `<svg viewBox="0 0 120 70"><path d="M10 44 Q12 22 34 20 L58 18 Q66 30 86 34 L104 38 Q114 42 112 50 L12 52 Z" fill="${u}" stroke="rgba(0,0,0,.35)" stroke-width="2"/><path d="M40 22 L56 20 Q60 28 66 31 L48 34 Z" fill="${p}"/><path d="M30 44 L84 38 M34 48 L92 42" stroke="${a}" stroke-width="4" stroke-linecap="round"/><rect x="10" y="50" width="104" height="7" rx="3" fill="${s}"/><circle cx="26" cy="60" r="3" fill="${s}"/><circle cx="60" cy="60" r="3" fill="${s}"/><circle cx="96" cy="60" r="3" fill="${s}"/></svg>`; }
+  if (k === 'balls') { const id = 'g' + it.id;
+    return `<svg viewBox="0 0 120 70"><defs><radialGradient id="${id}" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></radialGradient></defs><circle cx="60" cy="35" r="30" fill="${it.base}"/><polygon points="60,24 71,32 67,45 53,45 49,32" fill="${it.panel}"/><path d="M60 24 L60 6 M71 32 L88 26 M67 45 L78 60 M53 45 L42 60 M49 32 L32 26" stroke="${it.seam}" stroke-width="3"/><circle cx="60" cy="35" r="30" fill="url(#${id})"/></svg>`; }
+  if (k === 'hats') { const [a, b, c] = HAT_COLS[it.id] || ['#64748b', '#94a3b8', '#334155'];
+    return `<svg viewBox="0 0 120 70"><ellipse cx="60" cy="52" rx="50" ry="11" fill="${c}"/><path d="M28 50 Q30 14 60 12 Q90 14 92 50 Z" fill="${a}"/><circle cx="46" cy="30" r="7" fill="${b}"/><circle cx="70" cy="22" r="6" fill="${c}"/><circle cx="76" cy="40" r="7" fill="${b}"/><circle cx="52" cy="44" r="5" fill="${c}"/><path d="M28 50 Q60 58 92 50" stroke="rgba(0,0,0,.3)" stroke-width="3" fill="none"/></svg>`; }
+  return `<svg viewBox="0 0 120 70"><rect x="42" y="22" width="36" height="34" rx="9" fill="${it.back}"/>${[44, 53, 62, 71].map((x, i) => `<rect x="${x}" y="${6 + (i === 1 || i === 2 ? 0 : 3)}" width="8" height="26" rx="4" fill="${it.back}"/><rect x="${x}" y="${6 + (i === 1 || i === 2 ? 0 : 3)}" width="8" height="8" rx="4" fill="${it.accent}"/>`).join('')}<rect x="32" y="28" width="10" height="22" rx="5" fill="${it.back}" transform="rotate(-30 37 39)"/><path d="M48 36 L60 32 L72 36 M48 44 L60 40 L72 44" stroke="${it.accent}" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="43" y="54" width="34" height="12" rx="3" fill="${it.strap}"/></svg>`;
+}
+const KINDS = { boots: SHOP_BOOTS, balls: SHOP_BALLS, hats: SHOP_HATS, gloves: SHOP_GLOVES.filter((g) => !g.free) };
+const nameOf = (k, id) => (KINDS[k].find((x) => x.id === id) || { name: id }).name;
+
+// ---------- screens ----------
+function show(v) { for (const s of ['v-start', 'v-wait', 'v-send']) $(s).hidden = s !== v; }
+function backupCards() {
+  document.querySelectorAll('[data-backup]').forEach((c) => {
+    c.innerHTML = ''; c.appendChild($('backup').content.cloneNode(true));
+    c.hidden = !me || !!me.owner;   // the owner's key comes from the owner code, so no backup key
+    c.querySelector('[data-key]').textContent = me && !me.owner ? me.sk : '';
+    c.querySelector('[data-show]').onclick = (e) => { c.querySelector('[data-keybox]').hidden = false; e.target.hidden = true; };
+    c.querySelector('[data-copy]').onclick = (e) => copy(me.sk, e.target, 'Copy backup key');
+    c.querySelector('[data-forget]').onclick = () => {
+      if (!confirm('Remove your helper key from this phone? You will need your backup key to get it back.')) return;
+      store.clear(); me = null; route();
+    };
+  });
+}
+async function copy(text, btn, label) {
+  try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied ✓'; } catch (e) { btn.textContent = 'Press and hold the text to copy it'; }
+  setTimeout(() => { btn.textContent = label; }, 2500);
+}
+function route() {
+  const saved = store.get();
+  if (saved && /^[0-9a-f]{64}$/.test(saved.sk || '')) {
+    let pub = ''; try { pub = N.pubOf(saved.sk); } catch (e) { store.clear(); }
+    me = pub ? { sk: saved.sk, pub, owner: !!saved.owner, helper: HELPERS[pub] || null } : null;
+  } else me = null;
+  if (!me) { show('v-start'); return; }
+  backupCards();
+  if (!me.helper) { $('t-code').textContent = me.pub.match(/.{1,8}/g).join(' '); show('v-wait'); return; }
+  $('t-me').textContent = me.helper.name;
+  $('t-role').textContent = me.helper.badge === 'owner' ? '👑 Owner' : 'Helper';
+  $('t-role').className = 'pill' + (me.helper.badge === 'owner' ? ' gold' : '');
+  $('l-all').hidden = !me.helper.all;
+  buildCoins(); drawGrid(); update(); show('v-send'); loadHistory();
+}
+
+// ---------- 1. sign in ----------
+$('b-helper').onclick = () => { $('c-helper').hidden = false; $('c-owner').hidden = true; };
+$('b-owner').onclick = () => { $('c-owner').hidden = false; $('c-helper').hidden = true; $('i-code').focus(); };
+$('b-make').onclick = () => { store.set({ sk: N.newSecret() }, true); route(); };
+$('b-restore-open').onclick = () => { $('restore').hidden = false; };
+$('b-restore').onclick = () => {
+  const sk = $('i-restore').value.trim().toLowerCase().replace(/[^0-9a-f]/g, '');
+  if (sk.length !== 64) { $('e-restore').hidden = false; $('e-restore').textContent = 'That doesn\'t look like a backup key (it has 64 letters and numbers).'; return; }
+  try { N.pubOf(sk); } catch (e) { $('e-restore').hidden = false; $('e-restore').textContent = 'That backup key doesn\'t work.'; return; }
+  store.set({ sk }, true); route();
+};
+$('b-signin').onclick = async () => {
+  const b = $('b-signin'), code = $('i-code').value;
+  $('e-code').hidden = true; b.disabled = true; b.innerHTML = '<span class="spin"></span>Checking…';
+  try {
+    if (!(await checkOwnerCode(code))) throw new Error('That owner code is wrong.');
+    const sk = await N.ownerSecret(code);
+    if (!HELPERS[N.pubOf(sk)]) throw new Error('Something went wrong. Ask Claude to check the owner key.');
+    store.set({ sk, owner: true }, $('i-remember').checked); $('i-code').value = ''; route();
+  } catch (e) { $('e-code').hidden = false; $('e-code').textContent = e.message; }
+  b.disabled = false; b.textContent = 'Sign in';
+};
+$('i-code').onkeydown = (e) => { if (e.key === 'Enter') $('b-signin').click(); };
+$('b-copy-code').onclick = (e) => copy(me.pub, e.target, 'Copy helper code');
+$('b-check').onclick = () => { location.search = '?checked=' + Date.now(); };
+if (new URLSearchParams(location.search).has('checked')) $('e-wait').hidden = false;
+$('b-out').onclick = () => {
+  if (!me.owner && !confirm('Sign out? This removes your helper key from this phone. You will need your backup key to sign in again.')) return;
+  store.clear(); me = null; route();
+};
+
+// ---------- 2–4. the gift ----------
+const pick = { kind: 'boots', items: [], coins: 0 };   // items: [[kind, id], ...]
+document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => {
+  pick.kind = b.dataset.k; document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b)); drawGrid();
+});
+function drawGrid() {
+  const k = pick.kind;
+  $('grid').innerHTML = KINDS[k].map((it) => {
+    const on = pick.items.some(([a, b]) => a === k && b === it.id);
+    const extra = it.bundle ? 'OG Bundle' : it.until ? 'Limited' : it.desc || '';
+    return `<button class="item${on ? ' on' : ''}" data-id="${it.id}">${pic(k, it)}${it.name}<small>${extra}</small></button>`;
+  }).join('');
+  $('grid').querySelectorAll('.item').forEach((b) => b.onclick = () => {
+    const i = pick.items.findIndex(([a, c]) => a === k && c === b.dataset.id);
+    if (i >= 0) pick.items.splice(i, 1);
+    else if (pick.items.length >= N.MAX_ITEMS) { flashMsg('You can pick 3 things. Tap one to take it off first.'); return; }
+    else pick.items.push([k, b.dataset.id]);
+    drawGrid(); update();
+  });
+}
+function buildCoins() {
+  const max = me.helper.maxCoins ?? 1000;
+  const vals = [0, 100, 250, 500, 1000, 5000].filter((v) => v <= max);
+  $('coins').innerHTML = vals.map((v) => `<button class="chip${v === pick.coins ? ' on' : ''}" data-v="${v}">${v ? v.toLocaleString() : 'None'}</button>`).join('');
+  $('coins').querySelectorAll('.chip').forEach((c) => c.onclick = () => { pick.coins = +c.dataset.v; buildCoins(); update(); });
+}
+function targets() {
+  if (me.helper.all && $('i-all').checked) return { all: true, ids: [], bad: [] };
+  const raw = $('i-to').value.toUpperCase().split(/[\s,;]+/).filter(Boolean);
+  const ids = [], bad = [];
+  for (const r of raw) { const id = r.replace(/^([A-Z])(\d)/, '$1-$2'); if (indexFromId(id) >= 0 && /^[A-Z]-\d{1,4}$/.test(id)) { if (!ids.includes(id)) ids.push(id); } else bad.push(r); }
+  return { all: false, ids: ids.slice(0, 20), bad };
+}
+function flashMsg(t) { $('t-result').innerHTML = `<div class="note">${t}</div>`; setTimeout(() => { if ($('t-result').firstChild && $('t-result').firstChild.className === 'note') $('t-result').innerHTML = ''; }, 3000); }
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function update() {
+  const t = targets();
+  $('i-to').disabled = t.all;
+  $('t-ids').innerHTML = t.all ? '<span>Everyone</span>' : [...t.ids.map((i) => `<span>${i}</span>`), ...t.bad.map((b) => `<span class="bad">${esc(b)} ✗</span>`)].join('');
+  const msg = $('i-msg').value.replace(/\s+/g, ' ').trim();
+  $('t-count').textContent = `${$('i-msg').value.length} / 80`;
+  const mc = checkMessage(msg);
+  $('e-msg').hidden = mc.ok; $('e-msg').textContent = mc.ok ? '' : mc.reason;
+  const tiles = pick.items.map(([k, id]) => `<div>${pic(k, KINDS[k].find((x) => x.id === id))}${esc(nameOf(k, id))}</div>`);
+  if (pick.coins) tiles.push(`<div><svg viewBox="0 0 120 70"><circle cx="60" cy="35" r="26" fill="#facc15" stroke="#a16207" stroke-width="5"/><text x="60" y="44" font-size="26" font-weight="900" text-anchor="middle" fill="#a16207">C</text></svg>${pick.coins.toLocaleString()} coins</div>`);
+  $('preview').innerHTML = `<div class="t">You got a gift!</div><div class="from">FROM</div><div class="name">${esc(me.helper.name)}</div>
+    <div class="msg">“${esc(msg || 'Enjoy your gift!')}”</div><div class="row">${tiles.join('') || '<div style="opacity:.6;padding:18px 6px">Pick something in step 2</div>'}</div>`;
+  $('b-send').disabled = !((t.all || (t.ids.length && !t.bad.length)) && (pick.items.length || pick.coins) && mc.ok);
+}
+$('i-to').oninput = update; $('i-all').onchange = update; $('i-msg').oninput = update;
+
+$('b-send').onclick = async () => {
+  const t = targets(), b = $('b-send');
+  const who = t.all ? 'EVERYONE' : t.ids.join(', ');
+  if (t.all && !confirm('Send this gift to EVERY player? It lasts 30 days.')) return;
+  const items = {}; for (const [k, id] of pick.items) (items[k] = items[k] || []).push(id);
+  const gid = Array.from(crypto.getRandomValues(new Uint8Array(8)), (x) => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('');
+  const ev = N.signEvent(N.giftTemplate({ gid, to: t.all ? 'ALL' : t.ids, message: $('i-msg').value.replace(/\s+/g, ' ').trim(), items, coins: pick.coins }), me.sk);
+  b.disabled = true; b.innerHTML = '<span class="spin"></span>Sending…';
+  const r = await N.publish(ev, { relays: RELAYS });
+  if (r.ok > 0) {
+    $('t-result').innerHTML = `<div class="ok"><b>✅ Gift sent to ${esc(who)}!</b><br>${r.ok} of ${r.total} gift servers got it. They get it next time they open VRCM (the game checks every 2 minutes).</div>`;
+    pick.items = []; pick.coins = 0; $('i-msg').value = ''; $('i-to').value = ''; $('i-all').checked = false;
+    buildCoins(); drawGrid(); setTimeout(loadHistory, 800);
+  } else {
+    $('t-result').innerHTML = `<div class="warn"><b>❌ It didn't send.</b> No gift server answered. Check your internet and try again.</div>`;
+  }
+  b.innerHTML = 'Send gift 🎁'; update();
+};
+
+// ---------- gifts you sent ----------
+async function loadHistory() {
+  $('hist').innerHTML = '<p class="hint"><span class="spin"></span>Loading…</p>';
+  const { events, answered } = await N.query({ kinds: [N.GIFT_KIND], authors: [me.pub], '#t': ['vrcm-gift'], limit: 100 }, { relays: RELAYS });
+  const best = new Map();
+  for (const e of events) { const d = (e.tags.find((x) => x[0] === 'd') || [])[1]; if (d && N.verifyEvent(e) && (!best.has(d) || best.get(d).created_at < e.created_at)) best.set(d, e); }
+  const list = [...best.values()].sort((a, b) => b.created_at - a.created_at).slice(0, 30);
+  if (!list.length) { $('hist').innerHTML = `<p class="hint">${answered ? 'No gifts sent yet.' : 'Couldn\'t reach the gift servers. Tap Refresh.'}</p>`; return; }
+  $('hist').innerHTML = list.map((e) => {
+    let g = {}; try { g = JSON.parse(e.content); } catch (err) { /* skip */ }
+    const when = new Date(e.created_at * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const things = Object.entries(g.items || {}).flatMap(([k, ids]) => (ids || []).map((id) => nameOf(k, id)));
+    if (g.coins) things.push(`${g.coins} coins`);
+    const to = g.to === 'ALL' ? 'Everyone' : (g.to || []).join(', ');
+    return `<div class="hist"><div class="top"><span>To ${esc(to)}</span>${g.cancel ? '<span class="tag off">Cancelled</span>' : '<span class="tag">Sent</span>'}</div>
+      <div class="sub">${g.cancel ? '' : esc(things.join(' · ')) + (g.message ? ` · “${esc(g.message)}”` : '') + '<br>'}${when}</div>
+      ${g.cancel ? '' : `<button class="btn small" data-cancel="${esc(g.gid)}" data-to="${esc(JSON.stringify(g.to))}">Cancel</button>`}</div>`;
+  }).join('');
+  $('hist').querySelectorAll('[data-cancel]').forEach((b) => b.onclick = async () => {
+    if (!confirm('Cancel this gift? It only works if they haven\'t opened VRCM since you sent it.')) return;
+    b.disabled = true; b.innerHTML = '<span class="spin"></span>Cancelling…';
+    const ev = N.signEvent(N.giftTemplate({ gid: b.dataset.cancel, to: JSON.parse(b.dataset.to), cancel: true }), me.sk);
+    const r = await N.publish(ev, { relays: RELAYS });
+    if (!r.ok) { b.disabled = false; b.textContent = 'Cancel (try again)'; return; }
+    loadHistory();
+  });
+}
+$('b-hist').onclick = loadHistory;
+
+route();
+</script>
+</body>
+</html>

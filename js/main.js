@@ -27,6 +27,7 @@ import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES,
 import { managerOf, buildManager, teamTalk, halfTimeTalk } from './managers.js';
 import { badgeOf } from './badges.js';
 import { GIFTS } from './gifts.js';
+import { fetchMyGifts } from './giftnet.js';
 import { Ceremony } from './ceremony.js';
 import { buildTunnel, TUNNEL } from './tunnel.js';
 import { pickRefKit } from './referee.js';
@@ -162,21 +163,46 @@ function dailyCoins() {
 }
 setTimeout(dailyCoins, 2500); setInterval(dailyCoins, 30000);
 // GIFTS (0.7): items + a message from the owner for one player ID, given once
-function checkGifts() {
-  const me = prefs.owner ? OWNER_ID : prefs.playerId;
-  if (!me) return;
+// (0.8) + gifts sent from the Helper Dashboard (giftnet.js), checked every 2 minutes
+function giveGift(gf) {
   prefs.giftsGot = prefs.giftsGot || []; prefs.giftShow = prefs.giftShow || [];
-  let got = false;
-  for (const gf of GIFTS) {
-    if (String(gf.to).toUpperCase() !== me || prefs.giftsGot.includes(gf.id)) continue;
-    for (const k of ['boots', 'balls', 'hats']) for (const id of (gf.items[k] || [])) if (!prefs.owned[k].includes(id)) prefs.owned[k].push(id);
-    prefs.giftsGot.push(gf.id); prefs.giftShow.push(gf.id); got = true;
-  }
+  if (prefs.giftsGot.includes(gf.id)) return false;
+  for (const k of ['boots', 'balls', 'hats', 'gloves']) for (const id of ((gf.items || {})[k] || [])) if (prefs.owned[k] && !prefs.owned[k].includes(id)) prefs.owned[k].push(id);
+  if (gf.coins > 0) prefs.coins += gf.coins;
+  prefs.giftsGot.push(gf.id); prefs.giftShow.push(gf.id);
+  if (gf.id.startsWith('n:')) { prefs.netGifts = prefs.netGifts || {}; prefs.netGifts[gf.id] = gf; }   // kept until you've seen it
+  return true;
+}
+function giftNews(got) {
   if (!got) return;
   savePrefs(); flash('You got a gift! Open the menu', '#facc15', 4);
   try { if (menu.isOpen) menu.draw(); } catch (e) { /* menu not ready yet */ }
 }
+function checkGifts() {
+  const me = prefs.owner ? OWNER_ID : prefs.playerId;
+  if (!me) return;
+  let got = false;
+  for (const gf of GIFTS) if (String(gf.to).toUpperCase() === me && giveGift(gf)) got = true;
+  giftNews(got);
+  checkNetGifts();
+}
+let netGiftBusy = false;
+async function checkNetGifts() {
+  const me = prefs.owner ? OWNER_ID : prefs.playerId;
+  if (!me || netGiftBusy || typeof WebSocket === 'undefined') return;
+  netGiftBusy = true;
+  try {
+    const list = await fetchMyGifts(me, window.__giftRelays ? { relays: window.__giftRelays, ms: 3000 } : {});
+    let got = false;
+    for (const gf of list) if (giveGift(gf)) got = true;
+    giftNews(got);
+  } catch (e) { /* no internet: try again later */ }
+  netGiftBusy = false;
+}
+const giftById = (id) => GIFTS.find((x) => x.id === id) || (prefs.netGifts && prefs.netGifts[id]) || null;
 setTimeout(checkGifts, 2600);
+setInterval(checkNetGifts, 120000);
+window.__checkNetGifts = checkNetGifts;
 window.__checkGifts = checkGifts;
 // (tests) load a club's stadium: window.__stadium('mred') — used to measure how much each stadium costs to draw
 window.__map = (id) => loadMap(id);
@@ -227,7 +253,7 @@ const menu = new Menu(scene, {
     mapId: world.id, mapName: mapLabel(world.id),
     ball: prefs.ball, balls: [...BALLS, ...SHOP_BALLS.filter((b) => prefs.owned.balls.includes(b.id))], teams: TEAMS, name: prefs.name,
     coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, badge: badgeOf(prefs.owner ? OWNER_ID : prefs.playerId), badgeOn: prefs.showBadge !== false,
-    gift: prefs.giftShow && prefs.giftShow.length ? GIFTS.find((x) => x.id === prefs.giftShow[0]) || null : null, idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, shopGloves: SHOP_GLOVES, glove: prefs.glove, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON,
+    gift: prefs.giftShow && prefs.giftShow.length ? giftById(prefs.giftShow[0]) : null, idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, shopGloves: SHOP_GLOVES, glove: prefs.glove, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON,
     levels: DIFFICULTY,
     loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
@@ -253,9 +279,11 @@ const menu = new Menu(scene, {
     return ok;
   }),
   closeGift: (wear) => {
-    const gf = GIFTS.find((x) => prefs.giftShow && x.id === prefs.giftShow[0]);
-    if (gf && wear) { const it = gf.items; if (it.hats && it.hats[0]) prefs.hat = it.hats[0]; if (it.boots && it.boots[0]) prefs.bootDesign = it.boots[0]; if (it.balls && it.balls[0]) prefs.ball = it.balls[0]; applyPrefs(); }
-    if (prefs.giftShow) prefs.giftShow.shift(); savePrefs();
+    const gid = prefs.giftShow && prefs.giftShow[0], gf = gid ? giftById(gid) : null;
+    if (gf && wear) { const it = gf.items || {}; if (it.hats && it.hats[0]) prefs.hat = it.hats[0]; if (it.boots && it.boots[0]) prefs.bootDesign = it.boots[0]; if (it.balls && it.balls[0]) prefs.ball = it.balls[0]; if (it.gloves && it.gloves[0]) prefs.glove = it.gloves[0]; applyPrefs(); }
+    if (prefs.giftShow) prefs.giftShow.shift();
+    if (gid && prefs.netGifts) delete prefs.netGifts[gid];
+    savePrefs();
   },
   equipHat: (id) => { prefs.hat = id && prefs.owned.hats.includes(id) ? id : null; savePrefs(); },
   equipBoot: (id) => { if (prefs.owned.boots.includes(id)) { prefs.bootDesign = id; savePrefs(); applyPrefs(); } },

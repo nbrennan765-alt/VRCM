@@ -403,20 +403,33 @@ export class Menu {
         g.font = '900 40px sans-serif'; const nw = g.measureText(gf.from).width;
         text(gf.from, 96, 252, 40, '#fff', 'left', '900');
         if (gf.fromBadge) drawBadge(g, gf.fromBadge, 96 + nw + 16, 252, 34);
-        // the message, in big letters (up to 3 lines)
-        g.font = 'italic 800 36px sans-serif'; g.fillStyle = '#fde68a'; g.textAlign = 'left'; g.textBaseline = 'middle';
-        const lines = ['']; for (const w of `“${gf.message}”`.split(' ')) { const t = lines[lines.length - 1] ? lines[lines.length - 1] + ' ' + w : w; if (g.measureText(t).width < 450 || !lines[lines.length - 1]) lines[lines.length - 1] = t; else lines.push(w); }
-        lines.slice(0, 3).forEach((ln, i) => g.fillText(ln, 96, 318 + i * 46));
         // the presents
-        const list = [...(gf.items.hats || []).map((id) => ['hats', id]), ...(gf.items.boots || []).map((id) => ['boots', id]), ...(gf.items.balls || []).map((id) => ['balls', id])];
+        const its = gf.items || {};
+        const list = [...(its.hats || []).map((id) => ['hats', id]), ...(its.boots || []).map((id) => ['boots', id]), ...(its.balls || []).map((id) => ['balls', id]), ...(its.gloves || []).map((id) => ['gloves', id])];
+        if (!list.length && gf.coins > 0) list.push(['coins', gf.coins]);   // (0.8) a gift of just coins
+        // the message, in big letters — (0.8) it never runs under the presents: smaller letters if it's long
+        const nShow = Math.min(3, list.length), msgW = (nShow ? CW - 160 - (nShow - 1) * 190 - 88 - 28 : CW - 112) - 96;
+        g.fillStyle = '#fde68a'; g.textAlign = 'left'; g.textBaseline = 'middle';
+        let lines = [], fs = 36;
+        for (fs of [36, 32, 28, 24]) {
+          g.font = `italic 800 ${fs}px sans-serif`; lines = [''];
+          for (const w of `“${gf.message}”`.split(' ')) { const t = lines[lines.length - 1] ? lines[lines.length - 1] + ' ' + w : w; if (g.measureText(t).width < msgW || !lines[lines.length - 1]) lines[lines.length - 1] = t; else lines.push(w); }
+          if (lines.length * fs * 1.25 <= 196) break;
+        }
+        lines.slice(0, Math.floor(196 / (fs * 1.25))).forEach((ln, i) => g.fillText(ln, 96, 300 + fs * 0.6 + i * fs * 1.25));
         list.slice(0, 3).forEach(([k, id], i) => {
           const cx = CW - 160 - (list.length - 1 - i) * 190, cy = 334 + Math.sin(tt * 2 + i) * 6;
           g.save(); g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, cx - 88, 214, 176, 230, 20); g.fill(); g.restore();
-          const it = k === 'boots' ? st.shopBoots.find((b) => b.id === id) : k === 'hats' ? st.shopHats.find((h) => h.id === id) : st.shopBalls.find((b) => b.id === id);
-          if (k === 'boots') drawBootIcon(g, it, cx, cy - 10, 170); else if (k === 'hats') drawHatIcon(g, id, cx, cy - 10, 150); else drawBallIcon(g, it, cx, cy - 10, 50);
+          if (k === 'coins') {   // a big gold coin
+            g.save(); g.fillStyle = '#facc15'; g.strokeStyle = '#a16207'; g.lineWidth = 6; g.beginPath(); g.arc(cx, cy - 10, 54, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = '#a16207'; g.font = '900 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('C', cx, cy - 8); g.restore();
+            textFit(`${id} coins`, cx, 424, 160, 20, '#fff', 'center', '800'); return;
+          }
+          const it = k === 'boots' ? st.shopBoots.find((b) => b.id === id) : k === 'hats' ? st.shopHats.find((h) => h.id === id) : k === 'gloves' ? st.shopGloves.find((x) => x.id === id) : st.shopBalls.find((b) => b.id === id);
+          if (k === 'boots') drawBootIcon(g, it, cx, cy - 10, 170); else if (k === 'hats') drawHatIcon(g, id, cx, cy - 10, 150); else if (k === 'gloves') drawGloveIcon(g, it, cx, cy - 10, 150); else drawBallIcon(g, it, cx, cy - 10, 50);
           textFit(it ? it.name : id, cx, 424, 160, 20, '#fff', 'center', '800');
         });
-        text('Added to your Locker (boots, balls and hats)', 96, 518, 20, '#93c5fd', 'left', '600');
+        text(gf.coins > 0 && list[0][0] !== 'coins' ? `Added to your Locker  ·  +${gf.coins} coins` : gf.coins > 0 ? 'Added to your coins' : 'Added to your Locker (boots, balls, hats and gloves)', 96, 518, 20, gf.coins > 0 ? '#fde68a' : '#93c5fd', 'left', '700');
         btn('Wear them now', CW - 56 - 320, CH - 104, 320, 72, () => { A.closeGift(true); this.go('main'); }, { primary: true, size: 28 });
         btn('Thanks!', CW - 56 - 320 - 236, CH - 104, 220, 72, () => { A.closeGift(false); this.go('main'); }, { size: 28 });
       }

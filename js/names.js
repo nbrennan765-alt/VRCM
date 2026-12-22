@@ -54,3 +54,13 @@ export function checkName(input) {
   if (blocked(name)) return { ok: false, reason: 'That name isn\'t allowed. Try another one' };
   return { ok: true, name };
 }
+
+// (0.8) gift messages: every word is checked (not the letters joined together,
+// so "hit the post" isn't caught by accident)
+export function checkMessage(input) {
+  const msg = String(input || '').replace(/\s+/g, ' ').trim();
+  if (!msg) return { ok: true, text: '' };
+  if (NUMBERS.some((n) => msg.toLowerCase().includes(n))) return { ok: false, reason: 'That message isn\'t allowed' };
+  for (const w of msg.split(' ')) if (blocked(w)) return { ok: false, reason: 'That message has a word that isn\'t allowed' };
+  return { ok: true, text: msg };
+}
