@@ -227,6 +227,7 @@ function pic(k, it) {
   if (k === 'boots') { const u = hx(it.upper), a = hx(it.accent), p = hx(it.panel), s = hx(it.plate);
     return `<svg viewBox="0 0 120 70"><path d="M10 44 Q12 22 34 20 L58 18 Q66 30 86 34 L104 38 Q114 42 112 50 L12 52 Z" fill="${u}" stroke="rgba(0,0,0,.35)" stroke-width="2"/><path d="M40 22 L56 20 Q60 28 66 31 L48 34 Z" fill="${p}"/><path d="M30 44 L84 38 M34 48 L92 42" stroke="${a}" stroke-width="4" stroke-linecap="round"/><rect x="10" y="50" width="104" height="7" rx="3" fill="${s}"/><circle cx="26" cy="60" r="3" fill="${s}"/><circle cx="60" cy="60" r="3" fill="${s}"/><circle cx="96" cy="60" r="3" fill="${s}"/></svg>`; }
   if (k === 'balls') { const id = 'g' + it.id;
+    if (it.blades) return `<svg viewBox="0 0 120 70"><circle cx="60" cy="35" r="30" fill="${it.base}"/><path d="M62 33 L88 14 L84 24 Z" fill="${it.blades[0]}"/><path d="M58 37 L36 58 L44 46 Z" fill="${it.blades[1]}"/><path d="M57 31 L34 16 L46 20 Z" fill="${it.blades[2]}"/></svg>`;
     return `<svg viewBox="0 0 120 70"><defs><radialGradient id="${id}" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></radialGradient></defs><circle cx="60" cy="35" r="30" fill="${it.base}"/><polygon points="60,24 71,32 67,45 53,45 49,32" fill="${it.panel}"/><path d="M60 24 L60 6 M71 32 L88 26 M67 45 L78 60 M53 45 L42 60 M49 32 L32 26" stroke="${it.seam}" stroke-width="3"/><circle cx="60" cy="35" r="30" fill="url(#${id})"/></svg>`; }
   if (k === 'hats') { const [a, b, c] = HAT_COLS[it.id] || ['#64748b', '#94a3b8', '#334155'];
     return `<svg viewBox="0 0 120 70"><ellipse cx="60" cy="52" rx="50" ry="11" fill="${c}"/><path d="M28 50 Q30 14 60 12 Q90 14 92 50 Z" fill="${a}"/><circle cx="46" cy="30" r="7" fill="${b}"/><circle cx="70" cy="22" r="6" fill="${c}"/><circle cx="76" cy="40" r="7" fill="${b}"/><circle cx="52" cy="44" r="5" fill="${c}"/><path d="M28 50 Q60 58 92 50" stroke="rgba(0,0,0,.3)" stroke-width="3" fill="none"/></svg>`; }
@@ -261,7 +262,7 @@ const r3ready = (async () => {
       const holder = new THREE.Group(), m = new THREE.Group(); holder.add(m);
       let obj;
       if (k === 'boots') { obj = bootModel(it); obj.scale.x = -1; obj.rotation.y = 1.87; }        // a left boot: toe left, outside facing you
-      else if (k === 'balls') { obj = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 32), new THREE.MeshStandardMaterial({ map: makeBallTexture(it.base, it.panel, it.seam, it.accent, it.pattern), roughness: 0.42, envMapIntensity: 1.1 })); obj.rotation.set(0.4, -0.6, 0); }
+      else if (k === 'balls') { obj = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 32), new THREE.MeshStandardMaterial({ map: makeBallTexture(it.base, it.panel, it.seam, it.accent, it.pattern, it.blades), roughness: 0.42, envMapIntensity: 1.1 })); obj.rotation.set(0.4, -0.6, 0); }
       else if (k === 'hats') { obj = makeHat(it.id); obj.rotation.set(0.28, -0.5, 0); }
       else { obj = new THREE.Group(); const gl = makeGlove('right', it); gl.rotation.y = -Math.PI / 2; obj.add(gl); obj.rotation.z = 1.3; }   // back of the hand, fingers up
       m.add(obj); m.updateMatrixWorld(true);

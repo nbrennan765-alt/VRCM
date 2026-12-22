@@ -108,13 +108,26 @@ function drawBallIcon(g, b, cx, cy, r) {
   g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.clip();
   g.fillStyle = b.base; g.fillRect(cx - r, cy - r, r * 2, r * 2);
   if (b.pattern === 'ogcamo') { g.beginPath(); g.rect(cx - r, cy - r, r * 2, r * 2); camoFill(g, cx - r, cy - r, r * 2, r * 2, 9); }
+  if (b.pattern === 'blades') {   // white ball, three swirling blades (dark, mid, light)
+    for (let k = 0; k < 3; k++) {
+      const a = k * Math.PI * 2 / 3 - 0.3, A = (u, w) => [cx + (Math.cos(a) * u - Math.sin(a) * w) * r, cy + (Math.sin(a) * u + Math.cos(a) * w) * r];
+      [[0, [0.12, 0, 1.0, -0.04, 0.84, 0.26]], [1, [0.4, 0.27, 1.02, 0.16, 0.96, 0.4]], [2, [0.56, 0.42, 1.0, 0.42, 0.94, 0.52]]].forEach(([ci, t]) => {
+        g.fillStyle = b.blades[ci]; g.beginPath(); g.moveTo(...A(t[0], t[1])); g.lineTo(...A(t[2], t[3])); g.lineTo(...A(t[4], t[5])); g.closePath(); g.fill();
+      });
+    }
+    g.strokeStyle = b.seam; g.lineWidth = Math.max(1, r * 0.04); g.beginPath();
+    for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; g.lineTo(cx + Math.cos(a) * r * 0.42, cy + Math.sin(a) * r * 0.42); }
+    g.closePath(); g.stroke();
+  }
   const spot = (x, y, rr, col) => {
     g.fillStyle = col; g.beginPath();
     for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
     g.closePath(); g.fill();
   };
-  spot(cx, cy, r * 0.3, b.panel);
-  for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; spot(cx + Math.cos(a) * r * 0.85, cy + Math.sin(a) * r * 0.85, r * 0.26, b.panel); }
+  if (b.pattern !== 'blades') {
+    spot(cx, cy, r * 0.3, b.panel);
+    for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; spot(cx + Math.cos(a) * r * 0.85, cy + Math.sin(a) * r * 0.85, r * 0.26, b.panel); }
+  }
   if (b.accent) for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + (k + 0.5) * Math.PI * 2 / 5; spot(cx + Math.cos(a) * r * 0.55, cy + Math.sin(a) * r * 0.55, r * 0.13, b.accent); }
   const sh = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
   sh.addColorStop(0, 'rgba(255,255,255,0.35)'); sh.addColorStop(0.6, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.45)');

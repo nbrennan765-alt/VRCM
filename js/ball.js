@@ -63,7 +63,7 @@ export class Ball {
     this.styleId = style;
     const old = this.mesh.material.map;
     const b = style === 'orange' ? { base: '#f97316', panel: '#1c1c1c', seam: '#7c2d12' } : ballById(style);
-    this.mesh.material.map = makeBallTexture(b.base, b.panel, b.seam, b.accent, b.pattern);
+    this.mesh.material.map = makeBallTexture(b.base, b.panel, b.seam, b.accent, b.pattern, b.blades);
     this.mesh.material.needsUpdate = true;
     if (old) old.dispose();
   }
@@ -289,7 +289,53 @@ export const BALLS = [
 export const ALL_BALLS = [...BALLS, ...SHOP_BALLS];
 export const ballById = (id) => ALL_BALLS.find((b) => b.id === id) || BALLS[0];
 
-export function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9ca3af', accent = null, pattern = null) {
+// (0.8) BLADES: all-white panels with sharp painted blades swirling round the ball, in 4 groups
+// (one round each corner of a pyramid, so they're spread evenly). cols = [dark, mid, light].
+// Each group has 3 arms; each arm = a long dark blade, a mid-colour stroke beside it and a thin
+// light sliver. Edges are a little rough, like paint, and the seams still cross over the blades.
+function bladePainter(cols) {
+  const rgb = cols.map((h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
+  const norm = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const groups = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]].map((c, gi) => {
+    c = norm(c); const e1 = norm(cross(c, Math.abs(c[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), e2 = cross(c, e1);
+    return { c, e1, e2, off: gi * 0.7 };
+  });
+  // one arm, in arm space (u = out from the centre, w = across): [colour, triangle]
+  // (each stroke is a 4-corner blade: a sharp point near the middle, cut at an angle at the outer end)
+  const ARM = [[0, [0.08, 0.0, 1.44, -0.16, 1.3, 0.22, 0.85, 0.25]], [1, [0.3, 0.31, 1.42, 0.26, 1.26, 0.58, 0.92, 0.58]], [2, [0.58, 0.65, 1.38, 0.63, 1.22, 0.88, 1.0, 0.86]]];
+  const inTri = (x, y, t) => {   // inside a convex shape (corners in order)
+    let pos = false, neg = false;
+    for (let i = 0; i < t.length; i += 2) {
+      const ax = t[i], ay = t[i + 1], bx = t[(i + 2) % t.length], by = t[(i + 3) % t.length];
+      const d = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+      if (d > 0) pos = true; else if (d < 0) neg = true;
+      if (pos && neg) return false;
+    }
+    return true;
+  };
+  return (vx, vy, vz) => {
+    for (const G of groups) {
+      const dc = vx * G.c[0] + vy * G.c[1] + vz * G.c[2];
+      if (dc < 0.5) continue;
+      let px = (vx * G.e1[0] + vy * G.e1[1] + vz * G.e1[2]) / dc, py = (vx * G.e2[0] + vy * G.e2[1] + vz * G.e2[2]) / dc;
+      px += 0.005 * Math.sin(91 * vx + 37 * vy); py += 0.005 * Math.sin(87 * vz + 43 * vx);   // edges a tiny bit painted
+      for (let a = 0; a < 3; a++) {
+        const ang = G.off + a * Math.PI * 2 / 3, ca = Math.cos(ang), sa = Math.sin(ang);
+        const u = px * ca + py * sa, w = -px * sa + py * ca;
+        if (u < 0.05 || u > 1.45) continue;
+        for (const [ci, t] of ARM) if (inTri(u, w, t)) {
+          // brush marks: the outer end of the light stroke frays a little
+          if (ci === 2 && u > 1.15 && Math.sin(w * 90 + u * 4) > 0.7 - (u - 1.15) * 2) return null;
+          return rgb[ci];
+        }
+      }
+    }
+    return null;
+  };
+}
+
+export function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9ca3af', accent = null, pattern = null, blades = null) {
   const W = 1024, H = 512, c = document.createElement('canvas'); // 2K-class ball texture
   c.width = W; c.height = H;
   const g = c.getContext('2d'), img = g.createImageData(W, H), d = img.data;
@@ -306,6 +352,7 @@ export function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9c
   const cB = hexRGB(base), cP = hexRGB(panel), cS = hexRGB(seam), cA = accent ? hexRGB(accent) : cB;
   // OG ball: the white panels become OG camo (same colours as the OG hat)
   const camo = pattern === 'ogcamo' ? camoCanvas(W, H, ['#141414', '#4b4b4b', '#e9e9e9', '#c8101b'], 23).g.getImageData(0, 0, W, H).data : null;
+  const blade = pattern === 'blades' && blades ? bladePainter(blades) : null;
   for (let y = 0; y < H; y++) {
     const th = ((y + 0.5) / H) * Math.PI, st = Math.sin(th), ct = Math.cos(th);
     for (let x = 0; x < W; x++) {
@@ -318,8 +365,10 @@ export function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9c
       }
       let col = isP === 1 ? cP : isP === 2 ? cA : cB;
       if (camo && isP !== 1) { const k = (y * W + x) * 4; col = [camo[k], camo[k + 1], camo[k + 2]]; }
-      if (b1 - b2 < 0.012) col = cS;                 // seam between panels
-      const shade = 0.94 + 0.06 * Math.min(1, (b1 - b2) * 20); // slight puffiness in each panel
+      if (blade) { const bc = blade(vx, vy, vz); if (bc) col = bc; }
+      if (b1 - b2 < (blade ? 0.007 : 0.012)) col = cS;   // seam between panels (thinner on the blade balls)
+      let shade = 0.94 + 0.06 * Math.min(1, (b1 - b2) * 20); // slight puffiness in each panel
+      if (blade) shade *= 0.965 + 0.035 * Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453 % 1);   // leather grain
       const i = (y * W + x) * 4;
       d[i] = col[0] * shade; d[i + 1] = col[1] * shade; d[i + 2] = col[2] * shade; d[i + 3] = 255;
     }

@@ -44,6 +44,11 @@ export const SHOP_BALLS = [
   { id: 'ruby', name: 'Ruby', desc: 'White & ruby red', price: 500, base: '#f8fafc', panel: '#be123c', seam: '#881337', accent: '#fda4af' },
   { id: 'ocean', name: 'Ocean', desc: 'Sea blue', price: 550, base: '#0ea5e9', panel: '#0c4a6e', seam: '#082f49', accent: '#7dd3fc' },
   { id: 'sunsetball', name: 'Sunset', desc: 'Orange, pink & gold', price: 600, base: '#fb923c', panel: '#db2777', seam: '#7c2d12', accent: '#fde047' },
+  // GIFT ONLY for now (send them from the Helper Dashboard): white match balls with painted blades
+  { id: 'blueblade', name: 'Blue Blade', desc: 'White, navy & sky blue', price: 600, giftOnly: true, base: '#f3f3f1', panel: '#f3f3f1', seam: '#cfd1d5',
+    pattern: 'blades', blades: ['#0b1d4a', '#1d4ed8', '#38bdf8'] },
+  { id: 'redblade', name: 'Red Blade', desc: 'White, red & black', price: 600, giftOnly: true, base: '#f3f3f1', panel: '#f3f3f1', seam: '#cfd1d5',
+    pattern: 'blades', blades: ['#111111', '#dc2626', '#9ca3af'] },
   // OG Bundle only (not sold for coins)
   { id: 'ogball', name: 'OG Ball', desc: 'OG camo · red', bundle: 'og', base: '#e9e9e9', panel: '#c8101b', seam: '#141414', pattern: 'ogcamo' },
 ];
