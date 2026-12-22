@@ -3,7 +3,8 @@
 // they still use buildPlayer() in match.js, unchanged.
 // Style like VR football games (VRFS): a dark smooth "mannequin" head with
 // goggles over the eyes and a strap round the back, a T-shirt with short
-// sleeves and NO ARMS, shorts, and long socks down into the boots.
+// sleeves and NO ARMS, shorts, and floating legs (a long sock up from each boot,
+// not joined to the body).
 // VRCM's own version: a single wrap-round goggle lens in VRCM colours
 // (cyan → violet) with a yellow VRCM clip on the strap, the player's NAME +
 // NUMBER on the back of the shirt, a VRCM crest on the chest and trim on the
@@ -28,6 +29,9 @@ const TORSO_GEO = new THREE.LatheGeometry([
 ], 44);
 // shorts: round the hips (the legs of the shorts come with the legs)
 const SHORTS_GEO = new THREE.LatheGeometry([V2(0.152, 1.0), V2(0.16, 0.95), V2(0.168, 0.88), V2(0.172, 0.82), V2(0.165, 0.79)], 36);
+// the two legs of the shorts (the legs themselves float under them, like VRFS)
+const SHORTS_LEG_GEO = new THREE.CylinderGeometry(0.082, 0.09, 0.17, 20);
+const LEG_HOLE_GEO = new THREE.CircleGeometry(0.084, 20); LEG_HOLE_GEO.rotateX(Math.PI / 2); LEG_HOLE_GEO.translate(0, -0.084, 0);
 // short sleeve: an open tube a bit wider at the bottom (DoubleSide so you see the inside of the sleeve)
 const SLEEVE_GEO = new THREE.CylinderGeometry(0.066, 0.078, 0.2, 22, 1, true);
 SLEEVE_GEO.translate(0, -0.1, 0);                 // top of the sleeve at the shoulder
@@ -135,6 +139,10 @@ export function buildOnlineAvatar(kit, opts = {}) {
 
   const torso = new THREE.Mesh(TORSO_GEO, shirtMat); torso.scale.z = 0.62; root.add(torso);
   const shorts = new THREE.Mesh(SHORTS_GEO, shortsMat); shorts.scale.z = 0.7; root.add(shorts);
+  for (const s of [1, -1]) {
+    const leg = new THREE.Mesh(SHORTS_LEG_GEO, shortsMat); leg.position.set(s * 0.092, 0.75, 0); leg.rotation.z = s * 0.06; root.add(leg);
+    const hole = new THREE.Mesh(LEG_HOLE_GEO, DARK_MAT); hole.position.copy(leg.position); hole.rotation.z = leg.rotation.z; root.add(hole);
+  }
   // short sleeves, hanging a little out from the shoulders — no arms inside
   for (const s of [1, -1]) {
     const sl = new THREE.Group(); sl.position.set(s * 0.165, 1.5, -0.005); sl.rotation.z = s * 0.38; sl.scale.z = 0.92;

@@ -5,8 +5,8 @@
 // name + number on the back — NOT the AI footballer model (AI players are
 // unchanged). Head turns where they look, body follows where they face, and
 // their BOOTS + LEGS move exactly like their controllers (boot position and
-// rotation are sent ~20× a second and smoothed). Long socks come out of the
-// boots (legrig.js). Name + player ID float above their head. Kit = team colours.
+// rotation are sent ~20× a second and smoothed). The legs float like VRFS: a
+// long sock up from each boot, not joined to the body (legrig.js). Name + player ID float above their head. Kit = team colours.
 // The Hub mirror uses this too, so you see yourself the way others see you.
 // ============================================================
 import * as THREE from 'three';
@@ -95,7 +95,7 @@ export class RemotePlayer {
       paintBoot(b, design ? design.upper : BOOT_COLS[look.boot ?? 0] ?? BOOT_COLS[0], design || {});
       b.userData.glow.visible = false; this.group.add(b);
     }
-    this.legs = new LegRig({ sock: sockHex, shorts: kit.shorts, skin: SKIN_DARK });
+    this.legs = new LegRig({ sock: sockHex, shorts: kit.shorts, skin: SKIN_DARK, firstPerson: true });   // (0.8: floating legs like VRFS — boot + sock only, NOT joined to the body)
     this.group.add(this.legs.group);
     this.tag = nameTag(look.name || 'Player', look.pid || '', kit.css || '#93c5fd', !!look.nb);   // (nb: they turned their badge off)
     this.group.add(this.tag);
