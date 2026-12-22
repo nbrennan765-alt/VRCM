@@ -95,36 +95,52 @@ export const HAT_STYLES = {
 const hatPattern = (st, w, h, seed) => st.splatter ? splatterCanvas(w, h, st.splatter, seed) : camoCanvas(w, h, st.camo, seed);
 
 // 3D bucket hat (about head size: 0.2 m across the crown)
+// (0.8) nicer: one soft rounded crown (no flat lid), stitched panel seams, a curved brim with
+// rows of stitching, two little metal air-holes on the sides — and the LOGO REALLY ON THE FRONT
+// (+z, the way the player faces; it used to sit on the side).
+// The crown picture: u = 0.5 is the FRONT (the lathe starts at the back), v = brim → top.
+const HAT_CROWN = (() => {
+  const pts = [];
+  for (let i = 0; i <= 8; i++) { const t = i / 8; pts.push(new THREE.Vector2(0.104 - 0.012 * t - 0.004 * t * t, 0.085 * t)); }   // the sides, narrowing a little
+  for (const [r, y] of [[0.082, 0.097], [0.058, 0.104], [0.028, 0.108], [0.0001, 0.109]]) pts.push(new THREE.Vector2(r, y));   // a soft rounded top
+  return new THREE.LatheGeometry(pts, 44, Math.PI);
+})();
+const HAT_BRIM = new THREE.LatheGeometry([[0.1035, 0.002], [0.122, -0.012], [0.142, -0.026], [0.16, -0.038], [0.172, -0.047]].map(([r, y]) => new THREE.Vector2(r, y)), 48, Math.PI);
+const HAT_EDGE = new THREE.TorusGeometry(0.172, 0.0055, 6, 48);
+const HAT_EYELET = new THREE.TorusGeometry(0.0055, 0.0018, 5, 12);
 export function makeHat(id = 'og') {
   const st = HAT_STYLES[id] || HAT_STYLES.og;
   const grp = new THREE.Group();
-  // crown texture: camo with the logo on the front
+  // crown: the pattern + panel seams + a stitched band near the brim + the logo on the FRONT
   const { c: cc, g: cg } = hatPattern(st, 1024, 256, 11);
-  if (st.logo) drawOG(cg, 768, 140, 1.05);           // u = 0.75 → faces the front (+z)
-  if (st.crown) drawCrownPatch(cg, 768, 132, 62, 0.65);   // (drawn narrower: the picture is stretched round the hat)
+  cg.strokeStyle = 'rgba(0,0,0,0.22)'; cg.lineWidth = 2;
+  for (let i = 0; i < 6; i++) { const x = (i + 0.5) * 1024 / 6; cg.beginPath(); cg.moveTo(x, 0); cg.lineTo(x, 256); cg.stroke(); }   // panel seams
+  cg.setLineDash([6, 5]); cg.strokeStyle = 'rgba(255,255,255,0.28)'; cg.lineWidth = 1.5;
+  for (const y of [236, 246]) { cg.beginPath(); cg.moveTo(0, y); cg.lineTo(1024, y); cg.stroke(); }   // stitching just above the brim
+  cg.setLineDash([]);
+  const sh = cg.createLinearGradient(0, 0, 0, 256); sh.addColorStop(0, 'rgba(255,255,255,0.08)'); sh.addColorStop(0.7, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.18)');
+  cg.fillStyle = sh; cg.fillRect(0, 0, 1024, 256);
+  if (st.logo) { cg.save(); cg.translate(512, 150); cg.scale(0.72, 1); drawOG(cg, 0, 0, 1.05); cg.restore(); }   // (narrower: stretched round the hat)
+  if (st.crown) drawCrownPatch(cg, 512, 150, 58, 0.65);   // (drawn narrower: the picture is stretched round the hat)
   const ct = new THREE.CanvasTexture(cc); ct.colorSpace = THREE.SRGBColorSpace; ct.anisotropy = 8;
+  // brim: the pattern + rows of stitching round it
   const { c: bc, g: bg } = hatPattern(st, 1024, 128, 29);
-  if (st.edge) { bg.strokeStyle = 'rgba(124,58,237,0.55)'; bg.lineWidth = 1.5; for (let y = 14; y < 128; y += 16) { bg.beginPath(); bg.moveTo(0, y); bg.lineTo(1024, y); bg.stroke(); } }   // stitch rings
+  bg.setLineDash([7, 5]); bg.strokeStyle = st.edge ? 'rgba(124,58,237,0.7)' : 'rgba(255,255,255,0.3)'; bg.lineWidth = 1.6;
+  for (let y = 16; y < 128; y += 22) { bg.beginPath(); bg.moveTo(0, y); bg.lineTo(1024, y); bg.stroke(); }
+  bg.setLineDash([]);
   const bt = new THREE.CanvasTexture(bc); bt.colorSpace = THREE.SRGBColorSpace; bt.anisotropy = 8;
-  const crownMat = new THREE.MeshStandardMaterial({ map: ct, roughness: 0.9 });
-  const brimMat = new THREE.MeshStandardMaterial({ map: bt, roughness: 0.9, side: THREE.DoubleSide });
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.104, 0.1, 40, 1, true), crownMat);
-  crown.position.y = 0.05; grp.add(crown);
-  let topMat = crownMat;
-  if (st.crown) {   // (crown hat: the top gets its own splatter, without the crown patch)
-    const tt = new THREE.CanvasTexture(hatPattern(st, 512, 512, 41).c); tt.colorSpace = THREE.SRGBColorSpace; tt.anisotropy = 8;
-    topMat = new THREE.MeshStandardMaterial({ map: tt, roughness: 0.9 });
+  const crownMat = new THREE.MeshStandardMaterial({ map: ct, roughness: 0.88, envMapIntensity: 0.4 });
+  const brimMat = new THREE.MeshStandardMaterial({ map: bt, roughness: 0.88, envMapIntensity: 0.4, side: THREE.DoubleSide });
+  grp.add(new THREE.Mesh(HAT_CROWN, crownMat));
+  grp.add(new THREE.Mesh(HAT_BRIM, brimMat));
+  const trim = new THREE.MeshStandardMaterial({ color: st.edge ?? 0x1a1a1a, roughness: 0.75 });
+  const edge = new THREE.Mesh(HAT_EDGE, trim); edge.rotation.x = Math.PI / 2; edge.position.y = -0.047; grp.add(edge);
+  // two metal air-holes on each side
+  const metal = new THREE.MeshStandardMaterial({ color: st.edge ?? 0xb8bec8, roughness: 0.35, metalness: 0.7 });
+  for (const s of [1, -1]) for (const dz of [-0.022, 0.022]) {
+    const e = new THREE.Mesh(HAT_EYELET, metal); const r = 0.0975;
+    e.position.set(s * Math.sqrt(r * r - dz * dz), 0.062, dz); e.lookAt(e.position.x * 2, 0.062, dz * 2); grp.add(e);
   }
-  const top = new THREE.Mesh(new THREE.CircleGeometry(0.092, 40), topMat);
-  top.rotation.x = -Math.PI / 2; top.position.y = 0.1; top.scale.set(1, 1, 1); grp.add(top);
-  // soft rounded top edge
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.008, 8, 40), crownMat);
-  rim.rotation.x = Math.PI / 2; rim.position.y = 0.098; grp.add(rim);
-  // sloping brim with a stitched edge
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.104, 0.17, 0.045, 48, 1, true), brimMat);
-  brim.position.y = -0.022; grp.add(brim);
-  const edge = new THREE.Mesh(new THREE.TorusGeometry(0.17, st.edge ? 0.0065 : 0.005, 6, 48), new THREE.MeshStandardMaterial({ color: st.edge ?? 0x1a1a1a, roughness: 0.8 }));
-  edge.rotation.x = Math.PI / 2; edge.position.y = -0.045; grp.add(edge);
   return grp;
 }
 

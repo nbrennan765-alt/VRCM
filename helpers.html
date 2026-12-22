@@ -263,7 +263,7 @@ const r3ready = (async () => {
       let obj;
       if (k === 'boots') { obj = bootModel(it); obj.scale.x = -1; obj.rotation.y = 1.87; }        // a left boot: toe left, outside facing you
       else if (k === 'balls') { obj = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 32), new THREE.MeshStandardMaterial({ map: makeBallTexture(it.base, it.panel, it.seam, it.accent, it.pattern, it.blades), roughness: 0.42, envMapIntensity: 1.1 })); obj.rotation.set(0.4, -0.6, 0); }
-      else if (k === 'hats') { obj = makeHat(it.id); obj.rotation.set(0.28, 1.1, 0); }   // the logo side toward you
+      else if (k === 'hats') { obj = makeHat(it.id); obj.rotation.set(0.28, -0.45, 0); }   // the front (logo) toward you
       else { obj = new THREE.Group(); const gl = makeGlove('right', it); gl.rotation.y = -Math.PI / 2; obj.add(gl); obj.rotation.z = 1.3; }   // back of the hand, fingers up
       m.add(obj); m.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(m), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
