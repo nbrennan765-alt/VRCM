@@ -16,6 +16,8 @@
 export const HELPERS = {
   // AJayy: signs in on the dashboard with the owner code (this is the matching public key, not the code)
   ded0ee463b665faed0e6a2cbd3eb1a79031fa96e9809aa2fbff46d8e83695e90: { name: 'AJayy', badge: 'owner', all: true, maxCoins: 50000 },
+  // Doxyy: helper (added 22 Dec 2026)
+  '9375179dd697cd4a9eef0298dd1acb66585fe7b4604414b0d73cddcbb1bce696': { name: 'Doxyy', maxCoins: 1000 },
 };
 export const GIFTS = [
   { id: 'a3-boost-1', to: 'A-3', from: 'AJayy', fromBadge: 'owner', message: 'Thank you for boosting, big junior!',
