@@ -141,6 +141,7 @@ export class Foot {
     const min = ball.r + r;
     if (d >= min || d < 1e-6) return 0;
     n.divideScalar(d);
+    const air = ball.pos.y > ball.r + 0.04, preVy = ball.vel.y;   // (0.8) ball off the grass: keepy-ups, volleys, cushioning a dropping ball
 
     // push the ball out of the boot
     ball.pos.copy(cp).addScaledVector(n, min + 0.001);
@@ -159,6 +160,12 @@ export class Foot {
     // (0.8) RISING SWING = LIFT: how much your boot is moving UP as it goes through the ball
     // (like getting your foot under it for a lofted pass or a chip). A flat swing stays low.
     const rise = rawSp > 0.5 ? THREE.MathUtils.smoothstep(rawRel.y / Math.max(0.5, Math.hypot(rawRel.x, rawRel.z)), 0.12, 0.75) : 0;
+    // (0.8) FLICK-UPS + KEEPY-UPS: a boot going mostly STRAIGHT UP under the ball (toe under a ball on
+    // the grass, or the laces under a dropping ball) pops it up — the quicker the lift, the higher.
+    // Kicks never count (they move forward a lot more than up), so shots and passes are unchanged.
+    const upSp = rawRel.y, hsp = Math.hypot(rawRel.x, rawRel.z), rawX = rawRel.x, rawZ = rawRel.z;   // (rawRel is a temp that gets reused below)
+    const lift = this.power || shin || upSp < 0.4 ? 0 : THREE.MathUtils.smoothstep(upSp, 0.5, 1.6) * THREE.MathUtils.smoothstep(upSp / Math.max(0.3, hsp), 0.7, 1.4) *
+      THREE.MathUtils.smoothstep(n.y, 0.08, 0.3) * (1 - THREE.MathUtils.smoothstep(hsp, 2.0, 3.5));
     // (0.8) REAL KICK PHYSICS: the ball only gets part of the boot's speed — a leg has a mass
     // (about 1.2 kg loose, 3 kg in a hard locked-ankle strike) and the ball 0.43 kg. The gains are
     // raised to match, so a full swing hits as hard as before, but medium swings are a bit gentler.
@@ -187,7 +194,10 @@ export class Foot {
     // (or scooping under it with the boot below the grass) is what lifts it: lofted passes, chips, lobs.
     const scoop = !this.power && !shin && this.center.y < 0.02 && n.y > 0.6; // toe under the ball, boot below the grass
     const flatUp = shin ? 0.25 : this.power ? 0.2 : THREE.MathUtils.lerp(0.1, 0.17, hard);
-    const maxUp = scoop ? Math.max(0.72, flatUp + 0.6 * rise) : flatUp + (shin ? 0 : 0.58 * rise);
+    let maxUp = scoop ? Math.max(0.72, flatUp + 0.6 * rise) : flatUp + (shin ? 0 : 0.58 * rise);
+    // (0.8) a ball in the air touched from below goes UP (keepy-ups, cushioning) — before, the cap turned
+    // that into a sideways shove. Hard volleys still stay low-ish like before.
+    if (air && !this.power) maxUp = THREE.MathUtils.lerp(1, maxUp, hard);
     nI.copy(n);
     if (nI.y > maxUp) { const hl = Math.hypot(nI.x, nI.z) || 1; const k = Math.sqrt(1 - maxUp * maxUp) / hl; nI.set(nI.x * k, maxUp, nI.z * k); }
     let vnI = vrel.dot(nI);
@@ -214,16 +224,28 @@ export class Foot {
     ball.spin.add(v1);
     const sw = ball.spin.length(); if (sw > 63) ball.spin.multiplyScalar(63 / sw);   // ~10 turns a second at most (a real top free kick)
 
+    if (lift > 0) {
+      // up: about 1.5 × how fast your boot goes up (hand 2 m/s ≈ knee high, 3 m/s ≈ chest high), better dribblers a bit more
+      const vyT = Math.min(6, upSp * F.swingGain * THREE.MathUtils.lerp(1.1, 1.3, drib));
+      if (ball.vel.y < vyT) ball.vel.y = THREE.MathUtils.lerp(ball.vel.y, vyT, lift);
+      // along: it follows your boot, plus a little pop off the toe — so it goes UP, not away
+      const nh = Math.hypot(n.x, n.z), pop = 0.3 / Math.max(nh, 0.3);
+      const tx = rigVel.x + rawX + n.x * pop, tz = rigVel.z + rawZ + n.z * pop, k = 0.85 * lift;
+      ball.vel.x += (tx - ball.vel.x) * k; ball.vel.z += (tz - ball.vel.z) * k;
+      ball.spin.multiplyScalar(1 - 0.7 * lift);   // a clean pop, no wild spin
+    }
+
     // DRIBBLING (VRFS-style close control): a soft touch while you run keeps the ball
     // just ahead of you instead of firing it away — its speed relative to you is capped,
     // it stays on the grass, and better dribblers keep it tighter. (0.8: fades out smoothly
     // as the touch gets firmer, instead of switching off all at once)
-    const dw = shin || this.power ? 0 : 1 - firm;
+    const dw = shin || this.power ? 0 : (1 - firm) * (1 - lift) * (air ? 0 : 1);
     if (dw > 0) {
       const maxRel = THREE.MathUtils.lerp(2.4, 1.3, drib);          // m/s faster than you, at most
       const rx = ball.vel.x - rigVel.x, rz = ball.vel.z - rigVel.z, rs = Math.hypot(rx, rz);
       if (rs > maxRel) { const k = THREE.MathUtils.lerp(rs, maxRel, dw) / rs; ball.vel.x = rigVel.x + rx * k; ball.vel.z = rigVel.z + rz * k; }
-      if (ball.vel.y > 0.6) ball.vel.y = THREE.MathUtils.lerp(ball.vel.y, 0.6, dw);   // no popping up on a dribble
+      const vyCap = Math.max(0.6, preVy);   // (a soft touch can't ADD pop — but it doesn't kill a flick already going up)
+      if (ball.vel.y > vyCap) ball.vel.y = THREE.MathUtils.lerp(ball.vel.y, vyCap, dw);   // no popping up on a dribble
       ball.spin.multiplyScalar(1 - 0.5 * dw);
       if (dw > 0.5) ball.dribbleT = 0.45;                            // brief "ball at your feet" grip (ball.js)
     }

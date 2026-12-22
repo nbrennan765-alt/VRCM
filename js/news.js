@@ -16,6 +16,7 @@ export const NEWS = [
       'MISS MATCHES: while you are injured, Play match becomes Skip match and the team plays without you · FC News tells you who is injured and when you are back',
       'FITNESS: every match costs fitness (the more you run, the more it costs) and rest brings it back · low fitness = slower, a shorter sprint and more injuries · your fitness is on the career screen',
       'BETTER KICKS: smoother power, so a slightly harder swing no longer flies into the stands · swing UP through the ball to lift it (lofted passes, chips, lobs) · flat strikes stay low · steadier curl off the inside of your boot · first touches bounce away less',
+      'FLICK-UPS + KEEPY-UPS: put your toe against the ball and lift your foot quickly to pop it up (the faster you lift, the higher) · lift your foot under a dropping ball to juggle it · rising volleys hit properly now',
       'NEW ONLINE PLAYER MODEL: other players online have a dark mannequin head with VRCM goggles, a T-shirt with short sleeves and no arms, and their name + number on the back · AI players look the same as before',
       'MIRROR REBUILT: sharp in the headset, shows your online player copying your head and feet, and costs less frame rate',
       '6-YARD BOX: at their goal kick, or while their keeper holds the ball, you can\'t go in their 6-yard box',
