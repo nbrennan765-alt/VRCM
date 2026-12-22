@@ -152,6 +152,22 @@ function drawStars(g, rating, x0, y, r) {
   }
 }
 
+// (0.8) a little stack of gold VRCM coins for the coin packs (more coins = taller stacks)
+function drawCoinStack(g, cx, cy, n) {
+  const stacks = Math.min(3, Math.ceil(n / 2)), per = Math.min(6, 2 + n);
+  for (let s = 0; s < stacks; s++) {
+    const sx = cx + (s - (stacks - 1) / 2) * 62, sy = cy + 40 - (s === 1 ? 10 : 0);
+    for (let k = 0; k < per - (s === 1 ? 0 : 1); k++) {
+      const y = sy - k * 11;
+      g.fillStyle = '#a16207'; g.beginPath(); g.ellipse(sx, y + 5, 30, 11, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#facc15'; g.beginPath(); g.ellipse(sx, y, 30, 11, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#ca8a04'; g.lineWidth = 2; g.beginPath(); g.ellipse(sx, y, 22, 7.5, 0, 0, Math.PI * 2); g.stroke();
+    }
+    const ty = sy - (per - (s === 1 ? 1 : 2)) * 11;
+    g.fillStyle = '#854d0e'; g.font = '900 13px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('V', sx, ty);
+  }
+}
+
 export class Menu {
   constructor(scene, actions) {
     this.actions = actions;
@@ -1215,14 +1231,39 @@ export class Menu {
     if (this.screen === 'shop') {
       // real-money bundles are hidden until real-money buying is switched on (PAYMENTS_ON in shop.js)
       const money = !!st.paymentsOn;
+      // (0.8) COIN PACKS: only when the Meta Horizon Store really sells them (billing.js) — otherwise no tab at all
+      const packs = st.coinPacks || [], coinsOn = packs.length > 0;
       title('VRCM Store', money ? 'Original VRCM boots, balls, hats, gloves & bundles' : 'Original VRCM boots, balls, hats & gloves');
       chip();
       let tab = this.shopTab || (money ? 'bundles' : 'boots');
       if (!money && tab === 'bundles') tab = 'boots';
-      [...(money ? [['bundles', 'Bundles']] : []), ['boots', 'Boots'], ['balls', 'Balls'], ['hats', 'Hats'], ['gloves', 'Gloves']].forEach(([id, nm], i) =>
-        btn(nm, 56 + i * 140, 168, 130, 56, () => { this.shopTab = id; this.shopMsg = ''; this.draw(); }, { selected: tab === id, size: 24 }));
-      if (this.shopMsg) text(this.shopMsg, CW - 60, 196, 21, this.shopMsgOk ? '#86efac' : '#fca5a5', 'right', '800');
-      if (tab === 'bundles') {
+      if (!coinsOn && tab === 'coins') tab = 'boots';
+      [...(coinsOn ? [['coins', 'Coins']] : []), ...(money ? [['bundles', 'Bundles']] : []), ['boots', 'Boots'], ['balls', 'Balls'], ['hats', 'Hats'], ['gloves', 'Gloves']].forEach(([id, nm], i) =>
+        btn(nm, 56 + i * (coinsOn ? 126 : 140), 168, coinsOn ? 116 : 130, 56, () => { this.shopTab = id; this.shopMsg = ''; this.draw(); }, { selected: tab === id, size: 24 }));
+      if (this.shopMsg && tab !== 'coins') text(this.shopMsg, CW - 60, 196, 21, this.shopMsgOk ? '#86efac' : '#fca5a5', 'right', '800');
+      if (tab === 'coins') {
+        const n = packs.length, gap = 24, w = Math.min(300, (CW - 112 - gap * (n - 1)) / n), x0 = (CW - (w * n + gap * (n - 1))) / 2, y = 248, h = 300;
+        packs.forEach((p, i) => {
+          const x = x0 + i * (w + gap);
+          btn('', x, y, w, h, () => {
+            if (this.coinBusy) return;
+            this.coinBusy = true; this.shopMsg = 'Opening the Meta Store…'; this.shopMsgOk = true; this.draw();
+            Promise.resolve(A.buyCoins(p.sku)).then((r) => {
+              this.coinBusy = false;
+              this.shopMsg = r.ok ? `+${r.coins.toLocaleString('en-GB')} coins · thank you!` : r.reason; this.shopMsgOk = r.ok;
+              this.draw();
+            });
+          }, { size: 1 });
+          drawCoinStack(g, x + w / 2, y + 104, 1 + i * 2);
+          text(`${p.coins.toLocaleString('en-GB')}`, x + w / 2, y + 196, 40, '#fde047', 'center', '900');
+          text('coins', x + w / 2, y + 226, 20, '#fef3c7', 'center', '700');
+          g.fillStyle = '#fde047'; round(g, x + 30, y + h - 62, w - 60, 46, 14); g.fill();
+          textFit(p.price || '', x + w / 2, y + h - 39, w - 80, 26, '#0a1f5c', 'center', '900');
+          if (p.tag) { g.fillStyle = i === n - 1 ? '#16a34a' : '#dc2626'; round(g, x + w - 134, y + 12, 122, 26, 8); g.fill(); text(p.tag, x + w - 73, y + 25, 13, '#fff', 'center', '900'); }
+        });
+        if (this.shopMsg) text(this.shopMsg, CW / 2, y + h + 28, 24, this.shopMsgOk ? '#86efac' : '#fca5a5', 'center', '800');
+        else text('Paid through the Meta Horizon Store · coins are added straight away', CW / 2, y + h + 28, 18, '#93c5fd', 'center', '500');
+      } else if (tab === 'bundles') {
         const B = st.bundles[0], owned = Object.entries(B.items).every(([k, ids]) => ids.every((id) => st.owned[k].includes(id)));
         const x = 56, y = 244, w = CW - 112, h = 300;
         btn('', x, y, w, h, () => { this.bundleId = B.id; this.go('bundle'); }, { size: 1 });

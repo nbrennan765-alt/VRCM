@@ -22,6 +22,7 @@ import { Online, REGIONS, MODES, defaultRegion } from './online.js';
 import { RemotePlayer } from './remote.js';
 import { Gloves } from './gloves.js';
 import { checkName } from './names.js';
+import { billing, initBilling, buyCoins } from './billing.js';
 import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, SHOP_GLOVES, gloveById, BUNDLES, PAYMENTS_ON, localCurrency, bootDesignById } from './shop.js';
 import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } from './ids.js';
 import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS, bubbleTexture, pushOutOfBox } from './match.js';
@@ -163,6 +164,19 @@ function dailyCoins() {
   try { if (menu.isOpen) menu.draw(); } catch (e) { /* menu not ready yet */ }
 }
 setTimeout(dailyCoins, 2500); setInterval(dailyCoins, 30000);
+// COIN PACKS (0.8): real-money coins through the Meta Horizon Store (billing.js). They only show when the
+// Store really sells them (Store install + Horizon Billing build + add-ons set up) — never pretend.
+setTimeout(() => initBilling({
+  paid: () => prefs.paidTokens || [],
+  grant: (coins, token) => {
+    prefs.paidTokens = [...(prefs.paidTokens || []), token].slice(-300);   // receipts already paid out (never twice)
+    prefs.coins += coins; savePrefs();
+    flash(`+${coins.toLocaleString('en-GB')} coins · thank you!`, '#facc15', 4);
+    try { if (menu.isOpen) menu.draw(); } catch (e) { /* menu not ready yet */ }
+  },
+  session: () => (renderer.xr.getSession && renderer.xr.getSession()) || null,
+  onReady: () => { try { if (menu.isOpen) menu.draw(); } catch (e) { /* menu not ready yet */ } },
+}).catch(() => {}), 1500);
 // GIFTS (0.7): items + a message from the owner for one player ID, given once
 // (0.8) + gifts sent from the Helper Dashboard (giftnet.js), checked every 2 minutes
 function giveGift(gf) {
@@ -254,7 +268,7 @@ const menu = new Menu(scene, {
     mapId: world.id, mapName: mapLabel(world.id),
     ball: prefs.ball, balls: [...BALLS, ...SHOP_BALLS.filter((b) => prefs.owned.balls.includes(b.id))], teams: TEAMS, name: prefs.name,
     coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, badge: badgeOf(prefs.owner ? OWNER_ID : prefs.playerId), badgeOn: prefs.showBadge !== false,
-    gift: prefs.giftShow && prefs.giftShow.length ? giftById(prefs.giftShow[0]) : null, idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, shopGloves: SHOP_GLOVES, glove: prefs.glove, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON,
+    gift: prefs.giftShow && prefs.giftShow.length ? giftById(prefs.giftShow[0]) : null, idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, shopGloves: SHOP_GLOVES, glove: prefs.glove, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON, coinPacks: billing.ready ? billing.packs() : [],
     levels: DIFFICULTY,
     loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
@@ -305,6 +319,7 @@ const menu = new Menu(scene, {
     return { ok: true };
   },
   // real-money bundles: payments are not switched on (no payment account yet), so never pretend
+  buyCoins: (sku) => buyCoins(sku),
   buyBundle: (id) => {
     const b = BUNDLES.find((x) => x.id === id);
     if (!b) return { ok: false, reason: 'Not found' };
