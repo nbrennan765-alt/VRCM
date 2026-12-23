@@ -56,8 +56,9 @@ function hi(w, h) {
 
 export function buildWorld(scene, mapId = 'starter', venue = null) {
   const arenaKey = mapId.startsWith('arena:') ? mapId.slice(6) : null;
-  const isRoom = !!(venue && venue.room), isMed = !!(venue && venue.medical);
-  if (isRoom) mapId = 'locker';
+  const isRoom = !!(venue && venue.room), isMed = !!(venue && venue.medical), isPress = !!(venue && venue.press);
+  if (isPress) mapId = 'press';
+  else if (isRoom) mapId = 'locker';
   else if (isMed) mapId = 'medical';
   else if (venue) mapId = 'home';
   else if (arenaKey && ARENAS[arenaKey]) { /* online cage */ }
@@ -67,7 +68,8 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
   const ctx = { group, colliders: [], screen: null, targets: [], updaters: [],
     walls: { x: L / 2 + 4, z: W / 2 + 4, h: 0.9 }, outOfPlay: true,
     crowdTex: [], crowd: 0, ballLights: [{ dir: new THREE.Vector3(0, 1, 0) }] };
-  if (isRoom) lockerRoom(scene, ctx, venue);
+  if (isPress) pressRoom(scene, ctx, venue);
+  else if (isRoom) lockerRoom(scene, ctx, venue);
   else if (isMed) medicalRoom(scene, ctx, venue);
   else if (venue) homeGround(scene, ctx, venue);
   else if (arenaKey && ARENAS[arenaKey]) cage(scene, ctx, ARENAS[arenaKey]);
@@ -102,7 +104,7 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     screen: ctx.screen || { show() {} }, walls: ctx.walls, outOfPlay: ctx.outOfPlay,
     ballStyle: ctx.ballStyle || 'classic', ballFeel: ctx.ballFeel || null,
     ballLights: ctx.ballLights, crowd: ctx.crowd, exposure: ctx.exposure || 1, store: ctx.store || null, mirror: ctx.mirror || null,
-    arena: ctx.arena || null, flare: ctx.flare || null, seats: ctx.seats || null, door: ctx.door || null,
+    arena: ctx.arena || null, flare: ctx.flare || null, seats: ctx.seats || null, door: ctx.door || null, press: ctx.press || null,
     hasAway: !!ctx.away, med: ctx.med || null,
     // where the away fans light their flares (west end, or the small side stand)
     awayFlare: ctx.away && ctx.awayFlareAt ? { at: ctx.awayFlareAt, along: ctx.awayAlong || new THREE.Vector3(1, 0, 0) } : ctx.away ? (ctx.awayFlare || ctx.flare) : null,
@@ -733,6 +735,122 @@ function cageGoal(group, x, side, gw, gh, gd) {
 // Room: 13 x 9 m, 3.5 m high. Pegs with hanging shirts on the long walls (yours in the middle
 // of the back wall), a tactics board on the west wall, the door to the pitch on the east wall.
 // ============================================================
+// ---------- PRESS ROOM (0.8) ----------
+// Before some career matches: you stand behind a table with microphones, in front of a club
+// backdrop; reporters sit in rows facing you, TV cameras at the back. Fictional papers only.
+function pressRoom(scene, ctx, venue) {
+  const g = ctx.group, P = venue.press, hx = 5.5, hz = 4.5, H = 3.4;
+  const [c1, c2] = P.colours;
+  scene.background = new THREE.Color(0x05070d);
+  scene.fog = new THREE.Fog(0x05070d, 60, 120);
+  g.add(new THREE.HemisphereLight(0xf8fbff, 0x2b2f3d, 1.3));
+  const key = new THREE.DirectionalLight(0xffffff, 1.15); key.position.set(0, 6, 3); g.add(key);
+  const props = new THREE.Group(); g.add(props); g.userData.scenery = props;   // (all merged into a few meshes)
+  const mat = (color, rough = 0.7, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+  const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return { c, g: c.getContext('2d') }; };
+  const box = (w, h, d, m, x, y, z, parent = props) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); parent.add(b); return b; };
+  const plane = (w, h, m, x, y, z, ry = 0, parent = props) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(x, y, z); p.rotation.y = ry; parent.add(p); return p; };
+  // floor: dark blue carpet
+  {
+    const { c, g: q } = cv(512, 512); q.fillStyle = '#111a33'; q.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 5000; i++) { q.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.15)'; q.fillRect(Math.random() * 512, Math.random() * 512, 2, 2); }
+    const t = canvasTex(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4);
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2, hz * 2), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 })); f.rotation.x = -Math.PI / 2; props.add(f);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2, hz * 2), mat(0x0b1020, 0.9)); ceil.rotation.x = Math.PI / 2; ceil.position.y = H; props.add(ceil);
+    const lamp = new THREE.MeshBasicMaterial({ color: 0xfefce8 });
+    for (const x of [-3, 0, 3]) for (const z of [-2.5, 0.5, 3]) { const l = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.5), lamp); l.rotation.x = Math.PI / 2; l.position.set(x, H - 0.01, z); props.add(l); }
+  }
+  // walls: navy, with a thin club-colour stripe and "PRESS ROOM" on the side walls
+  {
+    const wall = mat(0x16213e, 0.85), stripe = mat(c1, 0.6);
+    plane(hx * 2, H, wall, 0, H / 2, hz, Math.PI); plane(hz * 2, H, wall, -hx, H / 2, 0, Math.PI / 2); plane(hz * 2, H, wall, hx, H / 2, 0, -Math.PI / 2);
+    plane(hx * 2, H, wall, 0, H / 2, -hz);
+    for (const sx of [-1, 1]) box(0.02, 0.12, hz * 2, stripe, sx * (hx - 0.02), 1.15, 0);
+    box(hx * 2, 0.12, 0.02, stripe, 0, 1.15, hz - 0.02);
+    const { c, g: q } = cv(1024, 160);
+    q.fillStyle = 'rgba(0,0,0,0)'; q.clearRect(0, 0, 1024, 160); q.fillStyle = '#e2e8f0'; q.font = '900 96px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('PRESS ROOM', 512, 84);
+    const sign = new THREE.MeshBasicMaterial({ map: canvasTex(c), transparent: true });
+    plane(3.2, 0.5, sign, -hx + 0.03, 2.4, 0.5, Math.PI / 2); plane(3.2, 0.5, sign, hx - 0.03, 2.4, 0.5, -Math.PI / 2);
+  }
+  // the BACKDROP behind you: club badge + VRCM, over and over (a "step and repeat" board)
+  {
+    const TW = 256, TH = 200, cols = 8, rows = 4, { c, g: q } = cv(TW * cols, TH * rows);
+    q.fillStyle = '#f8fafc'; q.fillRect(0, 0, c.width, c.height);
+    for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
+      const x = k * TW, y = r * TH, club = (k + r) % 2 === 0;
+      if (club) q.drawImage(P.badge, x + TW / 2 - 70, y + TH / 2 - 70, 140, 140);
+      else { q.fillStyle = c1; q.font = '900 64px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('VRCM', x + TW / 2, y + TH / 2 - 10); q.fillStyle = '#334155'; q.font = '700 22px sans-serif'; q.fillText('CAREER MODE', x + TW / 2, y + TH / 2 + 34); }
+    }
+    q.fillStyle = c1; q.fillRect(0, c.height - 14, c.width, 14);
+    plane(7.2, 2.8, new THREE.MeshBasicMaterial({ map: canvasTex(c) }), 0, 1.5, -hz + 0.06);
+  }
+  // the TABLE in front of you: club-colour front with the badge and name, microphones, your name card, water
+  const tz = -2.25, tw = 3.2, th = 0.78, td = 0.7;
+  {
+    box(tw, 0.05, td, mat(0x0f172a, 0.4), 0, th, tz);
+    const { c, g: q } = cv(1280, 300);
+    q.fillStyle = c1; q.fillRect(0, 0, 1280, 300); q.fillStyle = c2; q.fillRect(0, 0, 1280, 18); q.fillRect(0, 282, 1280, 18);
+    q.drawImage(P.badge, 70, 40, 220, 220);
+    q.fillStyle = '#fff'; q.font = '900 84px sans-serif'; q.textAlign = 'left'; q.textBaseline = 'middle'; q.fillText(P.clubName.toUpperCase(), 330, 130, 900);
+    q.font = '700 46px sans-serif'; q.fillStyle = 'rgba(255,255,255,0.85)'; q.fillText('PRESS CONFERENCE', 332, 214);
+    plane(tw, th - 0.02, new THREE.MeshBasicMaterial({ map: canvasTex(c) }), 0, (th - 0.02) / 2, tz + td / 2 + 0.002, 0);
+    for (const sx of [-1, 1]) box(0.04, th, td, mat(0x0f172a, 0.5), sx * (tw / 2 - 0.02), th / 2, tz);
+    // name card (facing the reporters) with your name
+    const { c: nc, g: n } = cv(512, 128); n.fillStyle = '#fff'; n.fillRect(0, 0, 512, 128); n.fillStyle = '#0f172a'; n.font = '900 64px sans-serif'; n.textAlign = 'center'; n.textBaseline = 'middle'; n.fillText(P.you, 256, 68, 480);
+    const card = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.11), new THREE.MeshBasicMaterial({ map: canvasTex(nc) }));
+    card.position.set(0, th + 0.085, tz + 0.18); card.rotation.x = -0.25; props.add(card);
+    box(0.42, 0.11, 0.004, mat(0xe5e7eb, 0.6), 0, th + 0.085, tz + 0.16).rotation.x = 0.25;
+    // two microphones on little stands, pointing at you
+    const black = mat(0x111827, 0.4, 0.3), foam = mat(c1, 0.9);
+    for (const sx of [-0.16, 0.16]) {
+      box(0.09, 0.015, 0.09, black, sx, th + 0.03, tz + 0.02);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.3, 6), black); arm.position.set(sx, th + 0.17, tz - 0.04); arm.rotation.x = -0.6; props.add(arm);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), foam); head.scale.set(1, 1, 1.5); head.position.set(sx * 0.8, th + 0.3, tz - 0.13); props.add(head);
+    }
+    // a water bottle and a glass
+    const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.22, 10), new THREE.MeshStandardMaterial({ color: 0x93c5fd, roughness: 0.15, transparent: true, opacity: 0.55 }));
+    bottle.position.set(0.95, th + 0.13, tz - 0.05); props.add(bottle);
+    box(0.045, 0.03, 0.045, mat(c1, 0.5), 0.95, th + 0.255, tz - 0.05);
+  }
+  // CHAIRS for the reporters (3 rows), facing you
+  const seats = [];
+  {
+    const seatMat = mat(0x334155, 0.7), legMat = mat(0x0f172a, 0.5);
+    const rows = [[-0.3, [-1.95, -0.65, 0.65, 1.95]], [1.05, [-2.6, -1.3, 0, 1.3, 2.6]], [2.4, [-1.95, -0.65, 0.65, 1.95]]];
+    for (const [z, xs] of rows) for (const x of xs) {
+      box(0.5, 0.06, 0.48, seatMat, x, 0.46, z); box(0.5, 0.5, 0.06, seatMat, x, 0.74, z + 0.24);
+      for (const lx of [-0.21, 0.21]) for (const lz of [-0.2, 0.2]) box(0.03, 0.46, 0.03, legMat, x + lx, 0.23, z + lz);
+      seats.push({ x, z });
+    }
+  }
+  // two TV CAMERAS on tripods at the back
+  {
+    const black = mat(0x111827, 0.5, 0.2), grey = mat(0x475569, 0.5, 0.4), red = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    for (const x of [-3.6, 3.6]) {
+      const cam = new THREE.Group(); cam.position.set(x, 0, 3.7); cam.rotation.y = Math.PI + Math.atan2(x, 3.7 - tz) * 1; props.add(cam);
+      for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3, leg = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.5, 5), grey); leg.position.set(Math.cos(a) * 0.25, 0.72, Math.sin(a) * 0.25); leg.rotation.set(Math.sin(a) * 0.33, 0, -Math.cos(a) * 0.33); cam.add(leg); }
+      box(0.22, 0.26, 0.5, black, 0, 1.6, 0, cam);
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.22, 12), black); lens.rotation.x = Math.PI / 2; lens.position.set(0, 1.6, 0.34); cam.add(lens);
+      const tally = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), red); tally.position.set(0, 1.76, 0.2); cam.add(tally);
+    }
+  }
+  // camera FLASHES (main.js pops them now and then)
+  const flashes = [];
+  {
+    const { c, g: q } = cv(128, 128), gr = q.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.8)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); q.fillStyle = gr; q.fillRect(0, 0, 128, 128);
+    const m = new THREE.SpriteMaterial({ map: canvasTex(c), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    for (let i = 0; i < 3; i++) { const sp = new THREE.Sprite(m); sp.scale.set(0.5, 0.5, 1); sp.visible = false; g.add(sp); flashes.push(sp); }
+  }
+  ctx.press = { seats, flashes, you: { x: 0, z: -3.0 }, table: { z: tz, h: th } };
+  ctx.arena = { id: 'press', hx: hx - 0.06, hz: hz - 0.3, gw: 0, gh: 0, gd: 0.3, top: H - 1.5 };
+  ctx.walls = { x: hx - 0.05, z: hz - 0.3, h: H };
+  ctx.outOfPlay = false;
+  ctx.crowd = 0;
+  ctx.exposure = 1.0;
+  ctx.ballLights = [{ pos: new THREE.Vector3(0, H - 0.1, 0) }];
+}
+
 function lockerRoom(scene, ctx, venue) {
   const g = ctx.group, R = venue.room, hx = 6.5, hz = 4.5, H = 3.5;
   const [c1, c2] = R.colours;

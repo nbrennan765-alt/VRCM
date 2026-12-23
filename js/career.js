@@ -506,6 +506,7 @@ export class Career {
     const S = D.seasonStats;
     if (!perf.skipped) {
       S.apps++; S.goals += perf.goals; S.assists += perf.assists; S.ratingSum += perf.rating; if (clean) S.cleanSheets++;
+      D.recentGoals = [...(D.recentGoals || []), perf.goals].slice(-5);   // (0.8) for the press: "you haven't scored in a while"
       D.careerStats.apps++; D.careerStats.goals += perf.goals; D.careerStats.assists += perf.assists;
     }
     this.bodyAfter('league', perf, fx.opponent);   // (0.8) fitness + injuries
@@ -564,6 +565,16 @@ export class Career {
     const youBit = perf.skipped ? 'You missed it (injured).' : perf.goals >= 3 ? `You scored a HAT-TRICK!` : perf.goals === 2 ? 'You scored twice.' : perf.goals === 1 ? 'You scored.' : perf.assists ? `You set up ${perf.assists === 1 ? 'a goal' : perf.assists + ' goals'}.` : `Your rating: ${perf.rating.toFixed(1)}.`;
     stories.push({ kind: perf.goals >= 2 ? 'star' : 'you', head: perf.goals >= 3 ? 'HAT-TRICK HERO: YOU' : perf.goals === 2 ? 'STAR MAN: YOU' : 'YOUR MATCH', teams: [D.club, opp],
       text: `${name(fx.home)} ${hg}–${ag} ${name(fx.away)} · ${mine > theirs ? 'a win' : mine < theirs ? 'a defeat' : 'a draw'}. ${youBit}` });
+    // 2b) PRESS CONFERENCE (0.8): what you said before the game, and if you kept your promise
+    {
+      const P = D.press;
+      if (P && P.league && P.season === D.season && P.week === D.week && P.picks && P.picks.length && !P.skipped) {
+        const said = P.qs.map((q, i) => (P.picks[i] !== undefined ? q.answers[P.picks[i]] : null)).filter(Boolean);
+        const best = said.find((a) => a.p) || said.find((a) => a.tone === 'cheeky') || said[0];
+        const R = P.result, tail = R ? (R.kept.length && !R.broken.length ? ' And you kept your promise!' : R.broken.length && !R.kept.length ? " But you didn't keep your promise." : '') : '';
+        stories.push({ kind: 'you', head: 'PRESS CONFERENCE', teams: [D.club, opp], text: `Before the game you said: "${best.t}"${tail}` });
+      }
+    }
     // 3) STAR PLAYERS of the gameweek (braces and hat-tricks; your division first)
     scored.sort((a, b) => b.g - a.g || (a.div === myDiv ? -1 : 1) || S[b.id] - S[a.id]);
     const stars = scored.filter((x) => x.g >= 2).slice(0, 2);
@@ -941,6 +952,42 @@ export class Career {
     else D.news = { season: D.season, gw: D.week, stories: [story], seen: false };
   }
 
+  // ---------- PRESS CONFERENCES (0.8, see press.js) ----------
+  get fans() { return this.data ? (this.data.fans ?? 50) : 50; }
+  // which match this is (so a press conference only happens once per match)
+  pressKey() {
+    const D = this.data, tie = this.specialTie();
+    return `${D.season}:${tie ? tie.comp + ':' + tie.round : 'w' + D.week}`;
+  }
+  // the press conference for this match (if there was one)
+  pressNow() { const P = this.data && this.data.press; return P && P.key === this.pressKey() ? P : null; }
+  startPress(questions, vs = '') {
+    const D = this.data;
+    D.press = { key: this.pressKey(), vs, qs: questions, i: 0, picks: [], morale: 0, opp: 0, promises: [], fans0: this.fans, league: !this.specialTie(), season: D.season, week: D.week };
+    this.save(); return D.press;
+  }
+  // you picked answer k for the current question
+  pressAnswer(k) {
+    const D = this.data, P = this.pressNow(); if (!P || P.i >= P.qs.length) return null;
+    const a = P.qs[P.i].answers[k]; if (!a) return null;
+    P.picks.push(k); P.i++;
+    P.morale = Math.max(-1, Math.min(3, P.morale + a.m)); P.opp = Math.max(0, Math.min(2, P.opp + a.o));
+    D.fans = Math.max(0, Math.min(100, this.fans + a.f));
+    if (a.p && !P.promises.includes(a.p)) P.promises.push(a.p);
+    this.save(); return a;
+  }
+  skipPress() { const P = this.pressNow(); if (P) { P.skipped = true; P.i = P.qs.length; this.save(); } }
+  // after the match: were your promises kept? kept = fans +6 and +2 upgrade points each; broken = fans -5
+  pressResult(r) {   // r = { mine, theirs, goals, assists }
+    const D = this.data, P = this.pressNow(); if (!P || !P.promises.length || P.result) return null;
+    const ok = { score: r.goals > 0, win: r.mine > r.theirs, clean: r.theirs === 0, assist: r.assists > 0, unbeaten: r.mine >= r.theirs };
+    const kept = P.promises.filter((p) => ok[p]), broken = P.promises.filter((p) => !ok[p]);
+    const fans = kept.length * 6 - broken.length * 5, points = kept.length * 2;
+    D.fans = Math.max(0, Math.min(100, this.fans + fans)); D.player.points += points;
+    P.result = { kept, broken, fans, points };
+    this.save(); return P.result;
+  }
+
   // ---------- AWARDS NIGHT (0.8) ----------
   // saves from before 0.8 never counted assists: share out this season's goals so far (about 3 in 4 have one)
   ensureAssists() {
@@ -994,7 +1041,7 @@ export class Career {
     // Player of the Year: goals, assists, clean sheets (keepers + defenders) and how high the club finished
     const bonus = (id) => { const q = place(id); return q === 1 ? 9 : N > 1 ? 6 * (N - q) / (N - 1) : 0; };
     const potyScore = (p) => p.you
-      ? (apps >= 10 ? p.g + p.a * 0.75 + (line === 'GK' || line === 'DEF' ? S.cleanSheets * 0.6 : 0) + bonus(p.id) + Math.max(-3, (avg - 6.5) * 3) : -99)
+      ? (apps >= 10 ? p.g + p.a * 0.75 + (line === 'GK' || line === 'DEF' ? S.cleanSheets * 0.6 : 0) + bonus(p.id) + Math.max(-3, (avg - 6.5) * 3) + (this.fans - 50) * 0.08 : -99)
       : p.g + p.a * 0.75 + p.cs * 0.6 + bonus(p.id);
     {
       const list = all.slice().sort((x, y) => potyScore(y) - potyScore(x) || (x.you ? -1 : y.you ? 1 : 0));
@@ -1029,7 +1076,7 @@ export class Career {
       if (eliteW) { const sq = squadOf(eliteW), star = sq[sq.star], c = countryOfDiv(D.divs[eliteW]); addAI(eliteW, star.name, 14 + (h('e' + eliteW) % 10), 4 + (h('ea' + eliteW) % 6), c ? c.name : ''); }
       const topLeague = isTopDiv(div), ok = topLeague && apps >= 10;
       if (ok) cands.push({ id: D.club, who: 'You', g: S.goals, a: S.assists, country: this.country.name, you: true,
-        score: S.goals + S.assists * 0.6 + (place(D.club) === 1 ? 10 : 0) + (eliteW === D.club ? 14 : 0) + (cupW === D.club ? 4 : 0) + (ovr - 80) * 0.8 + Math.max(-3, (avg - 6.5) * 3) + (line === 'GK' || line === 'DEF' ? S.cleanSheets * 0.5 : 0) });
+        score: S.goals + S.assists * 0.6 + (place(D.club) === 1 ? 10 : 0) + (eliteW === D.club ? 14 : 0) + (cupW === D.club ? 4 : 0) + (ovr - 80) * 0.8 + Math.max(-3, (avg - 6.5) * 3) + (line === 'GK' || line === 'DEF' ? S.cleanSheets * 0.5 : 0) + (this.fans - 50) * 0.06 });
       cands.sort((x, y) => y.score - x.score || (x.you ? -1 : y.you ? 1 : 0));
       const top = cands.slice(0, 3).map((p) => ({ who: p.who, id: p.id, you: !!p.you, country: p.country, line: `${p.g} goals · ${p.a} assists`,
         tag: [champs.includes(p.id) ? 'Champions' : '', p.id === eliteW ? 'Elite Cup' : ''].filter(Boolean).join(' · ') }));

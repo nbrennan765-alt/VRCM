@@ -760,7 +760,7 @@ export class Menu {
       badge(C.club, 40, 20, 136);
       textFit(C.clubName, 186, 64, 556, 44, '#fff', 'left', '900');
       textFit(`${C.divName} · Season ${C.season} · GW ${Math.min(38, C.week + 1)}/38 · ${ord(C.position)}${C.goingUp ? ' (promotion zone)' : C.goingDown ? ' (relegation zone)' : ''}`, 188, 112, 556, 24, C.goingUp ? '#86efac' : C.goingDown ? '#fca5a5' : '#93c5fd', 'left', '400');
-      textFit(`${st.name || 'Player'} · ${C.posName} · ${C.overall} overall · ${C.points} upgrade point${C.points === 1 ? '' : 's'}`, 188, 146, 556, 24, '#e0e7ff', 'left', '400');
+      textFit(`${st.name || 'Player'} · ${C.posName} · ${C.overall} overall · ${C.points} upgrade point${C.points === 1 ? '' : 's'} · Fans ${C.fans}%`, 188, 146, 556, 24, '#e0e7ff', 'left', '400');
       // 0.5: your squad (everyone's ratings) and your stadium (grows with good seasons)
       btn('Squad', CW - 56 - 214, 22, 214, 64, () => { this.squadTab = 'mine'; this.go('squad'); }, { size: 26 });
       btn('', CW - 56 - 214, 96, 214, 64, () => this.go('ground'), { size: 1 });
@@ -815,6 +815,67 @@ export class Menu {
       btn(C.inCup ? `${C.cupName} ★` : C.cupName, 508, CH - 104, 150, 72, () => { this.cupRound = C.cup ? C.cup.round : 0; this.go('cup'); }, { size: 21, selected: !!C.cupTie && C.cupTie.comp === 'cup' });
       btn(C.inElite ? 'Elite Cup ★' : 'Elite Cup', 674, CH - 104, 150, 72, () => { this.eliteTab = C.elite && C.elite.koRound >= 0 ? 'ko' : 'groups'; this.go('elite'); }, { size: 21, selected: !!C.cupTie && C.cupTie.comp === 'elite' });
       btn('New career', 840, CH - 104, 128, 72, () => this.go('resetconfirm'), { size: 19 });
+    }
+    // ---------- PRESS CONFERENCE (0.8) ----------
+    if (this.screen === 'press' && !(C && C.press)) { text('No press conference right now', CW / 2, CH / 2, 30, '#fff', 'center', '800'); backTo('main'); }
+    if (this.screen === 'press' && C && C.press) {
+      const P = C.press, TN = C.pressTones, R = this.pressReact, done = P.i >= P.qs.length;
+      const wrapLines = (t, maxW, font) => { g.font = font; const out = []; let line = ''; for (const w of t.split(' ')) { const tl = line ? line + ' ' + w : w; if (line && g.measureText(tl).width > maxW) { out.push(line); line = w; } else line = tl; } if (line) out.push(line); return out; };
+      text('PRESS CONFERENCE', 56, 48, 36, '#facc15', 'left', '900');
+      // fans + team morale (top right)
+      const mor = Math.round(P.morale * 2) / 2;
+      textFit(`Fans ${C.fans}%  ·  Team morale ${mor > 0 ? '▲'.repeat(Math.ceil(mor)) : mor < 0 ? '▼' : '–'}`, CW - 56, 48, 420, 22, '#bfdbfe', 'right', '800');
+      if (!done && !R) {
+        const q = P.qs[P.i];
+        textFit(`${q.who} · ${q.outlet}`, 56, 100, 640, 22, '#93c5fd', 'left', '700');
+        text(`Question ${P.i + 1} of ${P.qs.length}`, CW - 56, 100, 22, '#e0e7ff', 'right', '700');
+        // the question in a speech bubble
+        g.fillStyle = '#ffffff'; round(g, 56, 122, CW - 112, 140, 22); g.fill();
+        g.beginPath(); g.moveTo(110, 122); g.lineTo(130, 104); g.lineTo(150, 122); g.fill();
+        const ql = wrapLines(q.q, CW - 160, '800 32px sans-serif').slice(0, 3);
+        ql.forEach((l, i) => text(l, 80, 192 + (i - (ql.length - 1) / 2) * 40, 32, '#0f172a', 'left', '800'));
+        // your 3 answers: point at one and pull the trigger
+        q.answers.forEach((a, k) => {
+          const y = 282 + k * 106, h = 96, tone = TN[a.tone];
+          btn('', 56, y, CW - 112, h, () => { const r = A.pressAnswer(k); if (r) { this.pressReact = { k, a: r }; this.draw(); } }, {});
+          g.fillStyle = tone.col; round(g, 72, y + h / 2 - 20, 150, 40, 12); g.fill();
+          text(tone.name, 147, y + h / 2, 19, '#0f172a', 'center', '900');
+          const al = wrapLines(`"${a.t}"`, CW - 112 - 200, '700 27px sans-serif').slice(0, 2);
+          al.forEach((l, i) => text(l, 240, y + h / 2 + (i - (al.length - 1) / 2) * 32, 27, '#fff', 'left', '700'));
+        });
+        text('Point at an answer and pull the trigger', CW / 2, 616, 20, '#93c5fd', 'center', '600');
+        btn('Skip', CW - 56 - 150, CH - 70, 150, 52, () => { this.pressReact = null; A.pressSkip(); }, { size: 22 });
+      } else if (R) {
+        // what you said, and what everyone thought of it
+        const a = R.a, tone = TN[a.tone], q = P.qs[P.i - 1];
+        textFit(q.q, 56, 104, CW - 112, 22, '#93c5fd', 'left', '600');
+        g.fillStyle = 'rgba(250,204,21,0.16)'; round(g, 56, 128, CW - 112, 150, 22); g.fill();
+        g.strokeStyle = tone.col; g.lineWidth = 4; round(g, 58, 130, CW - 116, 146, 20); g.stroke();
+        text('YOU:', 84, 168, 22, tone.col, 'left', '900');
+        const al = wrapLines(`"${a.t}"`, CW - 220, '800 32px sans-serif').slice(0, 2);
+        al.forEach((l, i) => text(l, 160, 168 + i * 42, 32, '#fff', 'left', '800'));
+        text(a.reaction, CW / 2, 330, 30, '#fde047', 'center', '900');
+        const chips = [];
+        if (a.f) chips.push([`Fans ${a.f > 0 ? '+' : ''}${a.f}`, a.f > 0 ? '#86efac' : '#fca5a5']);
+        if (a.m > 0) chips.push(['Team morale ▲', '#86efac']); else if (a.m < 0) chips.push(['Team morale ▼', '#fca5a5']);
+        if (a.o > 0) chips.push(['Their team fired up', '#fdba74']);
+        if (a.p) chips.push([`Promise: ${C.promises[a.p]}`, '#facc15']);
+        const cw = 236, cx0 = CW / 2 - (chips.length * (cw + 14) - 14) / 2;
+        chips.forEach(([t, col], i) => { const x = cx0 + i * (cw + 14); g.fillStyle = 'rgba(0,0,0,0.3)'; round(g, x, 380, cw, 56, 14); g.fill(); textFit(t, x + cw / 2, 408, cw - 20, 22, col, 'center', '800'); });
+        btn(done ? 'Finish ›' : 'Next question ›', CW / 2 - 180, 486, 360, 88, () => { this.pressReact = null; this.draw(); }, { primary: true, size: 32 });
+      } else {
+        // the end: what it means for today
+        text("That's the end of the press conference", CW / 2, 120, 32, '#fff', 'center', '900');
+        const lines = [];
+        if (P.skipped) lines.push(['You skipped the questions today.', '#cbd5e1']);
+        if (P.morale > 0) lines.push([`Team morale ${'▲'.repeat(Math.ceil(P.morale))}: your team-mates will play a bit better today`, '#86efac']);
+        else if (P.morale < 0) lines.push(['Team morale ▼: your team-mates are a bit down today', '#fca5a5']);
+        if (P.opp > 0) lines.push([`${P.vs || 'They'} heard what you said. They are fired up!`, '#fdba74']);
+        for (const pr of P.promises) lines.push([`Promise: ${C.promises[pr]}. Keep it for +2 upgrade points and happy fans`, '#facc15']);
+        lines.push([`Fans: ${C.fans}%${C.fans !== P.fans0 ? ` (${C.fans > P.fans0 ? '+' : ''}${C.fans - P.fans0})` : ''}`, '#bfdbfe']);
+        lines.forEach(([t, col], i) => textFit(t, CW / 2, 200 + i * 50, CW - 140, 26, col, 'center', '800'));
+        btn('To the locker room ›', CW / 2 - 210, 520, 420, 96, () => A.pressDone(), { primary: true, size: 32 });
+      }
     }
     // ---------- AWARDS NIGHT (0.8) ----------
     if (this.screen === 'awards' && C && !C.awards) this.screen = 'hub';
@@ -1187,6 +1248,12 @@ export class Menu {
         text(`Your rating: ${F.rating.toFixed(1)}`, 90, 330, 32, '#fff', 'left', '900');
         text(`Goals ${F.goals} · Assists ${F.assists}${F.clean ? ' · Clean sheet' : ''}`, 90, 378, 26, '#e0e7ff', 'left', '600');
         text(`+${F.earned} upgrade points${F.coins ? `  ·  +${F.coins} coins` : ''}`, 90, 424, 28, '#facc15', 'left', '800');
+        if (F.press) {   // (0.8) your press conference promise
+          const Pr = F.press, nm = (k) => (C && C.promises ? C.promises[k] : k).toLowerCase();
+          if (Pr.kept.length && Pr.broken.length) textFit(`Promises: ${Pr.kept.map(nm).join(', ')} ✓ · ${Pr.broken.map(nm).join(', ')} ✗ · +${Pr.points} points`, 90, 464, 560, 22, '#fde68a', 'left', '800');
+          else if (Pr.kept.length) textFit(`Promise kept: ${Pr.kept.map(nm).join(', ')} ✓  +${Pr.points} points · fans +${Pr.fans}`, 90, 464, 560, 22, '#86efac', 'left', '800');
+          else textFit(`Promise broken: ${Pr.broken.map(nm).join(', ')} · fans ${Pr.fans}`, 90, 464, 560, 22, '#fca5a5', 'left', '800');
+        }
       }
       text(`League position: ${ord(F.position)}`, CW - 90, 330, 28, '#fff', 'right', '800');
       if (Bf) {

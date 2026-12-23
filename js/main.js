@@ -27,6 +27,7 @@ import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, SHOP_GLOVES, gloveById,
 import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } from './ids.js';
 import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS, bubbleTexture, pushOutOfBox } from './match.js';
 import { managerOf, buildManager, teamTalk, halfTimeTalk } from './managers.js';
+import { pressQuestions, pressDue, reaction as pressReaction, TONES as PRESS_TONES, PROMISES } from './press.js';
 import { badgeOf } from './badges.js';
 import { GIFTS } from './gifts.js';
 import { fetchMyGifts } from './giftnet.js';
@@ -37,7 +38,7 @@ import { FORMATIONS, formationOf, formationName } from './formations.js';
 import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match, DIFFICULTY, levelStrength, teamStyle } from './match.js';
-import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf, TIER_STARS, TIER_INFO, groundPoints, ELITE, AWARD_INFO } from './career.js';
+import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf, TIER_STARS, TIER_INFO, groundPoints, ELITE, AWARD_INFO, awardsOn } from './career.js';
 import { TEAMS, teamById, homeKit, awayKit, venueTier, badgeCanvas, stadiumStars, DIV_IDS, COUNTRIES, countryOfDiv, isTopDiv, divById } from './teams.js';
 import { Voice } from './voice.js';
 import { Flares } from './flares.js';
@@ -83,7 +84,7 @@ function loadMap(id, remember = true, venue = null) {
     if (t) venue = { team: t, tier: venueTier(t) }; else id = 'starter';
   }
   world = buildWorld(scene, id, venue);
-  if (venue) world.id = venue.room ? 'locker' : venue.medical ? 'medical' : 'home:' + venue.team.id;
+  if (venue) world.id = venue.press ? 'press' : venue.room ? 'locker' : venue.medical ? 'medical' : 'home:' + venue.team.id;
   // some maps change the ball (snow: orange ball, slower rolling, less bounce)
   Object.assign(CONFIG.ball, BALL_DEFAULTS, world.ballFeel || {});
   renderer.toneMappingExposure = world.exposure;
@@ -403,6 +404,10 @@ const menu = new Menu(scene, {
   quitMatch: () => { stopMatch(); menu.go('hub'); },
   upgrade: (a) => { career.upgrade(a); },
   newSeason: () => { G.seasonEnd = career.newSeason(); menu.draw(); },
+  // (0.8) PRESS CONFERENCE
+  pressAnswer: (k) => { const a = career.pressAnswer(k); return a ? { ...a, reaction: pressReaction(a) } : null; },
+  pressDone: () => { menu.close(); leavePress(); },
+  pressSkip: () => { career.skipPress(); menu.close(); leavePress(); },
   // (0.8) AWARDS NIGHT: seeing them pays the coins for every award you won (once)
   seeAwards: () => {
     const aw = career.seasonAwards(); if (!aw) return;
@@ -720,6 +725,7 @@ function frame(dt, cam = camera, draw = true) {
   else if (G.mode === 'desktop') stepDesktop(dt);
   if (G.mode !== 'menu') online.update(dt);
   if (G.mode !== 'menu' && G.room) roomStep(dt);
+  if (G.press) pressStep(dt);
   if (G.mode !== 'menu' && G.tunnel) tunnelStep(dt);
   if (G.mode !== 'menu' && G.ceremony) ceremonyStep(dt);
   if (G.mode !== 'menu' && G.medical) medStep(dt);
@@ -803,7 +809,7 @@ function careerSummary() {
     squad: { ...mySquad(), manager: managerOf(club).name },
     oppSquad: (() => { const o = (career.specialTie() || next || {}).opponent; return o ? { team: o, players: career.squad(o.id, career.oppShape(o)), strength: D.strengths[o.id], shape: formationName(career.oppShape(o)), manager: managerOf(o).name } : null; })(),
     oppShape: (() => { const o = (career.specialTie() || next || {}).opponent; return o ? career.oppShape(o) : null; })(),
-    myShape: career.myShape, body: bodyView(), awards: career.seasonAwards(), awardInfo: AWARD_INFO, cabinet: D.careerStats.awards || [],
+    myShape: career.myShape, body: bodyView(), fans: career.fans, press: G.press ? career.pressNow() : null, pressTones: PRESS_TONES, promises: PROMISES, awards: career.seasonAwards(), awardInfo: AWARD_INFO, cabinet: D.careerStats.awards || [],
     ground: { name: club.ground || `${club.name} Stadium`, tier: career.groundTier(club.id), stars: career.groundStars(club.id), meter: career.groundMeter,
       info: TIER_INFO[career.groundTier(club.id)], ifNow: groundPoints(pos, false) } };
 }
@@ -855,7 +861,7 @@ function bigGame() {
 // Career matches: LOCKER ROOM first (0.5), then team training (big games only), then the walk out
 // of the TUNNEL (0.6), then the match
 function startMatch(fromRoom = false) {
-  if (!fromRoom) { startLockerRoom(); return; }
+  if (!fromRoom) { if (pressNeeded()) { startPressRoom(); return; } startLockerRoom(); return; }
   if (!G.training) { const big = bigGame(); if (big) { startTraining(big); return; } }
   startTunnel();
 }
@@ -867,8 +873,120 @@ function clearScenes() {
   if (G.training) { scene.remove(G.training.keeper); G.training = null; }
   if (G.tunnel) clearTunnel();
   if (G.medical) clearMedical();
+  if (G.press) clearPress();
 }
 const KEEPER_KIT = { shirt: '#22c55e', shorts: '#111827', trim: '#14532d', second: '#16a34a', pattern: 'pin' };
+
+// ---------- PRESS CONFERENCE (0.8, see press.js) ----------
+// Before big games, cup ties and every 3rd league game: 3 questions from reporters, you pick an
+// answer with your hand. Then on to the locker room as usual.
+function pressContext() {
+  const cupTie = career.specialTie(), fx = cupTie || career.nextFixture(); if (!fx) return null;
+  const club = career.club, D = career.data, opp = fx.opponent;
+  const T = career.sortedTable(), sameDiv = D.divs[opp.id] === career.div, pos = (id) => T.findIndex((r) => r.team.id === id) + 1;
+  // last results (league) for the streak
+  let last = null, streak = 0;
+  if (!cupTie) {
+    for (let w = D.week - 1; w >= 0; w--) {
+      const r = (career.league().results || [])[w], g = r && r.find((x) => x.h === club.id || x.a === club.id); if (!g) break;
+      const us = g.h === club.id ? g.hg : g.ag, th = g.h === club.id ? g.ag : g.hg, res = us > th ? 'W' : us < th ? 'L' : 'D';
+      if (last === null) last = res;
+      if (res !== last || res === 'D') break;
+      streak += res === 'W' ? 1 : -1;
+    }
+  }
+  const danger = career.squad(opp.id, career.oppShape(opp)).reduce((a, p) => (p.rating > a.rating ? p : a));
+  const SS = D.seasonStats || { goals: 0, assists: 0, apps: 0 };
+  const boot = Object.entries(D.scorers || {}).filter(([k]) => D.divs[k.split('|')[0]] === career.div).reduce((a, [, n]) => Math.max(a, n), 0);
+  const rumour = (() => { const N = D.news, st = N && N.season === D.season && N.gw === D.week && N.stories.find((x) => x.kind === 'rumour' && x.you); return st ? teamById(st.teams[0]).name : null; })();
+  // goals in your last 3 league games (from the results you played)
+  const hist = (D.recentGoals || []).slice(-3);
+  return {
+    opp: opp.name, oppShort: opp.short || opp.name, you: prefs.name || 'You', line: positionById(D.player.pos).line, home: !!fx.isHome, big: bigGame(),
+    cup: cupTie ? { name: cupTie.compName, final: !!cupTie.final } : null, ourPos: sameDiv ? career.position() : 0, oppPos: sameDiv ? pos(opp.id) : 0, teams: T.length,
+    week: D.week, last, streak, goals: SS.goals || 0, assists: SS.assists || 0, apps: SS.apps || 0,
+    recentGoals: hist.length >= 3 ? hist.reduce((a, n) => a + n, 0) : 1,
+    danger: danger.name.split(' ').slice(1).join(' ') || danger.name, rumour, back: !!career.body.back,
+    shape: formationName(career.myShape), usual: formationName(formationOf(club)),
+    topScorer: (SS.goals || 0) >= 5 && (SS.goals || 0) >= boot, fans: career.fans, awards: awardsOn(),
+  };
+}
+function pressNeeded() {
+  if (!career.exists || career.pressNow()) return false;   // (already had one for this match)
+  const c = pressContext(); return !!c && pressDue(c);
+}
+function startPressRoom() {
+  const c = pressContext(); if (!c) { startLockerRoom(); return; }
+  const club = career.club, P = career.startPress(pressQuestions(c), c.opp);
+  loadMap('press', false, { team: club, press: { colours: [club.c1, club.c2], badge: badgeCanvas(club, 256), clubName: club.name, you: prefs.name || 'You' } });
+  CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false;
+  // the reporters (jackets and trousers, like the managers), sitting facing you
+  const seats = (world.press && world.press.seats) || [], reporters = [];
+  const JACKETS = ['#1f2937', '#334155', '#7c2d12', '#1e3a8a', '#3f3f46', '#14532d', '#e5e7eb', '#78350f'];
+  const SHIRTS = ['#f8fafc', '#bfdbfe', '#fde68a', '#e5e7eb', '#fecaca'];
+  const cloth = (col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.8, envMapIntensity: 0.3 });
+  const used = seats.map((sq, i) => i).sort(() => Math.random() - 0.5).slice(0, Math.min(10, seats.length));
+  for (const i of used) {
+    const seat = seats[i], jk = JACKETS[Math.floor(Math.random() * JACKETS.length)], sh = SHIRTS[Math.floor(Math.random() * SHIRTS.length)];
+    const m = buildPlayer(kitMats({ shirt: sh, shorts: '#1f2937', socks: '#111827', trim: sh, second: sh, pattern: 'plain', badge: null }), 0, false,
+      { noNumber: true, boot: 0x111111, trousers: cloth('#1f2937'), jacket: cloth(jk) });
+    m.position.set(seat.x, 0, seat.z); m.rotation.y = Math.PI; scene.add(m);
+    reporters.push({ mesh: m, seat, ph: Math.random() * 6.28 });
+  }
+  const bub = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
+  bub.scale.set(1.5, 0.49, 1); bub.visible = false; scene.add(bub);
+  const askers = P.qs.map((q, i) => i % Math.max(1, reporters.length));   // each question: its own reporter
+  G.press = { reporters, askers, bub, tex: [], t: 0, flashT: 1, shown: -1 };
+  setPlayer(0, -3.0, Math.PI);   // behind the table, facing the reporters
+  ball.place(1.9, -3.6); ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);
+  G.fulltime = null; loco.stop();
+  sound.crowd(0);
+  flash(`PRESS CONFERENCE · v ${c.opp}`, '#fde047', 3);
+  headInfo(); menu.open('press', headWorld, G.bodyYaw);
+}
+function clearPress() {
+  const P = G.press; if (!P) return;
+  for (const r of P.reporters) scene.remove(r.mesh);
+  scene.remove(P.bub); for (const t of P.tex) t.dispose(); P.bub.material.dispose();
+  G.press = null;
+}
+function pressStep(dt) {
+  const P = G.press, C = career.pressNow(); P.t += dt;
+  const q = C && C.i < C.qs.length ? C.i : -1, ask = q >= 0 ? P.reporters[P.askers[q]] : null;
+  for (const r of P.reporters) {
+    const { legs, arms, head } = r.mesh.userData; if (!legs) continue;
+    if (r === ask) {   // standing up, hand up, asking
+      r.mesh.position.set(r.seat.x, 0, r.seat.z - 0.3);
+      legs[0].hip.rotation.x = legs[1].hip.rotation.x = 0; legs[0].knee.rotation.x = legs[1].knee.rotation.x = 0;
+      arms[0].rotation.set(-0.25, 0, 0.1); arms[1].rotation.set(-2.7 + Math.sin(P.t * 3) * 0.08, 0, -0.15);
+      head.rotation.set(0.05, 0, 0);
+    } else {           // sitting, writing in a notepad, looking up now and then
+      r.mesh.position.set(r.seat.x, -0.4, r.seat.z);
+      legs[0].hip.rotation.x = legs[1].hip.rotation.x = -1.5; legs[0].knee.rotation.x = legs[1].knee.rotation.x = 1.5;
+      arms[0].rotation.set(-0.85, 0, 0.15); arms[1].rotation.set(-0.95 + Math.sin(P.t * 6 + r.ph) * 0.05, 0, -0.2);
+      head.rotation.set(0.25 + Math.sin(P.t * 0.4 + r.ph) * 0.15, Math.sin(P.t * 0.3 + r.ph) * 0.2, 0);
+    }
+  }
+  // the speech bubble (the reporter's paper) over whoever is asking
+  if (q !== P.shown) {
+    P.shown = q;
+    if (ask) { const tx = bubbleTexture(C.qs[q].outlet); P.tex.push(tx); P.bub.material.map = tx; P.bub.material.needsUpdate = true; }
+  }
+  P.bub.visible = !!ask;
+  if (ask) P.bub.position.set(ask.mesh.position.x, 2.45, ask.mesh.position.z);
+  // camera flashes now and then
+  P.flashT -= dt;
+  const F = (world.press && world.press.flashes) || [];
+  for (const f of F) if (f.visible && (f.userData.t -= dt) <= 0) f.visible = false;
+  if (P.flashT <= 0 && P.reporters.length && F.length) {
+    P.flashT = 0.4 + Math.random() * 1.6;
+    const f = F.find((x) => !x.visible), r = P.reporters[Math.floor(Math.random() * P.reporters.length)];
+    if (f && r) { f.position.set(r.mesh.position.x + 0.15, r.mesh.position.y + 1.45, r.mesh.position.z - 0.25); f.visible = true; f.userData.t = 0.07; }
+  }
+  // closed the menu by mistake? the questions come back (hold Y still opens the main menu)
+  if (C && !menu.isOpen) { P.away = (P.away || 0) + dt; if (P.away > 1.5) { P.away = 0; headInfo(); menu.open('press', headWorld, G.bodyYaw); } } else P.away = 0;
+}
+function leavePress() { clearPress(); startLockerRoom(); }
 
 // ---------- LOCKER ROOM (0.5) ----------
 // Your club's dressing room before every career match: your shirt (your name + number) on the
@@ -1340,7 +1458,9 @@ function beginMatch(keepWorld = false) {
     teams: [club, opp],   // (0.6: each club's manager + dugout)
     lights: world.ballLights,   // (0.8: floodlights → each player casts a soft shadow from every light tower)
     styles: [{ style: club.style, trait: club.trait, id: club.id }, { style: opp.style, trait: opp.trait, id: opp.id }],   // each club plays its own way
-    strengths: [levelStrength(D.strengths[club.id], DIFFICULTY[D.difficulty || 'expert'].mine), levelStrength(D.strengths[opp.id], DIFFICULTY[D.difficulty || 'expert'].theirs)],
+    // (0.8) press conference: team morale makes your team-mates a bit better; cheeky answers fire them up
+    strengths: [levelStrength(D.strengths[club.id], DIFFICULTY[D.difficulty || 'expert'].mine) + (career.pressNow() ? career.pressNow().morale * 1.2 : 0),
+      levelStrength(D.strengths[opp.id], DIFFICULTY[D.difficulty || 'expert'].theirs) + (career.pressNow() ? career.pressNow().opp * 1.2 : 0)],
     // PLAYER RATINGS (0.5): every player is his own rating (the team strength above ± how much better/worse he is)
     offsets: [club, opp].map((t) => career.squad(t.id).map((p) => p.rating - D.strengths[t.id])),
     ratings: [club, opp].map((t) => career.squad(t.id).map((p) => p.rating)),
@@ -1453,6 +1573,7 @@ function endMatch() {
     cost: matchCost(Bd.dist), injury: Bd.injury, mates: [...(m.injuries || [])] };   // (0.8) fitness + injuries
   // the real shootout result (home pens, away pens), if there was one
   const pens = m.so && m.so.done ? (fx.isHome ? [m.so.score[0], m.so.score[1]] : [m.so.score[1], m.so.score[0]]) : null;
+  const press = career.pressResult({ mine, theirs, goals: m.userStats.goals, assists: m.userStats.assists });   // (0.8) promises
   const res = m.comp === 'elite' ? career.finishEliteMatch(hg, ag, perf, pens) : m.cup ? career.finishCupMatch(hg, ag, perf, pens) : career.finishMatch(hg, ag, perf);
   G.fulltime = { home: teamById(fx.home), away: teamById(fx.away), hg, ag, outcome: res.outcome, rating,
     goals: m.userStats.goals, assists: m.userStats.assists, earned: res.earned, clean: res.clean, position: career.position(),
@@ -1461,6 +1582,7 @@ function endMatch() {
   G.fulltime.body = { fit: career.fitness, cost: perf.cost, injury: Bd.injury, out: career.injured, cameOff: m.cameOff || 0, playOn: !!Bd.playOn,
     days: career.body.inj ? Math.max(1, career.body.inj.until - career.body.day) : 0, mates: perf.mates.length };
   G.fulltime.trophy = trophyWon(res);   // won something? the full-time screen offers the celebration
+  G.fulltime.press = press;
   stopMatch();
   openMenu('fulltime');
 }
@@ -2249,7 +2371,7 @@ window.__tunnel = () => G.tunnel;
 window.__vr = { get input() { return input; }, step: (dt) => stepVR(dt), rig };
 window.__frame = (dt, cam, draw) => frame(dt, cam, draw);   // trailer / tests: fixed-step frames
 window.__desk = desk;
-window.__leaveRoom = () => leaveRoom();
+window.__leaveRoom = () => { if (G.press) { career.skipPress(); leavePress(); } leaveRoom(); };   // (tests: a press conference is skipped too)
 window.__ceremony = (T) => startCeremony(T);
 window.__trophyWon = (res) => trophyWon(res);
 window.__sceneAction = () => sceneAction();
@@ -2257,3 +2379,4 @@ window.__hurt = (kind) => hurtYou(rollInjury(kind || 'contact'));   // (0.8 test
 window.__hurtChoice = (off) => hurtChoice(off);
 window.__med = { start: () => startMedical(), action: () => medAction(), near: () => medNear(), line: () => medLine(), view: () => bodyView() };
 window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, menu, camera, renderer, scene, flares };
+Object.defineProperty(window.VRCM, 'world', { get: () => world });   // (tests)
