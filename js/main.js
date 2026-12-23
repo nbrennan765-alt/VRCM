@@ -48,7 +48,9 @@ import { drawMedBoard, physioLines } from './medical.js';
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
 
 // ---------- renderer / scene ----------
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// (0.8) Store app: bootxr.js may already be showing a VR loading screen — use its canvas + WebGL context
+const BOOT = window.__boot || null;
+const renderer = new THREE.WebGLRenderer(BOOT ? { canvas: BOOT.canvas, context: BOOT.gl, antialias: true } : { antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // sharp on phones/laptops too
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; // richer, film-like colours
@@ -607,27 +609,29 @@ if (navigator.xr && navigator.xr.isSessionSupported) {
   ui.status.textContent = 'This browser has no WebXR (iPhone Safari doesn’t). Use Test mode here; open the page in the Meta Quest Browser for VR.';
 }
 
-// Launched as the Meta Quest Store app (start_url has ?pwa=1): go straight into VR if the headset allows it
+// Launched as the Meta Quest Store app (start_url has ?pwa=1): go straight into VR.
+// (0.8, Meta rule VRC.Quest.Performance.3) bootxr.js has usually ALREADY gone into VR with a loading
+// screen before the game files arrived; we just take that session over. No more waiting on the flat
+// page for the microphone question — voice chat asks for the microphone when you go online.
 try {
   if (new URLSearchParams(location.search).get('pwa') === '1' && navigator.xr) {
-    // (0.7) the app asks for the microphone first (once), so voice chat works when you go online
-    const askMic = async () => {
-      if (prefs.voice === false || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-      try { if ((await navigator.permissions.query({ name: 'microphone' })).state !== 'prompt') return; } catch (e) { /* can't tell: ask */ }
-      try { const s = await Promise.race([navigator.mediaDevices.getUserMedia({ audio: true }), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 20000))]); s.getTracks().forEach((t) => t.stop()); } catch (e) { /* not allowed: voice chat will say so */ }
-      showMicBtn();
-    };
-    navigator.xr.isSessionSupported('immersive-vr').then(async (ok) => { if (!ok) return; await askMic(); setTimeout(() => { if (G.mode === 'menu') ui.vrBtn.click(); }, 600); }).catch(() => {});
+    const fallback = () => navigator.xr.isSessionSupported('immersive-vr').then((ok) => { if (ok) setTimeout(() => { if (G.mode === 'menu') enterVR(); }, 100); }).catch(() => {});
+    if (BOOT && BOOT.ready) BOOT.ready.then((s) => { if (s && !BOOT.stopped) enterVR(BOOT); else fallback(); });
+    else fallback();
   }
 } catch (e) { /* not a Store launch */ }
 
-ui.vrBtn.addEventListener('click', async () => {
+ui.vrBtn.addEventListener('click', () => enterVR());
+async function enterVR(boot = null) {
   sound.unlock();
   try {
     // 2K: render each eye at about 2,100 px wide (the Quest 3's own screen is 2064 × 2208 per eye)
     renderer.xr.setFramebufferScaleFactor(prefs.quality === '2k' ? 1.25 : 1.0);
-    const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+    let session;
+    if (boot && boot.session && !boot.stopped) { boot.stop && boot.stop(); renderer.resetState(); session = boot.session; }   // take over the loading screen's session
+    else session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
     await renderer.xr.setSession(session);
+    session.addEventListener('selectstart', () => sound.unlock());   // (sound needs a real button press on some headsets)
     // foveation draws the edges of your view at low resolution: that made boots look blocky
     // when you look down. 2K = no foveation (sharp everywhere); Normal = a little, for speed.
     renderer.xr.setFoveation(prefs.quality === '2k' ? 0 : 0.3);
@@ -651,7 +655,7 @@ ui.vrBtn.addEventListener('click', async () => {
   } catch (e) {
     ui.status.textContent = 'Couldn’t start VR here (' + (e.name || 'error') + '). If this page is inside a preview window, open the hosted link directly in the Meta Quest Browser.';
   }
-});
+}
 // ---------- VOICE CHAT: allow the microphone (0.7) ----------
 // Ask for the microphone here, on the flat start page, before VR: inside VR (and in the Quest app)
 // the "allow the microphone?" question doesn't always show up, and then voice chat gets no mic.
