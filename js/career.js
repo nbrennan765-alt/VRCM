@@ -78,6 +78,28 @@ function pickScorer(id) {
   return sq[9];
 }
 
+// (0.8) who set up a goal: mostly midfielders and wingers, never the scorer (or the keeper, nearly)
+function pickAssister(id, scorer) {
+  const sq = squadOf(id), w = (p, slot) => (p.name === scorer ? 0 : slot === 0 ? 0.05 : slot <= 4 ? 0.7 : slot <= 7 ? 1.8 : slot === 9 ? 1.1 : 2.1);
+  const tot = sq.reduce((a, p, i) => a + w(p, i), 0);
+  let r = Math.random() * tot;
+  for (let i = 0; i < sq.length; i++) { r -= w(sq[i], i); if (r <= 0) return sq[i]; }
+  return sq[7];
+}
+
+// ---------- AWARDS NIGHT (0.8) ----------
+// Switches on by itself at 1 pm (Irish / UK time) on Wednesday 23 December 2026.
+export const AWARDS_AT = Date.UTC(2026, 11, 23, 13, 0, 0);
+export const awardsOn = () => Date.now() >= AWARDS_AT;
+// (our own award names and trophies — the Golden Ball is VRCM's best-player-in-the-world award)
+export const AWARD_INFO = {
+  boot: { name: 'Golden Boot', what: 'Top goalscorer', unit: ['goal', 'goals'], coins: 500 },
+  assist: { name: 'Top Assists', what: 'Most assists', unit: ['assist', 'assists'], coins: 400 },
+  glove: { name: 'Golden Glove', what: 'Most clean sheets', unit: ['clean sheet', 'clean sheets'], coins: 400 },
+  poty: { name: 'Player of the Year', what: 'Best player in the league', unit: null, coins: 750 },
+  ball: { name: 'Golden Ball', what: 'Best player in the world', unit: null, coins: 2000 },
+};
+
 export const UP_DOWN = 3; // clubs promoted / relegated each season
 
 const KEY = 'vrcm.career.v1';
@@ -501,6 +523,7 @@ export class Career {
   makeNews(fx, hg, ag, perf) {
     const D = this.data, gw = D.week + 1, myDiv = this.div, S = D.strengths, [TOP, SEC] = this.country.divs;
     D.scorers = D.scorers || {};
+    this.ensureAssists();
     const name = (id) => teamById(id).name;
     const big = (id, div) => S[id] >= 80 || this.sortedTable(div).slice(0, 4).some((r) => r.team.id === id);
     const stories = [];
@@ -511,7 +534,10 @@ export class Career {
         const id = r[side], n = side === 'h' ? r.hg : r.ag;
         if (id === D.club || !n) continue;
         const goals = new Map();
-        for (let i = 0; i < n; i++) { const p = pickScorer(id); goals.set(p.name, (goals.get(p.name) || 0) + 1); }
+        for (let i = 0; i < n; i++) {
+          const p = pickScorer(id); goals.set(p.name, (goals.get(p.name) || 0) + 1);
+          if (div === myDiv && Math.random() < 0.75) { const a = pickAssister(id, p.name); D.assisters[id + '|' + a.name] = (D.assisters[id + '|' + a.name] || 0) + 1; }   // (0.8) assists too
+        }
         for (const [who, g] of goals) {
           scored.push({ who, id, g, r, div });
           if (div === myDiv) D.scorers[id + '|' + who] = (D.scorers[id + '|' + who] || 0) + g;
@@ -915,6 +941,107 @@ export class Career {
     else D.news = { season: D.season, gw: D.week, stories: [story], seen: false };
   }
 
+  // ---------- AWARDS NIGHT (0.8) ----------
+  // saves from before 0.8 never counted assists: share out this season's goals so far (about 3 in 4 have one)
+  ensureAssists() {
+    const D = this.data;
+    if (D.assisters) return;
+    D.assisters = {};
+    if (!D.week) return;
+    for (const r of this.sortedTable(this.div)) {
+      const id = r.team.id; if (id === D.club) continue;
+      for (let i = Math.round(r.gf * 0.75); i > 0; i--) { const a = pickAssister(id, null); D.assisters[id + '|' + a.name] = (D.assisters[id + '|' + a.name] || 0) + 1; }
+    }
+  }
+  // Worked out once when the season is over (and kept): your league's Golden Boot, Top Assists, Golden Glove and
+  // Player of the Year, and the Golden Ball for the best player in all 5 countries. A tie with you goes to you.
+  seasonAwards() {
+    const D = this.data;
+    if (!D || !this.seasonOver || !awardsOn()) return null;
+    if (D.awards && D.awards.season === D.season) return D.awards;
+    this.ensureAssists();
+    const div = this.div, S = D.seasonStats, line = positionById(D.player.pos).line, ovr = overall(D.player), ST = D.strengths;
+    const T = this.sortedTable(div), N = T.length, place = (id) => T.findIndex((r) => r.team.id === id) + 1;
+    const apps = S.apps || 0, avg = apps ? S.ratingSum / apps : 0;
+    // AI players in your league (your own team-mates aren't counted, like the Golden Boot in FC News)
+    const P = new Map(), key = (id, who) => id + '|' + who;
+    const get = (id, who) => { const k = key(id, who); if (!P.has(k)) P.set(k, { id, who, g: 0, a: 0, cs: 0 }); return P.get(k); };
+    for (const [k, n] of Object.entries(D.scorers || {})) { const [id, who] = k.split('|'); if (D.divs[id] === div && id !== D.club) get(id, who).g += n; }
+    for (const [k, n] of Object.entries(D.assisters || {})) { const [id, who] = k.split('|'); if (D.divs[id] === div && id !== D.club) get(id, who).a += n; }
+    // clean sheets: each club's keeper (yours too, unless YOU are the keeper)
+    const cs = {}; for (const r of T) cs[r.team.id] = 0;
+    for (const wk of this.league(div).results || []) for (const r of wk || []) { if (r.ag === 0) cs[r.h] = (cs[r.h] || 0) + 1; if (r.hg === 0) cs[r.a] = (cs[r.a] || 0) + 1; }
+    for (const r of T) { const id = r.team.id; if (id === D.club && line === 'GK') continue; get(id, squadOf(id)[0].name).cs = cs[id] || 0; }
+    const you = { id: D.club, who: 'You', g: S.goals, a: S.assists, cs: line === 'GK' ? S.cleanSheets : 0, you: true };
+    const all = [...P.values(), you];
+    const sortBy = (f) => all.slice().sort((x, y) => f(y) - f(x) || (x.you ? -1 : y.you ? 1 : 0) || place(x.id) - place(y.id));
+    const pack = (p, n) => ({ who: p.who, id: p.id, n, you: !!p.you });
+    const award = (k, f) => {
+      const list = sortBy(f);
+      const top = list.slice(0, 3).map((p) => pack(p, f(p))), yi = list.findIndex((p) => p.you);
+      return { k, top, winner: top[0], you: yi >= 0 ? { place: yi + 1, n: f(you) } : null, won: !!(top[0] && top[0].you && f(you) > 0) };
+    };
+    const out = { season: D.season, div, divName: divById(div).name, list: [], won: [], coins: 0, paid: false, seen: false };
+    out.list.push(award('boot', (p) => p.g));
+    out.list.push(award('assist', (p) => p.a));
+    // Golden Glove: keepers only (if you're not a keeper you're not in it)
+    {
+      const ks = all.filter((p) => (p.you ? line === 'GK' : squadOf(p.id)[0].name === p.who));
+      const list = ks.sort((x, y) => y.cs - x.cs || (x.you ? -1 : y.you ? 1 : 0) || place(x.id) - place(y.id));
+      const top = list.slice(0, 3).map((p) => pack(p, p.cs)), yi = list.findIndex((p) => p.you);
+      out.list.push({ k: 'glove', top, winner: top[0], you: yi >= 0 ? { place: yi + 1, n: you.cs } : null, won: !!(top[0] && top[0].you && you.cs > 0), notYou: line !== 'GK' ? 'Only for goalkeepers' : '' });
+    }
+    // Player of the Year: goals, assists, clean sheets (keepers + defenders) and how high the club finished
+    const bonus = (id) => { const q = place(id); return q === 1 ? 9 : N > 1 ? 6 * (N - q) / (N - 1) : 0; };
+    const potyScore = (p) => p.you
+      ? (apps >= 10 ? p.g + p.a * 0.75 + (line === 'GK' || line === 'DEF' ? S.cleanSheets * 0.6 : 0) + bonus(p.id) + Math.max(-3, (avg - 6.5) * 3) : -99)
+      : p.g + p.a * 0.75 + p.cs * 0.6 + bonus(p.id);
+    {
+      const list = all.slice().sort((x, y) => potyScore(y) - potyScore(x) || (x.you ? -1 : y.you ? 1 : 0));
+      const top = list.slice(0, 3).map((p) => ({ who: p.who, id: p.id, you: !!p.you, line: p.cs && !p.g ? `${p.cs} clean sheets` : `${p.g} goals · ${p.a} assists` }));
+      if (top.some((t) => t.you)) for (const t of top) if (t.you) t.line = `${you.g} goals · ${you.a} assists${line === 'GK' || line === 'DEF' ? ` · ${S.cleanSheets} clean sheets` : ''}`;
+      const yi = list.findIndex((p) => p.you);
+      out.list.push({ k: 'poty', top, winner: top[0], you: apps >= 10 ? { place: yi + 1 } : null, won: !!(top[0] && top[0].you), notYou: apps < 10 ? 'Play 10 league games to be in it' : '' });
+    }
+    // GOLDEN BALL: the best player in all 5 countries. One star from every top league (the real top scorers in yours),
+    // the Elite Cup winners' star, and you (if you play in a top league).
+    {
+      const champs = COUNTRIES.map((c) => this.sortedTable(c.divs[0])[0]?.team.id).filter(Boolean);
+      const eliteW = D.elite && D.elite.winner, cupW = D.cup && D.cup.winner;
+      const rating = (id, who) => { const sq = squadOf(id), i = sq.findIndex((p) => p.name === who); return Math.min(97, (ST[id] ?? 75) + (i >= 0 ? sq[i].off : 4)); };
+      const trophies = (id) => (champs.includes(id) ? 10 : 0) + (id === eliteW ? 14 : 0);
+      const cands = [], seen = new Set();
+      const addAI = (id, who, g, a, country) => { const k = key(id, who); if (seen.has(k)) return; seen.add(k);
+        cands.push({ id, who, g, a, country, score: g + a * 0.6 + trophies(id) + (rating(id, who) - 80) * 0.8 }); };
+      const h = (str) => hashS(str + ':ball:' + D.season);
+      for (const c of COUNTRIES) {
+        const top = c.divs[0];
+        if (top === div) {   // your league: the real stats
+          for (const p of sortBy((q) => potyScore(q)).filter((q) => !q.you).slice(0, 2)) addAI(p.id, p.who, p.g, p.a, c.name);
+        } else {             // the other leagues: their champions' star man + the best side's top striker
+          const tbl = this.sortedTable(top);
+          for (const [i, r] of tbl.slice(0, 2).entries()) {
+            const id = r.team.id, sq = squadOf(id), star = sq[i === 0 ? sq.star : 9];
+            addAI(id, star.name, 12 + Math.round(Math.max(0, (ST[id] ?? 75) - 70) * 0.7) + (h(id + star.name) % 9), 3 + (h(star.name + id) % 8), c.name);
+          }
+        }
+      }
+      if (eliteW) { const sq = squadOf(eliteW), star = sq[sq.star], c = countryOfDiv(D.divs[eliteW]); addAI(eliteW, star.name, 14 + (h('e' + eliteW) % 10), 4 + (h('ea' + eliteW) % 6), c ? c.name : ''); }
+      const topLeague = isTopDiv(div), ok = topLeague && apps >= 10;
+      if (ok) cands.push({ id: D.club, who: 'You', g: S.goals, a: S.assists, country: this.country.name, you: true,
+        score: S.goals + S.assists * 0.6 + (place(D.club) === 1 ? 10 : 0) + (eliteW === D.club ? 14 : 0) + (cupW === D.club ? 4 : 0) + (ovr - 80) * 0.8 + Math.max(-3, (avg - 6.5) * 3) + (line === 'GK' || line === 'DEF' ? S.cleanSheets * 0.5 : 0) });
+      cands.sort((x, y) => y.score - x.score || (x.you ? -1 : y.you ? 1 : 0));
+      const top = cands.slice(0, 3).map((p) => ({ who: p.who, id: p.id, you: !!p.you, country: p.country, line: `${p.g} goals · ${p.a} assists`,
+        tag: [champs.includes(p.id) ? 'Champions' : '', p.id === eliteW ? 'Elite Cup' : ''].filter(Boolean).join(' · ') }));
+      const yi = cands.findIndex((p) => p.you);
+      out.list.push({ k: 'ball', top, winner: top[0], you: ok ? { place: yi + 1 } : null, won: !!(top[0] && top[0].you),
+        notYou: !topLeague ? 'Only players in a top league can win it' : !ok ? 'Play 10 league games to be in it' : '' });
+    }
+    for (const A of out.list) if (A.won) { out.won.push(A.k); out.coins += AWARD_INFO[A.k].coins; }
+    D.awards = out; this.save();
+    return out;
+  }
+
   // end of season: promotion + relegation, record it, start the next one
   newSeason() {
     const D = this.data, pos = this.position(), div = this.div;
@@ -926,7 +1053,9 @@ export class Career {
     const allUp = [], allDown = [];
     for (const C of COUNTRIES) { const m = this.movers(C); for (const id of m.up) { allUp.push(id); D.divs[id] = C.divs[0]; } for (const id of m.down) { allDown.push(id); D.divs[id] = C.divs[1]; } }
     const cupWinner = D.cup && D.cup.winner;
-    D.history.push({ season: D.season, club: D.club, div, pos, ...D.seasonStats, champions, promoted, relegated, cupWinner, wonCup: cupWinner === D.club, wonElite });
+    const aw = D.awards && D.awards.season === D.season ? D.awards : null;   // (0.8) awards night
+    D.history.push({ season: D.season, club: D.club, div, pos, ...D.seasonStats, champions, promoted, relegated, cupWinner, wonCup: cupWinner === D.club, wonElite, awards: aw ? aw.won.slice() : [] });
+    if (aw && aw.won.length) D.careerStats.awards = [...(D.careerStats.awards || []), ...aw.won.map((k) => ({ k, season: D.season, club: D.club }))];
     // YOUR STADIUM: this season's stadium points; at +3 it grows a size, at −3 it shrinks one
     const gid = D.club, pts = groundPoints(pos, cupWinner === D.club);
     D.grounds = D.grounds || {}; D.groundMeter = D.groundMeter || {};
@@ -955,7 +1084,7 @@ export class Career {
     this.summerRest();   // (0.8) fit again after the summer (long injuries can carry on)
     D.leagues = Object.fromEntries(DIV_IDS.map((d) => [d, newLeague(ids(d))]));
     D.seasonStats = { apps: 0, goals: 0, assists: 0, ratingSum: 0, cleanSheets: 0 };
-    D.scorers = {}; D.news = null;   // new season: fresh Golden Boot race and news
+    D.scorers = {}; D.assisters = {}; D.awards = null; D.news = null;   // new season: fresh Golden Boot race, assists, awards and news
     this.drawElite(eliteNext);
     if (ground.change) {             // …which opens with the stadium story
       const t = teamById(gid), st = '★'.repeat(Math.floor(ground.stars)) + (ground.stars % 1 ? '½' : '');

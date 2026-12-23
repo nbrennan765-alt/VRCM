@@ -152,6 +152,43 @@ function drawStars(g, rating, x0, y, r) {
   }
 }
 
+// (0.8) AWARDS NIGHT trophies (our own designs) on a little black plinth
+function drawAwardIcon(g, k, cx, cy, s) {
+  const u = s / 100;
+  const gold = (y0, y1) => { const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, '#fef9c3'); gr.addColorStop(0.35, '#facc15'); gr.addColorStop(1, '#92400e'); return gr; };
+  g.save(); g.translate(cx, cy); g.scale(u, u);
+  g.fillStyle = '#1e293b'; g.beginPath(); g.roundRect(-30, 30, 60, 15, 3); g.fill();
+  g.fillStyle = '#0b1220'; g.beginPath(); g.roundRect(-37, 43, 74, 8, 2); g.fill();
+  g.fillStyle = '#facc15'; g.fillRect(-13, 35, 26, 3);
+  if (k === 'poty' || k === 'assist') {
+    if (k === 'poty') {   // a big cup with a star
+      g.strokeStyle = gold(-40, 0); g.lineWidth = 6;
+      for (const sx of [-1, 1]) { g.beginPath(); g.arc(sx * 25, -22, 11, sx > 0 ? -Math.PI / 2 : Math.PI / 2, sx > 0 ? Math.PI / 2 : Math.PI * 1.5); g.stroke(); }
+      g.fillStyle = gold(-44, 10); g.beginPath(); g.moveTo(-26, -42); g.lineTo(26, -42); g.quadraticCurveTo(26, -2, 4, 4); g.lineTo(4, 16); g.lineTo(14, 22); g.lineTo(14, 30); g.lineTo(-14, 30); g.lineTo(-14, 22); g.lineTo(-4, 16); g.lineTo(-4, 4); g.quadraticCurveTo(-26, -2, -26, -42); g.fill();
+      g.fillStyle = '#fef9c3'; star(g, 0, -22, 10, 4.5); g.fill();
+    } else {              // a medal on a ribbon, with an A
+      g.fillStyle = '#2563eb'; g.beginPath(); g.moveTo(-20, -48); g.lineTo(-6, -48); g.lineTo(6, -14); g.lineTo(-8, -14); g.fill();
+      g.fillStyle = '#dc2626'; g.beginPath(); g.moveTo(20, -48); g.lineTo(6, -48); g.lineTo(-6, -14); g.lineTo(8, -14); g.fill();
+      g.fillStyle = '#a16207'; g.fillRect(-4, 14, 8, 17);
+      g.fillStyle = gold(-26, 22); g.beginPath(); g.arc(0, -2, 24, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#a16207'; g.lineWidth = 2.5; g.beginPath(); g.arc(0, -2, 18, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#854d0e'; g.font = '900 24px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('A', 0, -1);
+    }
+  } else if (k === 'ball') {   // a gold ball held up by a crown
+    g.fillStyle = gold(-4, 30); g.beginPath(); g.moveTo(-22, 30); g.lineTo(-26, 2); g.lineTo(-13, 12); g.lineTo(0, -2); g.lineTo(13, 12); g.lineTo(26, 2); g.lineTo(22, 30); g.fill();
+    g.fillStyle = '#7c3aed'; for (const x of [-12, 0, 12]) { g.beginPath(); g.arc(x, 22, 2.6, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = gold(-52, 4); g.beginPath(); g.arc(0, -24, 25, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#a16207'; g.beginPath(); for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * Math.PI * 2 / 5; g.lineTo(Math.cos(a) * 8, -24 + Math.sin(a) * 8); } g.closePath(); g.fill();
+    g.strokeStyle = '#a16207'; g.lineWidth = 2;
+    for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * Math.PI * 2 / 5; g.beginPath(); g.moveTo(Math.cos(a) * 8, -24 + Math.sin(a) * 8); g.lineTo(Math.cos(a) * 21, -24 + Math.sin(a) * 21); g.stroke(); }
+    g.fillStyle = 'rgba(255,255,255,0.55)'; g.beginPath(); g.ellipse(-9, -35, 7, 4, -0.6, 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+  if (k === 'boot') drawBootIcon(g, { upper: 0xfacc15, panel: 0xfde047, accent: 0xa16207, plate: 0x854d0e, studs: 0xfef08a }, cx, cy + 4 * u, s * 0.74);
+  if (k === 'glove') drawGloveIcon(g, { back: '#facc15', accent: '#a16207', cuff: '#eab308', strap: '#854d0e', ink: '#fef9c3' }, cx, cy - 10 * u, s * 0.6);
+}
+function star(g, x, y, R, r) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r : R; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.closePath(); }
+
 // (0.8) a little stack of gold VRCM coins for the coin packs (more coins = taller stacks)
 function drawCoinStack(g, cx, cy, n) {
   const stacks = Math.min(3, Math.ceil(n / 2)), per = Math.min(6, 2 + n);
@@ -748,7 +785,10 @@ export class Menu {
         const head = C.position === 1 ? (isTopDiv(C.div) ? 'CHAMPIONS!' : 'CHAMPIONS — PROMOTED!') : C.goingUp ? `PROMOTED! You finished ${ord(C.position)}` : C.goingDown ? `Relegated — you finished ${ord(C.position)}` : `Season over — you finished ${ord(C.position)}`;
         text(head, CW / 2, 240, 38, C.position === 1 || C.goingUp ? '#facc15' : C.goingDown ? '#fca5a5' : '#fff', 'center', '900');
         text(`${C.stats.goals} goals · ${C.stats.assists} assists in ${C.stats.apps} games`, CW / 2, 292, 26, '#93c5fd', 'center');
-        btn(`Start season ${C.season + 1}`, 56, 356, 330, 100, () => A.newSeason(), { primary: true, sub: C.joining ? `at ${C.joining.name}` : C.goingUp ? `in the ${divById(C.country.divs[0]).name}` : C.goingDown ? `in the ${divById(C.country.divs[1]).name}` : '' });
+        const AW = C.awards;   // (0.8) AWARDS NIGHT comes first
+        if (AW && !AW.seen) btn('Awards night ●', 56, 356, 330, 100, () => { A.seeAwards(); this.go('awards'); }, { primary: true, sub: 'See who won the awards' });
+        else btn(`Start season ${C.season + 1}`, 56, 356, 330, 100, () => A.newSeason(), { primary: true, sub: C.joining ? `at ${C.joining.name}` : C.goingUp ? `in the ${divById(C.country.divs[0]).name}` : C.goingDown ? `in the ${divById(C.country.divs[1]).name}` : '' });
+        if (AW && AW.seen) btn(AW.won.length ? `Awards ★${AW.won.length}` : 'Awards', CW - 56 - 200, 266, 184, 56, () => this.go('awards'), { size: 22 });
       }
       btn('League table', CW - 56 - 330, 356, 330, 100, () => { this.tableDiv = C.div; this.go('table'); }, { sub: `${ord(C.position)} · ${C.row.pts} pts` });
       // MEDICAL ROOM (0.8): your fitness and injuries
@@ -775,6 +815,58 @@ export class Menu {
       btn(C.inCup ? `${C.cupName} ★` : C.cupName, 508, CH - 104, 150, 72, () => { this.cupRound = C.cup ? C.cup.round : 0; this.go('cup'); }, { size: 21, selected: !!C.cupTie && C.cupTie.comp === 'cup' });
       btn(C.inElite ? 'Elite Cup ★' : 'Elite Cup', 674, CH - 104, 150, 72, () => { this.eliteTab = C.elite && C.elite.koRound >= 0 ? 'ko' : 'groups'; this.go('elite'); }, { size: 21, selected: !!C.cupTie && C.cupTie.comp === 'elite' });
       btn('New career', 840, CH - 104, 128, 72, () => this.go('resetconfirm'), { size: 19 });
+    }
+    // ---------- AWARDS NIGHT (0.8) ----------
+    if (this.screen === 'awards' && C && !C.awards) this.screen = 'hub';
+    if (this.screen === 'awards' && C && C.awards) {
+      const AW = C.awards, I = C.awardInfo, me = st.name || 'You';
+      text('AWARDS NIGHT', 56, 50, 40, '#facc15', 'left', '900');
+      const total = (C.cabinet || []).length + AW.won.length;
+      textFit(`Season ${C.season} · ${AW.divName}${total ? ` · ${total} award${total === 1 ? '' : 's'} in your career` : ''}`, CW - 56, 50, 440, 20, '#93c5fd', 'right', '600');
+      const who = (p) => (p ? (p.you ? `YOU (${me})` : p.who) : '—');
+      const card = (A, x, y, w, h) => {
+        const won = A.won;
+        g.fillStyle = won ? 'rgba(250,204,21,0.2)' : 'rgba(255,255,255,0.07)'; round(g, x, y, w, h, 16); g.fill();
+        if (won) { g.strokeStyle = '#facc15'; g.lineWidth = 4; round(g, x + 2, y + 2, w - 4, h - 4, 14); g.stroke(); }
+        drawAwardIcon(g, A.k, x + 64, y + h / 2 - 4, 96);
+        text(I[A.k].name, x + 128, y + 32, 25, '#facc15', 'left', '900');
+        textFit(I[A.k].what, x + 128, y + 55, w - 140, 17, '#93c5fd', 'left', '600');
+        const W = A.winner, t = W && teamById(W.id);
+        if (t) badge(t, x + 128, y + 66, 40);
+        textFit(who(W), x + 176, y + 84, w - 190, 21, W && W.you ? '#fde047' : '#fff', 'left', '800');
+        const unit = I[A.k].unit;
+        textFit(W ? `${t ? t.short || t.name : ''}${unit ? ` · ${W.n} ${W.n === 1 ? unit[0] : unit[1]}` : W.line ? ` · ${W.line}` : ''}` : 'No winner', x + 176, y + 104, w - 190, 17, '#cbd5e1', 'left', '600');
+        const foot = won ? `YOU WON IT!  +${I[A.k].coins} coins` : A.notYou ? A.notYou
+          : A.you ? (unit ? `You: ${A.you.n} ${A.you.n === 1 ? unit[0] : unit[1]}${A.you.place <= 10 ? ` · ${ord(A.you.place)}` : ''}` : A.you.place <= 10 ? `You came ${ord(A.you.place)}` : 'You weren\'t in the top 10') : '';
+        textFit(foot, x + 128, y + h - 16, w - 140, 18, won ? '#fde047' : '#93c5fd', 'left', won ? '900' : '600');
+      };
+      const four = AW.list.filter((A) => A.k !== 'ball');
+      four.forEach((A, i) => card(A, 40 + (i % 2) * 480, 86 + Math.floor(i / 2) * 160, 464, 150));
+      // the GOLDEN BALL: top 3 in the world
+      const B = AW.list.find((A) => A.k === 'ball');
+      if (B) {
+        const x = 40, y = 410, w = CW - 80, h = 176;
+        g.fillStyle = B.won ? 'rgba(250,204,21,0.24)' : 'rgba(124,58,237,0.2)'; round(g, x, y, w, h, 18); g.fill();
+        if (B.won) { g.strokeStyle = '#facc15'; g.lineWidth = 4; round(g, x + 2, y + 2, w - 4, h - 4, 16); g.stroke(); }
+        drawAwardIcon(g, 'ball', x + 80, y + h / 2 + 2, 124);
+        text(I.ball.name, x + 160, y + 36, 30, '#facc15', 'left', '900');
+        textFit(`${I.ball.what} · all 5 countries`, x + 160, y + 62, 300, 17, '#c4b5fd', 'left', '600');
+        const foot = B.won ? `YOU WON THE GOLDEN BALL!  +${I.ball.coins} coins` : B.notYou ? B.notYou : B.you ? (B.you.place <= 10 ? `You came ${ord(B.you.place)}` : 'You weren\'t in the top 10') : '';
+        textFit(foot, x + 160, y + h - 18, 300, 19, B.won ? '#fde047' : '#93c5fd', 'left', B.won ? '900' : '700');
+        const cw = (w - 480) / 3;
+        B.top.forEach((p, i) => {
+          const cx = x + 470 + i * cw, t = teamById(p.id);
+          g.fillStyle = p.you ? 'rgba(250,204,21,0.25)' : 'rgba(0,0,0,0.22)'; round(g, cx, y + 14, cw - 10, h - 28, 12); g.fill();
+          text(['1st', '2nd', '3rd'][i], cx + 12, y + 40, 22, ['#facc15', '#e2e8f0', '#fdba74'][i], 'left', '900');
+          if (t) badge(t, cx + cw - 62, y + 20, 44);
+          textFit(p.you ? 'YOU' : p.who, cx + 12, y + 84, cw - 32, 20, p.you ? '#fde047' : '#fff', 'left', '800');
+          textFit(`${t ? t.short || t.name : ''}${p.country ? ' · ' + p.country : ''}`, cx + 12, y + 108, cw - 32, 15, '#cbd5e1', 'left', '600');
+          textFit(p.line || '', cx + 12, y + 130, cw - 32, 15, '#93c5fd', 'left', '600');
+          if (p.tag) textFit(p.tag, cx + 12, y + 150, cw - 32, 15, '#fde047', 'left', '800');
+        });
+      }
+      backTo('hub');
+      btn(`Start season ${C.season + 1}`, CW - 56 - 330, CH - 104, 330, 72, () => { A.newSeason(); this.go('hub'); }, { primary: true, size: 26 });
     }
     // ---------- FC NEWS (career) ----------
     if (this.screen === 'cnews' && C) {

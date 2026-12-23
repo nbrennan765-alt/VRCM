@@ -37,7 +37,7 @@ import { FORMATIONS, formationOf, formationName } from './formations.js';
 import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match, DIFFICULTY, levelStrength, teamStyle } from './match.js';
-import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf, TIER_STARS, TIER_INFO, groundPoints, ELITE } from './career.js';
+import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf, TIER_STARS, TIER_INFO, groundPoints, ELITE, AWARD_INFO } from './career.js';
 import { TEAMS, teamById, homeKit, awayKit, venueTier, badgeCanvas, stadiumStars, DIV_IDS, COUNTRIES, countryOfDiv, isTopDiv, divById } from './teams.js';
 import { Voice } from './voice.js';
 import { Flares } from './flares.js';
@@ -403,6 +403,15 @@ const menu = new Menu(scene, {
   quitMatch: () => { stopMatch(); menu.go('hub'); },
   upgrade: (a) => { career.upgrade(a); },
   newSeason: () => { G.seasonEnd = career.newSeason(); menu.draw(); },
+  // (0.8) AWARDS NIGHT: seeing them pays the coins for every award you won (once)
+  seeAwards: () => {
+    const aw = career.seasonAwards(); if (!aw) return;
+    if (!aw.paid) {
+      aw.paid = true;
+      if (aw.coins > 0) { prefs.coins += aw.coins; savePrefs(); flash(`+${aw.coins.toLocaleString('en-GB')} coins for your award${aw.won.length > 1 ? 's' : ''}!`, '#facc15', 4); sound.roar?.(); }
+    }
+    aw.seen = true; career.save();
+  },
   // transfer market (0.5)
   signFor: (id) => career.signFor(id),
   stayPut: () => career.stayPut(),
@@ -785,7 +794,7 @@ function careerSummary() {
     squad: { ...mySquad(), manager: managerOf(club).name },
     oppSquad: (() => { const o = (career.specialTie() || next || {}).opponent; return o ? { team: o, players: career.squad(o.id, career.oppShape(o)), strength: D.strengths[o.id], shape: formationName(career.oppShape(o)), manager: managerOf(o).name } : null; })(),
     oppShape: (() => { const o = (career.specialTie() || next || {}).opponent; return o ? career.oppShape(o) : null; })(),
-    myShape: career.myShape, body: bodyView(),
+    myShape: career.myShape, body: bodyView(), awards: career.seasonAwards(), awardInfo: AWARD_INFO, cabinet: D.careerStats.awards || [],
     ground: { name: club.ground || `${club.name} Stadium`, tier: career.groundTier(club.id), stars: career.groundStars(club.id), meter: career.groundMeter,
       info: TIER_INFO[career.groundTier(club.id)], ifNow: groundPoints(pos, false) } };
 }
