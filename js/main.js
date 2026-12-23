@@ -498,7 +498,8 @@ function updateMirror() {
   avatar.apply();
 }
 
-// ---------- loading screen: shown when you start, then the menu opens by itself ----------
+// ---------- loading screen: shown when you start. In VR it then CLOSES (0.8): you start on the
+// pitch and hold Y for the menu. (Test mode on a computer still goes to the main menu.) ----------
 function startLoading() {
   G.load = { t0: performance.now(), t: 0, p: 0, done: false, redraw: 0 };
   openMenu('loading');
@@ -517,8 +518,15 @@ function updateLoading(dt) {
   if (L.redraw <= 0) { L.redraw = 0.1; menu.draw(); }
   if (L.done && L.t > 1.8 && L.p > 0.98) {
     G.load = null;
-    menu.go('main');
-    flash(G.mode === 'vr' ? 'Welcome! Hold Y any time to open the menu' : 'Welcome!', '#93c5fd', 4);
+    if (G.mode === 'vr') {
+      menu.close();
+      flash('Welcome! Hold Y to open the menu', '#93c5fd', 6);
+      const hint = G.calibHint; G.calibHint = null;   // the calibration tip comes after the welcome
+      if (hint) setTimeout(() => { if (G.mode === 'vr') flash(hint, '#fde047', 7); }, 6500);
+    } else {
+      menu.go('main');
+      flash('Welcome!', '#93c5fd', 4);
+    }
   }
 }
 
@@ -623,8 +631,9 @@ ui.vrBtn.addEventListener('click', async () => {
     sound.crowd(world.crowd);
     placeForRole();
     G.openMenuSoon = true; // menu appears as soon as we know where your head is
-    if (!calib.data.restQ) setTimeout(() => flash('New boots! Stand straight, arms by your sides, hold A + X to calibrate', '#fde047', 6), 2500);
-    if (!calib.data.done) flash('First time? Settings › Recalibrate, or hold A + X', '#93c5fd', 6);
+    // (shown after the welcome tip, once the loading screen has gone)
+    G.calibHint = !calib.data.restQ ? 'New boots! Stand straight, arms by your sides, hold A + X to calibrate'
+      : !calib.data.done ? 'First time? Hold A + X to calibrate (or Settings › Recalibrate)' : null;
     session.addEventListener('end', toMenu);
     // 0.6: when you press the Meta button (or take the headset off) the game PAUSES: no time
     // passes, nothing moves and the sound stops, until you come back (online games carry on)
