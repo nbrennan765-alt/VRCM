@@ -632,6 +632,16 @@ async function enterVR(boot = null) {
     else session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
     await renderer.xr.setSession(session);
     session.addEventListener('selectstart', () => sound.unlock());   // (sound needs a real button press on some headsets)
+    // (0.8 fix) the loading screen's session already had the controllers when we took it over, and three.js
+    // only hears about controllers that arrive AFTER — so tell it about the ones already there
+    // (otherwise your boots, legs and the menu laser stay hidden until a controller reconnects)
+    if (boot && session.inputSources && session.inputSources.length) {
+      const added = Array.from(session.inputSources);
+      let ev;
+      try { ev = new XRInputSourcesChangeEvent('inputsourceschange', { session, added, removed: [] }); }
+      catch (e) { ev = new Event('inputsourceschange'); ev.added = added; ev.removed = []; }
+      session.dispatchEvent(ev);
+    }
     // foveation draws the edges of your view at low resolution: that made boots look blocky
     // when you look down. 2K = no foveation (sharp everywhere); Normal = a little, for speed.
     renderer.xr.setFoveation(prefs.quality === '2k' ? 0 : 0.3);
