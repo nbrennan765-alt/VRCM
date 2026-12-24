@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { camoCanvas, drawOG } from './hats.js';
 import { CONFIG } from './config.js';
 import { SHOP_BALLS } from './shop.js';
+const smooth = (x, a, b) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };   // (0.8)
 
 const B = CONFIG.ball;
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
@@ -95,6 +96,7 @@ export class Ball {
   }
 
   step(dt) {
+    if (this.lastSpeed === undefined) { this.lastSpeed = 0; this.knuckle = 0; this.knuckleT = 0; }
     const v = this.vel, w = this.spin, r = this.r;
     this.prevPos.copy(this.pos);
     if (this.dribbleT > 0) this.dribbleT -= dt;
@@ -116,6 +118,28 @@ export class Ball {
         v.add(tmp);
       }
     }
+    // (0.8) KNUCKLEBALL: a hard shot with almost no spin wobbles in the air, like a real ball near its
+    // "drag crisis" — the air leaves the ball unevenly and pushes it a little left/right/up/down, changing
+    // direction a few times a second (up to ~0.5 m off line over 25 m). Spin keeps a ball steady, so
+    // curled and driven shots are unchanged. The wobble pattern comes from the kick itself, so it's the
+    // same for everyone in an online game.
+    if (speed > this.lastSpeed + 3) this.knuckle = ((Math.abs(Math.round(this.pos.x * 97 + this.pos.z * 57 + speed * 13)) % 997) / 997) * 6.283;
+    this.lastSpeed = speed;
+    if (this.pos.y > r + 0.05 && speed > 14) {
+      const calm = 1 - smooth(w.length(), 4, 14), fast = smooth(speed, 14, 20) * (1 - smooth(speed, 32, 38));
+      const k = calm * fast;
+      if (k > 0.01) {
+        this.knuckleT = (this.knuckleT || 0) + dt;
+        const t = this.knuckleT, ph = this.knuckle || 0;
+        const ang = ph + t * 3.6 + Math.sin(t * 2.3 + ph * 2) * 1.2;   // the push keeps turning, not quite regularly
+        const mag = B.airK * 0.11 * speed * speed * k * (0.6 + 0.4 * Math.sin(t * 3.7 + ph));
+        // two directions across the flight: sideways (flat) and up/down
+        const ix = -v.z / speed, iz = v.x / speed;                     // sideways, flat
+        const ux = -v.x * v.y, uy = v.x * v.x + v.z * v.z, uz = -v.z * v.y, ul = Math.hypot(ux, uy, uz) || 1;   // "up" across the flight
+        const cs = Math.cos(ang) * mag * dt, sn = Math.sin(ang) * mag * dt * 0.6;
+        v.x += ix * cs + (ux / ul) * sn; v.y += (uy / ul) * sn; v.z += iz * cs + (uz / ul) * sn;
+      }
+    } else this.knuckleT = 0;
     w.multiplyScalar(Math.exp(-B.spinDecay * dt));               // spin slowly decays in the air
 
     this.pos.addScaledVector(v, dt);
@@ -143,7 +167,10 @@ export class Ball {
         this.rollT = (this.rollT || 0) + dt;
         // after 3 s of rolling the grass slows it more (fades in over 1 s) — not too much
         const late = Math.min(1, Math.max(0, this.rollT - (B.rollSlowAfter ?? 3)));
-        const rr = B.rollingResistance + late * (B.rollSlowResist ?? 0.5), gd = B.grassDrag + late * (B.rollSlowDrag ?? 0.45);
+        // (0.8) and a SLOW ball (under ~7 m/s) gets extra grass resistance, like real grass (FIFA roll test:
+        // a ball at ~4 m/s stops in 4–10 m) — firm passes are nearly the same as before
+        const slow = 0.55 * (1 - smooth(hs, 1.5, 7));
+        const rr = B.rollingResistance + slow + late * (B.rollSlowResist ?? 0.5), gd = B.grassDrag + late * (B.rollSlowDrag ?? 0.45);
         if (hs > 0) {
           // just after a dribble touch the ball "sits down" a bit more, so it stays near your feet
           const grip = this.dribbleT > 0 ? 1.1 : 0;

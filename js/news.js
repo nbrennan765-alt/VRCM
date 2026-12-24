@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 0.8',
     items: [
+      'MORE REAL BALL: hit a hard shot with almost no spin and it wobbles in the air like a real knuckleball · slow balls now stop on the grass like on a real pitch (firm passes are the same)',
       'PRESS CONFERENCES: before big games, cup ties and every 3rd league game, reporters ask you 3 questions about you, your team and the other team · point at one of 3 answers (CONFIDENT, CALM or CHEEKY) · good answers lift your team-mates for that match · make a promise like "I\'ll score today" and keep it for upgrade points · your fans % is on the career screen',
       ...(Date.now() >= AWARDS_AT ? ['AWARDS NIGHT: when your career season ends, see who won the Golden Boot, Top Assists, Golden Glove, Player of the Year and the Golden Ball (the best player in all 5 countries) · win one and you get coins (up to 2,000 for the Golden Ball) · your awards stay in your career'] : []),
       'SMOOTHER FRAME RATE: stadiums should stay much smoother (before, it dropped to 15–30 fps when you looked at the pitch) · every player is now drawn in one go instead of 42 separate pieces · the stadium lights, crowd rows, dugouts, trees and your own boots are batched together · a full match now draws about 150 things a frame instead of about 780',
