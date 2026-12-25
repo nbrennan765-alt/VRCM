@@ -136,7 +136,7 @@ const legs = new Legs(scene);
 const gloves = new Gloves(scene); // goalkeeper hands (Y to switch)
 
 // ---------- saved player choices + settings ----------
-const prefs = { name: '', owner: false, playerId: null, coins: START_COINS, owned: { boots: [], balls: [], hats: [] }, bootDesign: null, hat: null, boot: 0, sock: 0, ball: 'classic', crowd: true, role: 'outfield', snap: 45, speed: 1, legSwing: 1, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
+const prefs = { name: '', owner: false, playerId: null, coins: START_COINS, owned: { boots: [], balls: [], hats: [] }, bootDesign: null, hat: null, boot: 0, sock: 0, ball: 'classic', crowd: true, role: 'outfield', snap: 45, speed: 1, legMode: 'exact', reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('vrcm.prefs')) || {}); } catch (e) { /* ignore */ }
 if (prefs.quality !== 'normal') prefs.quality = '2k'; // older saves said 'sharp'
 if (prefs.name && !checkName(prefs.name).ok) prefs.name = '';
@@ -367,7 +367,7 @@ const menu = new Menu(scene, {
   adjust: (key, dir) => {
     if (key === 'snap') prefs.snap = SNAPS[(SNAPS.indexOf(prefs.snap) + dir + SNAPS.length) % SNAPS.length];
     if (key === 'speed') prefs.speed = Math.round(THREE.MathUtils.clamp(prefs.speed + dir * 0.05, 0.8, 1.3) * 100) / 100;
-    if (key === 'legSwing') prefs.legSwing = THREE.MathUtils.clamp(legSwingIdx() + dir, 0, LEG_SWINGS.length - 1);
+    if (key === 'legSwing') prefs.legMode = LEG_MODES[THREE.MathUtils.clamp(legSwingIdx() + dir, 0, LEG_MODES.length - 1)];
 
     if (key === 'sound') prefs.sound = !prefs.sound;
     if (key === 'crowd') prefs.crowd = !prefs.crowd;
@@ -2015,11 +2015,11 @@ function stepVR(dt) {
     }
     const power = G.powerLatch[side];
     const lq = legQuat(h, side, qTmp);
-    // the boot hangs off the controller like the end of a leg — (0.8) but it swings out LESS than your
-    // controller turns (Settings › Leg swing), so a small wrist move no longer flings the boot a long way.
-    // The boot still tilts and turns fully with your hand.
+    // the boot is fixed to the controller like the end of a leg and follows it EXACTLY in every direction
+    // (it can go over your head). Settings › Leg swing can make it swing out less (Medium / Calm);
+    // the boot still tilts and turns fully with your hand either way.
     const k = LEG_SWINGS[legSwingIdx()];
-    footTarget(tgt, v, calmLeg(lq, k, side), calib.data, side);
+    footTarget(tgt, v, k >= 0.999 ? lq : calmLeg(lq, k, side), calib.data, side);
     f.boost = swingBoost(k);
     // tracking glitch guard: controller pose lost, or it jumped further than a hand can move in one frame
     const last = G.lastGrip[side], jump = last.lengthSq() ? h.grip.position.distanceTo(last) : 0;
@@ -2038,10 +2038,10 @@ function stepVR(dt) {
 // flat, so that pose = boot flat and pointing forward. Before calibrating, a typical
 // "arms hanging, controller pointing forward and a bit down" pose is assumed.
 const DEFAULT_REST = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.6);
-// (0.8) LEG SWING: how far the boot swings out when you turn the controller (1 = all the way, the old way).
-// Calm / Normal / Big. The kick gets a small top-up (swingBoost) so a full swing still hits about as hard.
-const LEG_SWINGS = [0.42, 0.6, 1], LEG_SWING_NAMES = ['Calm', 'Normal', 'Big'];
-function legSwingIdx() { const i = prefs.legSwing; return Number.isInteger(i) && i >= 0 && i < LEG_SWINGS.length ? i : 1; }
+// (0.9) LEG SWING: how far the boot swings out when you turn the controller. EXACT (the default) = it follows
+// the controller exactly. Medium / Calm swing out less, and their kicks get a small top-up (swingBoost).
+const LEG_MODES = ['calm', 'medium', 'exact'], LEG_SWINGS = [0.42, 0.65, 1], LEG_SWING_NAMES = ['Calm', 'Medium', 'Exact'];
+function legSwingIdx() { const i = LEG_MODES.indexOf(prefs.legMode); return i >= 0 ? i : 2; }
 // arm swinging from the shoulder (~0.65 m) with the boot ~0.8 m below the hand: how much slower the calm boot moves
 function swingBoost(k) { return Math.pow(1.45 / (0.65 + 0.8 * k), 0.85); }
 const DOWN = new THREE.Vector3(0, -1, 0), legDir = new THREE.Vector3(), legAxis = new THREE.Vector3(), calmQ = new THREE.Quaternion();
@@ -2052,12 +2052,8 @@ function calmLeg(lq, k, side) {
   legAxis.crossVectors(DOWN, legDir);
   const l = legAxis.length();
   if (l > 1e-4) lastLegAxis[side].copy(legAxis).divideScalar(l);     // (straight up/down: keep the last swing direction)
-  return calmQ.setFromAxisAngle(lastLegAxis[side], swingCap(ang * k));
+  return calmQ.setFromAxisAngle(lastLegAxis[side], ang * k);
 }
-// (0.9) the boot never swings up past your hand: up to ~55° it follows exactly, then it eases off and
-// stops at ~80°, so a boot can't fly up over your head or round behind it (a full kick swing is far below this)
-const CAP_A = 0.96, CAP_MAX = 1.4;
-function swingCap(a) { return a <= CAP_A ? a : CAP_A + (CAP_MAX - CAP_A) * Math.tanh((a - CAP_A) / (CAP_MAX - CAP_A)); }
 const restQTmp = new THREE.Quaternion(), qTmp = new THREE.Quaternion(), moveFwd = new THREE.Vector3();
 function legQuat(h, side, out) {
   const r = calib.data.restQ && calib.data.restQ[side];
@@ -2498,7 +2494,7 @@ window.__tunnel = () => G.tunnel;
 window.__vr = { get input() { return input; }, step: (dt) => stepVR(dt), rig };
 window.__frame = (dt, cam, draw) => frame(dt, cam, draw);   // trailer / tests: fixed-step frames
 window.__desk = desk;
-window.__setLegSwing = (i) => { prefs.legSwing = i; };   // (tests)
+window.__setLegSwing = (i) => { prefs.legMode = LEG_MODES[i]; };   // (tests: 0 calm, 1 medium, 2 exact)
 window.__leaveRoom = () => { if (G.press) { career.skipPress(); leavePress(); } leaveRoom(); };   // (tests: a press conference is skipped too)
 window.__ceremony = (T) => startCeremony(T);
 window.__trophyWon = (res) => trophyWon(res);

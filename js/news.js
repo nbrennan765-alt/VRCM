@@ -11,7 +11,7 @@ export const NEWS = [
     title: 'Version 0.9',
     items: [
       'NEW BALL SOUNDS: every touch, kick and bounce makes a sound now · far-away kicks are quieter and you hear which side the ball is on',
-      'SMOOTHER LEG MOVEMENT · new Leg swing setting in Settings (Calm · Normal · Big)',
+      'SMOOTHER LEG MOVEMENT · new Leg swing setting in Settings (Exact · Medium · Calm)',
       'NEW LEGS: your legs look and move more like real legs',
       'MICROPHONE QUESTION: 5 seconds after you start, VRCM asks if you want to allow your microphone (for voice chat in online games) · No thanks = it won\'t ask again for a week',
     ],

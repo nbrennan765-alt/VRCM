@@ -1614,8 +1614,8 @@ export class Menu {
       };
       row('Snap turn', `${st.snap}°`, 170, () => A.adjust('snap', -1), () => A.adjust('snap', 1));
       row('Run speed', `${Math.round(st.speed * 100)}%`, 250, () => A.adjust('speed', -1), () => A.adjust('speed', 1));
-      // (0.8) how far your boots swing when you turn your hand: Calm · Normal · Big (Big = the old way)
-      row('Leg swing', st.legSwing || 'Normal', 330, () => A.adjust('legSwing', -1), () => A.adjust('legSwing', 1));
+      // (0.9) how far your boots swing when you turn your hand: Exact (default) · Medium · Calm
+      row('Leg swing', st.legSwing || 'Exact', 330, () => A.adjust('legSwing', -1), () => A.adjust('legSwing', 1));
       label('Sound', 58, 444);
       btn(st.sound ? 'On' : 'Off', 170, 410, 130, 68, () => A.adjust('sound', 0), { selected: st.sound, size: 28 });
       label('Crowd noise', 330, 444);
@@ -1623,7 +1623,7 @@ export class Menu {
       label('Graphics', 660, 444);
       btn(st.quality === '2k' ? '2K' : 'Normal', 790, 410, 180, 68, () => A.adjust('quality', 0), { selected: st.quality === '2k', size: 28 });
       g.fillStyle = '#93c5fd'; g.font = '19px sans-serif'; g.textAlign = 'left';
-      g.fillText('Leg swing: Calm = your boot moves less when you turn your hand · Big = it swings the most', 110, 502);
+      g.fillText('Leg swing: Exact = your boot follows your controller exactly · Medium / Calm = it swings less', 110, 502);
       g.fillText('2K = sharpest picture · Normal = smoother if it ever lags (next time you enter VR)', 110, 528);
       g.fillText('Boots wrong? Stand up straight, arms by your sides, and press Recalibrate (or hold A + X).', 110, 554);
       g.fillText('Play inverted (controllers upside down)? Hold them that way when you calibrate.', 110, 580);
