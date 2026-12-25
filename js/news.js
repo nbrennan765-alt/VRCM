@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 0.8',
     items: [
+      'NEW LEGS: your legs look and move more like real legs',
       'REAL KEEPER DIVES: AI keepers react, then really dive (flat for low shots, up high for the top corner), land and get back up · they only save it if their hands actually reach the ball, so a shot in the top corner is really hard to stop',
       'MORE CORNERS: keepers tip shots over the bar and push them round the post · defenders head crosses behind and put it out under pressure near their own goal line',
       'LIVELIER BALL: small and medium touches move the ball properly (it felt heavy until you really hit it) · juggling and touches in the air bounce off your boot · hard kicks are the same',
