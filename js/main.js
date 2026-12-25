@@ -31,6 +31,7 @@ import { pressQuestions, pressDue, reaction as pressReaction, TONES as PRESS_TON
 import { badgeOf } from './badges.js';
 import { GIFTS } from './gifts.js';
 import { fetchMyGifts } from './giftnet.js';
+import { Presence, MAX_FRIENDS, FRIEND_LEN } from './presence.js';
 import { Ceremony } from './ceremony.js';
 import { buildTunnel, TUNNEL } from './tunnel.js';
 import { pickRefKit } from './referee.js';
@@ -283,6 +284,10 @@ const menu = new Menu(scene, {
       practices: online.practiceRows().map((p) => ({ ...p, mapName: practiceMapOk(p.map) ? mapLabel(p.map) : 'Practice Cage' })), listening: !!online.list,
       voice: { enabled: voice.enabled, micOn: voice.micOn, muteAll: voice.muteAll, hasMic: !!voice.mic, asking: voice.asking, error: voice.micError } } : null,
     voiceOn: prefs.voice !== false,
+    onlineCount: typeof presence === 'object' ? presence.count : null,   // (0.9)
+    friendCode: typeof presence === 'object' ? presence.myCode : '',
+    friends: typeof presence === 'object' ? presence.rows().map((f) => ({ ...f, mapName: f.live && f.live.map ? (practiceMapOk(f.live.map) ? mapLabel(f.live.map) : 'Practice Cage') : '' })) : [],
+    maxFriends: MAX_FRIENDS, friendLen: FRIEND_LEN, friendsLoading: typeof presence === 'object' && (presence.fetching || !presence.friendsAt),
     mapLabel: (id) => (id === 'practice' ? 'Practice Cage' : mapLabel(id)),
     regions: REGIONS, modes: Object.keys(MODES),
   }),
@@ -342,6 +347,11 @@ const menu = new Menu(scene, {
   joinPracticeRoom: (room, map) => { ensurePlayerId(); online.joinPracticeRoom(room, map).then(() => { menu.close(); }); },
   createPrivate: () => { ensurePlayerId(); online.createPrivate(); },
   joinPrivate: (code) => { ensurePlayerId(); return online.joinPrivate(code); },
+  // (0.9) friends
+  addFriend: (code) => presence.addFriend(code),
+  removeFriend: (code) => presence.removeFriend(code),
+  newFriendCode: () => presence.newCode(),
+  joinFriend: (code) => joinFriend(code),
   startPrivate: () => online.startPrivate(),
   leaveOnline: () => { online.leave(true); },
   // ---- voice chat ----
@@ -460,6 +470,36 @@ var online = new Online({
   redraw: () => { if (menu.isOpen) menu.draw(); },
   openMenu: (scr) => openMenu(scr),
 });
+
+// (0.9) how many people are online + FRIENDS (js/presence.js): one small locked "I'm online" note a minute
+var presence = new Presence({
+  prefs, savePrefs,
+  status: presenceStatus,
+  wants: () => [menu.isOpen && (menu.screen === 'main' || menu.screen === 'online'), menu.isOpen && menu.screen === 'friends'],
+  redraw: () => { if (menu.isOpen) menu.draw(); },
+});
+presence.start();
+// what your friends see (only people with your friend code can read it)
+function presenceStatus() {
+  const base = { pid: prefs.owner ? OWNER_ID : (prefs.playerId || ''), name: prefs.name || 'Player' };
+  const ph = online.phase;
+  if (ph === 'private' && online.code) return { ...base, where: 'private', code: online.code };
+  if (ph === 'practice' && online.roomId) return { ...base, where: 'practice', room: online.roomId, map: online.mapNow() };
+  if (ph === 'match') return { ...base, where: 'match', mode: online.mode || '' };
+  if (ph === 'searching') return { ...base, where: 'searching' };
+  return { ...base, where: 'solo' };
+}
+// join a friend: their private room (they don't need to tell you the code) or their public practice
+function joinFriend(code) {
+  const s = presence.friends.get(code);
+  if (!s) return false;
+  ensurePlayerId();
+  if (s.where === 'private' && s.code) { online.joinPrivate(s.code); return true; }
+  if (s.where === 'practice' && s.room && /^vrcm-(eu|na)-practice-[a-z0-9]{1,12}$/.test(s.room)) {
+    online.joinPracticeRoom(s.room, practiceMapOk(s.map) ? s.map : 'practice'); return true;
+  }
+  return false;
+}
 online.setRegion(prefs.region);
 window.__online = online;
 
@@ -2504,3 +2544,4 @@ window.__hurtChoice = (off) => hurtChoice(off);
 window.__med = { start: () => startMedical(), action: () => medAction(), near: () => medNear(), line: () => medLine(), view: () => bodyView() };
 window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, menu, camera, renderer, scene, flares };
 Object.defineProperty(window.VRCM, 'world', { get: () => world });   // (tests)
+window.VRCM.presence = presence; window.VRCM.online = online; window.VRCM.joinFriend = joinFriend;   // (tests)

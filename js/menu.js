@@ -529,7 +529,7 @@ export class Menu {
       const O = st.online || {};
       const inOnline = O.phase && O.phase !== 'off';
       btn('PLAY ONLINE', 56, 172, 440, 206, () => this.go('online'), { primary: true, icon: 'globe', iconSize: 50, size: 40, italic: true,
-        sub: O.phase === 'searching' ? 'Searching for players…' : inOnline ? 'You\'re online · tap to see' : '1v1 · 2v2 · 3v3 · practice' });
+        sub: O.phase === 'searching' ? 'Searching for players…' : inOnline ? 'You\'re online · tap to see' : st.onlineCount ? `● ${st.onlineCount} player${st.onlineCount === 1 ? '' : 's'} online now` : '1v1 · 2v2 · 3v3 · practice' });
       if (!inOnline) { g.fillStyle = '#dc2626'; round(g, 386, 186, 96, 28, 9); g.fill(); text('VOICE CHAT', 434, 200, 13, '#fff', 'center', '900'); }
       btn('Career mode', 528, 172, 440, 98, () => A.openCareer(), { icon: 'trophy', size: 30, sub: C ? `${C.clubName} · Season ${C.season}` : '5 countries · 10 leagues · cups' });
       btn('Free play', 528, 280, 440, 98, () => A.freePlay(), { icon: 'ball', size: 30, sub: `${st.mapName} · ${st.roleName}` });
@@ -563,6 +563,13 @@ export class Menu {
       const O = st.online || { phase: 'off' };
       title('Play online', O.phase === 'off' ? `Real players in ${O.regionName || 'your region'} · connect straight to each other` : O.msg || '');
       chip();
+      // (0.9) how many people are online right now
+      if (st.onlineCount && navigator.onLine !== false) {
+        const label2 = `${st.onlineCount} online`; g.font = '800 24px sans-serif'; const pw = g.measureText(label2).width + 52;
+        g.fillStyle = 'rgba(22,163,74,0.9)'; round(g, 440, 58, pw, 44, 22); g.fill();
+        g.fillStyle = '#bbf7d0'; g.beginPath(); g.arc(462, 80, 7, 0, Math.PI * 2); g.fill();
+        text(label2, 478, 80, 24, '#fff', 'left', '800');
+      }
       // no internet: say so (Meta VRC.Quest.Functional.7)
       if (navigator.onLine === false) { g.fillStyle = '#dc2626'; round(g, 50, 98, CW - 100, 56, 12); g.fill(); text('No internet connection · online play needs Wi-Fi', CW / 2, 127, 26, '#fff', 'center', '800'); }
       if (O.phase === 'off') {
@@ -577,7 +584,10 @@ export class Menu {
         btn('Public practice', 56, 452, 440, 96, () => { A.browsePractice(); this.go('practice'); }, { icon: 'ball', size: 28, sub: 'Join one, or make your own on any map' });
         btn('Create private room', 528, 452, 440, 96, () => A.createPrivate(), { icon: 'key', size: 28, sub: 'Get a code for your friends' });
         btn('Join with a code', 528, 560, 440, 76, () => { this.kbMode = 'code'; this.nameDraft = ''; this.nameMsg = ''; this.go('name'); }, { icon: 'key', size: 26 });
-        if (O.msg) text(O.msg, 290, 600, 20, '#fca5a5', 'center', '700');
+        // (0.9) friends: add players, see who's online, join their private room
+        const fOn = (st.friends || []).filter((f) => f.live).length;
+        btn('Friends', 272, 560, 240, 112, () => this.go('friends'), { icon: 'people', size: 28, sub: fOn ? `${fOn} online` : 'Add · join' });
+        if (O.msg) text(O.msg, 748, 662, 20, '#fca5a5', 'center', '700');
       } else if (O.phase === 'searching') {
         g.fillStyle = 'rgba(0,0,0,0.25)'; round(g, 56, 190, CW - 112, 300, 24); g.fill();
         const tt = performance.now() / 1000;
@@ -620,6 +630,47 @@ export class Menu {
       }
       back();
     }
+    // ---------- (0.9) FRIENDS: your friend code, add friends, see who's online, join them ----------
+    if (this.screen === 'friends') {
+      title('Friends', 'See when friends are online · join their private room');
+      // your code
+      g.fillStyle = 'rgba(0,0,0,0.28)'; round(g, 56, 172, 440, 92, 18); g.fill();
+      text('YOUR FRIEND CODE', 80, 198, 17, '#93c5fd', 'left', '800');
+      text((st.friendCode || '').split('').join(' '), 80, 240, 40, '#fde047', 'left', '900');
+      btn('Add friend', 528, 172, 250, 92, () => { this.kbMode = 'friend'; this.nameDraft = ''; this.nameMsg = ''; this.go('name'); }, { primary: true, icon: 'people', size: 28, sub: 'Type their code' });
+      btn(this.newArm ? 'Sure? Tap' : 'New code', 794, 172, 174, 92, () => {
+        if (!this.newArm) { this.newArm = true; setTimeout(() => { this.newArm = false; this.draw(); }, 3000); this.draw(); return; }
+        this.newArm = false; A.newFriendCode(); this.draw();
+      }, { size: 24, sub: this.newArm ? 'old code stops' : 'stop old one' });
+      const rows = st.friends || [];
+      if (!rows.length) {
+        text('No friends added yet.', CW / 2, 360, 30, '#fff', 'center', '800');
+        text('Give your friend code to friends, and type theirs with "Add friend".', CW / 2, 404, 22, '#cbd5e1', 'center', '600');
+        text('When they\'re in a private room, you can join without the room code!', CW / 2, 440, 22, '#93c5fd', 'center', '600');
+      }
+      rows.slice(0, st.maxFriends || 8).forEach((f, i) => {
+        const x = 56 + (i % 2) * 464, y = 286 + Math.floor(i / 2) * 76, w = 448, L = f.live;
+        g.fillStyle = L ? 'rgba(22,163,74,0.22)' : 'rgba(255,255,255,0.07)'; round(g, x, y, w, 68, 14); g.fill();
+        g.fillStyle = L ? '#4ade80' : '#64748b'; g.beginPath(); g.arc(x + 22, y + 34, 8, 0, Math.PI * 2); g.fill();
+        textFit(f.name ? `${f.name}${f.pid ? ' · ' + f.pid : ''}` : `Friend ${f.code}`, x + 40, y + 23, w - 210, 22, '#fff', 'left', '800');
+        const where = !L ? (st.friendsLoading ? 'Checking…' : 'Not online')
+          : L.where === 'private' ? 'Online · in a private room'
+          : L.where === 'practice' ? `Online · practice · ${f.mapName || 'Practice Cage'}`
+          : L.where === 'match' ? `Online · in a ${L.mode || ''} match`
+          : L.where === 'searching' ? 'Online · looking for a match' : 'Online · playing on their own';
+        textFit(where, x + 40, y + 49, w - 210, 17, L ? '#bbf7d0' : '#94a3b8', 'left', '700');
+        const canJoin = L && ((L.where === 'private' && L.code) || (L.where === 'practice' && L.room));
+        if (canJoin) btn('Join', x + w - 160, y + 10, 104, 48, () => { if (A.joinFriend(f.code)) this.go('online'); }, { primary: true, size: 24 });
+        const armed = this.rmArm === f.code;
+        btn(armed ? 'Sure?' : '✕', x + w - 50, y + 10, armed ? 46 : 42, 48, () => {
+          if (!armed) { this.rmArm = f.code; setTimeout(() => { if (this.rmArm === f.code) { this.rmArm = null; this.draw(); } }, 3000); this.draw(); return; }
+          this.rmArm = null; A.removeFriend(f.code);
+        }, { size: armed ? 14 : 22 });
+      });
+      text('Only give your friend code to people you know.', CW / 2 + 120, CH - 68, 19, '#93c5fd', 'center', '600');
+      btn('‹ Back', 56, CH - 104, 200, 72, () => this.go('online'), { size: 30 });
+    }
+
     // ---------- public practice: join one, or make your own ----------
     if (this.screen === 'practice') {
       const O = st.online || {};
@@ -1531,27 +1582,33 @@ export class Menu {
 
     // ---------- change your name (on-screen keyboard) ----------
     if (this.screen === 'name') {
-      const owner = this.kbMode === 'owner', code = this.kbMode === 'code';
-      title(owner ? 'Owner code' : code ? 'Join a private room' : 'Your name', owner ? 'Only the owner has this code' : code ? 'Type the 4-letter room code from your friend' : '2–16 letters or numbers · no swear words');
+      const owner = this.kbMode === 'owner', code = this.kbMode === 'code', friend = this.kbMode === 'friend';
+      title(owner ? 'Owner code' : code ? 'Join a private room' : friend ? 'Add a friend' : 'Your name', owner ? 'Only the owner has this code' : code ? 'Type the 4-letter room code from your friend' : friend ? `Type your friend's ${st.friendLen || 6}-character friend code` : '2–16 letters or numbers · no swear words');
       const draft = this.nameDraft || '';
       g.fillStyle = 'rgba(255,255,255,0.12)'; round(g, 56, 168, CW - 112, 76, 16); g.fill();
       text((owner ? draft.replace(/./g, '•') : draft) + '|', 80, 206, 40, '#fff', 'left', '800');
-      text(`${draft.length}/${code ? 4 : 16}`, CW - 80, 206, 22, '#93c5fd', 'right', '600');
+      text(`${draft.length}/${code ? 4 : friend ? (st.friendLen || 6) : 16}`, CW - 80, 206, 22, '#93c5fd', 'right', '600');
       const rows = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
       const kw = 84, kh = 62, gap = 8;
       rows.forEach((r, ri) => {
         const x0 = (CW - (r.length * (kw + gap) - gap)) / 2;
         [...r].forEach((ch, ci) => btn(ch, x0 + ci * (kw + gap), 262 + ri * (kh + gap), kw, kh, () => {
           if (code) { if (/[A-Z]/.test(ch) && (this.nameDraft || '').length < 4) this.nameDraft = (this.nameDraft || '') + ch; this.nameMsg = ''; return; }
+          if (friend) { if ((this.nameDraft || '').length < (st.friendLen || 6)) this.nameDraft = (this.nameDraft || '') + ch; this.nameMsg = ''; return; }
           if ((this.nameDraft || '').length < 16) this.nameDraft = (this.nameDraft || '') + (owner || !draft.length || draft.slice(-1) === ' ' ? ch : ch.toLowerCase());
           this.nameMsg = '';
         }, { size: 30 }));
       });
       const y = 262 + 4 * (kh + gap);
-      btn('Space', 200, y, 300, kh, () => { if (draft && !draft.endsWith(' ') && draft.length < 16) this.nameDraft = draft + ' '; }, { size: 26 });
+      if (!friend && !code) btn('Space', 200, y, 300, kh, () => { if (draft && !draft.endsWith(' ') && draft.length < 16) this.nameDraft = draft + ' '; }, { size: 26 });
       btn('⌫ Delete', 520, y, 300, kh, () => { this.nameDraft = draft.slice(0, -1); this.nameMsg = ''; }, { size: 26 });
       if (this.nameMsg) text(this.nameMsg, CW - 60, 104, 24, this.nameMsgOk ? '#86efac' : '#fca5a5', 'right', '800');
-      btn(owner || code ? 'Enter' : 'Save', CW - 56 - 260, CH - 96, 260, 68, () => {
+      btn(friend ? 'Add' : owner || code ? 'Enter' : 'Save', CW - 56 - 260, CH - 96, 260, 68, () => {
+        if (friend) {
+          const r = A.addFriend(this.nameDraft || '');
+          if (r.ok) { this.kbMode = ''; this.go('friends'); } else { this.nameMsg = r.reason; this.nameMsgOk = false; this.draw(); }
+          return;
+        }
         if (code) {
           if ((this.nameDraft || '').length !== 4) { this.nameMsg = 'Codes are 4 letters'; this.nameMsgOk = false; this.draw(); return; }
           A.joinPrivate(this.nameDraft); this.kbMode = ''; this.go('online'); return;
@@ -1565,7 +1622,7 @@ export class Menu {
         const res = A.setName(this.nameDraft || '');
         if (res.ok) { this.nameMsg = ''; this.go('custom'); } else { this.nameMsg = res.reason; this.nameMsgOk = false; }
       }, { primary: true, size: 30 });
-      btn('‹ Cancel', 56, CH - 96, 220, 68, () => { const back = owner ? 'settings' : code ? 'online' : 'custom'; this.kbMode = ''; this.go(back); }, { size: 28 });
+      btn('‹ Cancel', 56, CH - 96, 220, 68, () => { const back = owner ? 'settings' : code ? 'online' : friend ? 'friends' : 'custom'; this.kbMode = ''; this.go(back); }, { size: 28 });
     }
 
     // ---------- loading screen (shown when you enter VR) ----------
