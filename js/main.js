@@ -346,6 +346,7 @@ const menu = new Menu(scene, {
   leaveOnline: () => { online.leave(true); },
   // ---- voice chat ----
   toggleMic: () => { voice.setMic(!voice.micOn); },
+  micAnswer: (yes) => micAnswer(yes),   // (0.9) the "allow your microphone?" question
   // (0.7) turn your badge off and on: others see the change within a few seconds
   toggleBadge: () => { prefs.showBadge = prefs.showBadge === false; savePrefs(); flash(prefs.showBadge ? 'Your badge is ON' : 'Your badge is OFF · nobody can see it', '#facc15', 2.5); },
   toggleMuteAll: () => { voice.setMuteAll(!voice.muteAll); },
@@ -530,12 +531,51 @@ function updateLoading(dt) {
       menu.close();
       flash('Welcome! Hold Y to open the menu', '#93c5fd', 6);
       const hint = G.calibHint; G.calibHint = null;   // the calibration tip comes after the welcome
-      if (hint) setTimeout(() => { if (G.mode === 'vr') flash(hint, '#fde047', 7); }, 6500);
+      const now = performance.now();
+      if (hint) { G.hint = hint; G.hintAt = now + 6500; }
+      G.micAskAt = now + 5000;                          // (0.9) 5 s in: "Do you want to allow your microphone?"
+
     } else {
       menu.go('main');
       flash('Welcome!', '#93c5fd', 4);
     }
   }
+}
+
+// ---------- (0.9) start-up questions: the microphone (5 s in), then the calibration tip ----------
+// They wait while a menu is open or a match / tunnel / ceremony is on, so they never pop up in the middle of something.
+const MIC_NO_DAYS = 7;   // "No thanks" = we don't ask again for a week (Settings › Voice chat still works)
+function busyNow() { return menu.isOpen || !!(G.match || G.tunnel || G.ceremony || G.press || G.room || G.load); }
+function startTimers() {
+  const now = performance.now();
+  if (G.micAskAt && now >= G.micAskAt) {
+    if (busyNow()) G.micAskAt = now + 1000;
+    else { G.micAskAt = 0; G.micChecking = true; micNeeded().then((ask) => { G.micChecking = false; if (ask && G.mode === 'vr' && !busyNow()) openMenu('mic'); }); }
+  }
+  if (G.hintAt && now >= G.hintAt && !G.micAskAt && !G.micChecking) {
+    if (busyNow()) G.hintAt = now + 1000;
+    else { G.hintAt = 0; if (G.mode === 'vr' && G.hint) flash(G.hint, '#fde047', 7); G.hint = null; }
+  }
+}
+// ask only if voice chat is on, they didn't say "No thanks" this week, and the Quest hasn't already
+// been told yes (or no — then only Quest Settings can change it, and the voice chat screen says how)
+async function micNeeded() {
+  if (prefs.voice === false || !voice.enabled) return false;
+  if (prefs.micNo && Date.now() - prefs.micNo < MIC_NO_DAYS * 864e5) return false;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
+  try { const p = await navigator.permissions.query({ name: 'microphone' }); if (p.state === 'granted' || p.state === 'denied') return false; } catch (e) { /* can't tell: ask */ }
+  return true;
+}
+function micAnswer(yes) {
+  menu.close();
+  if (G.hint) G.hintAt = Math.max(G.hintAt || 0, performance.now() + 4000);   // the calibration tip waits until this message has gone
+  if (!yes) { prefs.micNo = Date.now(); savePrefs(); flash('OK · turn voice chat on any time in Settings', '#93c5fd', 3); return; }
+  prefs.micNo = 0; savePrefs();
+  // the Quest shows its own "Allow microphone?" box now
+  voice.startMic().then((m) => {
+    if (m) { flash('Microphone allowed ✓ · you can talk in online games', '#4ade80', 3.5); if (!online.active) voice.stopMic(); }   // (only on in online rooms)
+    else if (voice.micError) flash(voice.micError, '#fca5a5', 7);
+  });
 }
 
 // ---------- game state ----------
@@ -1855,6 +1895,7 @@ function stepVR(dt) {
   headInfo();
   headLocal.copy(camera.position);
   if (G.openMenuSoon && camera.position.y > 0.3) { G.openMenuSoon = false; startLoading(); }
+  startTimers();
 
   // --- calibration / trims / recentre ---
   if (calib.update(dt, input, headLocal, headWorld, G.bodyYaw, rig.rotation.y)) placeForRole();

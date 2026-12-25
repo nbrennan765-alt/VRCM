@@ -662,6 +662,23 @@ export class Menu {
       btn('‹ Back', 56, CH - 80, 200, 62, () => this.go('online'), { size: 28 });
     }
 
+    // ---------- (0.9) "DO YOU WANT TO ALLOW YOUR MICROPHONE?" (5 s after you start) ----------
+    if (this.screen === 'mic') {
+      title('Microphone', 'For voice chat in online games');
+      // a microphone picture
+      const mx = CW / 2, my = 250;
+      g.fillStyle = 'rgba(96,165,250,0.18)'; g.beginPath(); g.arc(mx, my, 84, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff'; round(g, mx - 24, my - 58, 48, 82, 24); g.fill();
+      g.strokeStyle = '#fff'; g.lineWidth = 8; g.lineCap = 'round';
+      g.beginPath(); g.arc(mx, my - 6, 40, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+      g.beginPath(); g.moveTo(mx, my + 34); g.lineTo(mx, my + 56); g.moveTo(mx - 22, my + 58); g.lineTo(mx + 22, my + 58); g.stroke();
+      text('Do you want to allow your microphone?', mx, 396, 40, '#fff', 'center', '900');
+      text('Then you can talk to other players when you play online.', mx, 446, 24, '#cbd5e1', 'center', '600');
+      text('You can turn voice chat off any time in Settings.', mx, 482, 21, '#93c5fd', 'center', '600');
+      btn('No thanks', 56, CH - 150, 420, 100, () => A.micAnswer(false), { size: 32 });
+      btn('Yes, allow', CW - 56 - 420, CH - 150, 420, 100, () => A.micAnswer(true), { primary: true, size: 34 });
+    }
+
     // ---------- REPORT A PLAYER (0.8) ----------
     if (this.screen === 'report' && this.reportFor) {
       const P = this.reportFor;
