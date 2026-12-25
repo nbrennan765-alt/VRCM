@@ -169,7 +169,9 @@ export class Foot {
     // (0.8) REAL KICK PHYSICS: the ball only gets part of the boot's speed — a leg has a mass
     // (about 1.2 kg loose, 3 kg in a hard locked-ankle strike) and the ball 0.43 kg. The gains are
     // raised to match, so a full swing hits as hard as before, but medium swings are a bit gentler.
-    const legM = shin ? 1.5 : THREE.MathUtils.lerp(1.2, 3.0, this.power ? 1 : hard), massK = legM / (legM + 0.43);
+    // (0.8) a leg held up for a ball in the air is firmer than a loose one brushing the grass, so juggling
+    // and air touches bounce properly instead of dying on your boot (soft touches on the grass a bit too)
+    const legM = shin ? 1.5 : THREE.MathUtils.lerp(air ? 2.6 : 1.6, 3.0, this.power ? 1 : hard), massK = legM / (legM + 0.43);
     const full = F.powerGain * (0.8 + 0.45 * shoot) / 0.875;
     const gain = shin ? 1.0 : this.power ? full * 1.1 : THREE.MathUtils.lerp(F.touchGain / 0.80, full * 0.88, hard);
     effV.subVectors(this.vel, rigVel).multiplyScalar(gain * F.swingGain);
@@ -183,9 +185,13 @@ export class Foot {
 
     // (0.8) SOFT → HARD with NO JUMP: touches blend smoothly into kicks (before, a touch a tiny
     // bit too hard suddenly went from a 2 m/s dribble to an 8 m/s kick)
-    const firm = shin || this.power ? 1 : THREE.MathUtils.smoothstep(-vn, 1.6, 5.0);
-    // soft touches: better dribblers kill the ball's bounce and keep it close
-    let e = shin ? 0.35 : this.power ? 0.66 : THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.45, 0.08, drib), THREE.MathUtils.lerp(F.touchBounce, 0.62, hard), firm);
+    // (0.8 "the ball felt heavy until you really hit it"): touches now turn into kicks earlier and more
+    // evenly (1–4 m/s instead of 1.6–5), so a medium swing moves the ball a medium amount
+    const firm = shin || this.power ? 1 : THREE.MathUtils.smoothstep(-vn, 1.0, 4.0);
+    // soft touches: better dribblers take a bit of the bounce out and keep it closer — but the ball is
+    // never "dead" (it used to bounce off your boot at only 8–45 %); in the air it's livelier still (juggling)
+    const softE = air ? THREE.MathUtils.lerp(0.6, 0.45, drib) : THREE.MathUtils.lerp(0.55, 0.3, drib);
+    let e = shin ? 0.35 : this.power ? 0.66 : THREE.MathUtils.lerp(softE, THREE.MathUtils.lerp(F.touchBounce, 0.62, hard), firm);
     // grip between boot and ball
     const mu = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.25, 0.6, drib), THREE.MathUtils.lerp(0.4, 0.6, hard), firm);
 
@@ -241,7 +247,9 @@ export class Foot {
     // as the touch gets firmer, instead of switching off all at once)
     const dw = shin || this.power ? 0 : (1 - firm) * (1 - lift) * (air ? 0 : 1);
     if (dw > 0) {
-      const maxRel = THREE.MathUtils.lerp(2.4, 1.3, drib);          // m/s faster than you, at most
+      // m/s faster than you, at most — plus most of your own boot speed, so a deliberate push goes further
+      // than a brush while you run (0.8: it used to be a flat limit, which made touches feel heavy)
+      const maxRel = THREE.MathUtils.lerp(2.4, 1.3, drib) + 0.9 * hsp;
       const rx = ball.vel.x - rigVel.x, rz = ball.vel.z - rigVel.z, rs = Math.hypot(rx, rz);
       if (rs > maxRel) { const k = THREE.MathUtils.lerp(rs, maxRel, dw) / rs; ball.vel.x = rigVel.x + rx * k; ball.vel.z = rigVel.z + rz * k; }
       const vyCap = Math.max(0.6, preVy);   // (a soft touch can't ADD pop — but it doesn't kill a flick already going up)

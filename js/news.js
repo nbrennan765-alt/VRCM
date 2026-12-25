@@ -10,6 +10,9 @@ export const NEWS = [
   {
     title: 'Version 0.8',
     items: [
+      'REAL KEEPER DIVES: AI keepers react, then really dive (flat for low shots, up high for the top corner), land and get back up · they only save it if their hands actually reach the ball, so a shot in the top corner is really hard to stop',
+      'MORE CORNERS: keepers tip shots over the bar and push them round the post · defenders head crosses behind and put it out under pressure near their own goal line',
+      'LIVELIER BALL: small and medium touches move the ball properly (it felt heavy until you really hit it) · juggling and touches in the air bounce off your boot · hard kicks are the same',
       'MORE REAL BALL: hit a hard shot with almost no spin and it wobbles in the air like a real knuckleball · slow balls now stop on the grass like on a real pitch (firm passes are the same)',
       'PRESS CONFERENCES: before big games, cup ties and every 3rd league game, reporters ask you 3 questions about you, your team and the other team · point at one of 3 answers (CONFIDENT, CALM or CHEEKY) · good answers lift your team-mates for that match · make a promise like "I\'ll score today" and keep it for upgrade points · your fans % is on the career screen',
       ...(Date.now() >= AWARDS_AT ? ['AWARDS NIGHT: when your career season ends, see who won the Golden Boot, Top Assists, Golden Glove, Player of the Year and the Golden Ball (the best player in all 5 countries) · win one and you get coins (up to 2,000 for the Golden Ball) · your awards stay in your career'] : []),

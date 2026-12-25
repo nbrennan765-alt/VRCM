@@ -1465,6 +1465,13 @@ export class Match {
       if (du > 2 && du < 50) { this.callT = 0; return this.pass(p, ball, user, time, user); }
     }
     const st = this.style[p.team];
+    // (0.8) a defender trapped near his own goal line with an attacker on him: sometimes plays it safe and
+    // knocks it out behind for a corner, like real defenders do
+    const ownLine = (p.pos.x * -d) - (L / 2 - 14);  // > 0: within 14 m of his own goal line (tackles end up here too)
+    if (p.line !== 'FWD' && ownLine > 0 && Math.abs(p.pos.z) > GW / 2 + 0.5 && nearestOpp < 3 && Math.random() < (p.line === 'DEF' ? 0.5 : 0.3)) {
+      const out = Math.sign(p.pos.z), target = new THREE.Vector3(-d * (L / 2 + 4), 0, out * rnd(Math.abs(p.pos.z) + 1, Math.abs(p.pos.z) + 6));
+      return this.kickTo(p, ball, target, rnd(9, 13), rnd(0.5, 2.5), time);
+    }
     // shoot? (shoot-on-sight teams try it from much further out)
     const shootP = (toGoal < 14 ? 0.92 : toGoal < 22 ? 0.7 : p.line === 'FWD' ? 0.45 : 0.22) * st.shootMul;
     if (toGoal < st.shootRange && Math.random() < Math.min(0.97, shootP) * p.ai.shoot) return this.shoot(p, ball, time);
@@ -1715,7 +1722,7 @@ export class Match {
   startShootout(ball) {
     this.restart = null; this.frozen = false; this.held = null; this.pendingKickoff = null; this.offside = null;
     if (this.celeb) { this.celeb = null; this.resetPoses(); }
-    for (const p of this.players) { p.fallT = 0; p.fooledT = 0; p.dive = false; p.jumpT = 0; p.jumpY = 0; p.vel.set(0, 0, 0); p.tired = false; p.sprint = 0; }
+    for (const p of this.players) { p.fallT = 0; p.fooledT = 0; p.dive = false; p.diving = null; p.jumpT = 0; p.jumpY = 0; p.vel.set(0, 0, 0); p.tired = false; p.sprint = 0; }
     const order = this.players.filter((p) => p.team === 1 && !p.gk).sort((a, b) => b.skill - a.skill);
     this.so = { score: [0, 0], kicks: [[], []], turn: 0, phase: 'setup', t: 3, order, next: 0, spot: new THREE.Vector3(L / 2 - 11, ball.r, 0) };
     this.say('PENALTY SHOOTOUT! You take our penalties');
@@ -1737,7 +1744,7 @@ export class Match {
           let at = waitSpot(p);
           if (p === S.kicker) at = new THREE.Vector3(spot.x - 2.4, 0, spot.z + 0.6);
           if (p.gk) at = p.team === defending ? new THREE.Vector3(L / 2 - 0.5, 0, 0) : new THREE.Vector3(L / 2 - 17, 0, 15);
-          p.pos.copy(at); p.vel.set(0, 0, 0); p.dive = false; p.guess = 0;
+          p.pos.copy(at); p.vel.set(0, 0, 0); p.dive = false; p.diving = null; p.guess = 0;
         }
         this.o.onShootout?.(kicking === 0 ? 'you' : 'them', S);
         this.say(kicking === 0 ? `Your penalty! (${S.score[0]}–${S.score[1]})` : `Their penalty… (${S.score[0]}–${S.score[1]})`);
@@ -1812,49 +1819,105 @@ export class Match {
   }
 
   // goalkeeper brain: returns where to stand; handles diving/catching
+  // (0.8) REAL DIVES: the keeper used to slide along the floor and could grab anything up to 2.3 m high
+  // wherever he was — even top-corner shots. Now: he reads the shot, reacts (better keepers react
+  // faster), then DIVES — launches sideways, stretches out (flat for low shots, up for high ones), lands
+  // and gets back up. A save only counts if his hands (or body) actually reach the ball, so a shot right
+  // in the top corner is really hard to stop. Strong shots he can't hold get tipped over the bar or
+  // pushed round the post (corners!), or parried back out.
   keeper(p, ball, dt, time) {
     const d = this.so ? -1 : this.dir(p.team), lineX = -d * (L / 2 - 1.1);   // in a shootout both keepers use the +x goal
     let tz = clamp(ball.pos.z * 0.25, -2.6, 2.6), tx = lineX;
-    // shot coming at my goal? predict where it crosses the line
     const v = ball.vel, toward = -v.x * d;
-    if (toward > 7) {
+    // a shot coming at my goal? read where it crosses the line, and plan a dive if it isn't at me
+    if (toward > 7 && !p.diving) {
       const t = (lineX - ball.pos.x) / v.x;
       if (t > 0 && t < 1.8) {
         const zc = ball.pos.z + v.z * t, yc = ball.pos.y + v.y * t - 0.5 * G * t * t;
-        if (Math.abs(zc) < GW / 2 + 1 && yc < GH + 0.6) { tz = clamp(zc, -GW / 2, GW / 2); p.dive = true; }
+        if (Math.abs(zc) < GW / 2 + 1 && yc < GH + 0.6) {
+          tz = clamp(zc, -GW / 2, GW / 2); p.dive = true;
+          const off = zc - p.pos.z;
+          if (Math.abs(off) > 0.75) {   // (a high ball near him: he jumps for it standing, below)
+            const react = clamp(0.3 - (p.skill - 60) * 0.004, 0.13, 0.3);
+            const maxDist = 1.5 + clamp((p.skill - 60) * 0.012, 0, 0.5);           // how far his feet can push off
+            const h = clamp(yc, 0.15, 2.6), lift = h < 0.7 ? 0.08 : h < 1.5 ? 0.3 : 0.55;
+            // aim the dive so his HANDS meet the ball: lean (flat for low shots, upright for high ones), and push
+            // his feet only as far as he needs to
+            const pref = h < 0.7 ? 1.35 : h < 1.5 ? 1.1 : 0.75, lat = Math.abs(off);
+            const dist = clamp(lat - (h - lift) * Math.tan(pref), 0, maxDist);
+            const ang = clamp(Math.atan2(lat - dist, Math.max(0.05, h - lift)), 0.35, 1.5);
+            p.diving = { t: -react, z0: p.pos.z, x0: p.pos.x, side: Math.sign(off) || 1, dist, h, ang, lift };
+          }
+        }
       }
-    } else p.dive = false;
-    // loose ball in my box and I'm closest: come and get it
-    const inBox = Math.abs(ball.pos.z) < 18 && (ball.pos.x * -d) > L / 2 - 16;
-    if (inBox && ball.vel.length() < 9 && !p.dive && !this.so) {   // (not in a shootout: the ball on the spot is the taker's)
-      const closer = this.players.some((o) => o !== p && o.pos.distanceTo(ball.pos) < p.pos.distanceTo(ball.pos) - 1);
-      if (!closer) { tx = ball.pos.x; tz = ball.pos.z; }
+    } else if (!p.diving && toward <= 7) p.dive = false;
+    // in a dive: the body flies sideways, then he lands and gets up (no steering, no sliding)
+    if (p.diving) {
+      const D = p.diving; D.t += dt;
+      if (D.t < 0) { this.steer(p, new THREE.Vector3(tx, 0, p.pos.z), 2, dt); }   // reacting: set, weight forward
+      else {
+        const k = clamp(D.t / 0.42, 0, 1), e = 1 - (1 - k) * (1 - k);
+        const nz = D.z0 + D.side * D.dist * e;
+        p.vel.set(0, 0, (nz - p.pos.z) / Math.max(dt, 1e-3)); p.pos.z = nz;
+        if (D.t < 0.75) { p.jumpY = D.lift * Math.sin(Math.PI * clamp(D.t / 0.75, 0, 1)); D.roll = D.ang * clamp(D.t / 0.3, 0, 1); }
+        else { p.jumpY = 0; D.roll = THREE.MathUtils.lerp(D.roll, D.t < 1.45 ? 1.5 : 0, Math.min(1, dt * (D.t < 1.45 ? 8 : 5))); }   // lands, lies there, gets up
+        if (D.t > 1.9) { p.diving = null; p.dive = false; p.diving = null; D.roll = 0; p.vel.set(0, 0, 0); }
+      }
+    } else {
+      // loose ball in my box and I'm closest: come and get it
+      const inBox = Math.abs(ball.pos.z) < 18 && (ball.pos.x * -d) > L / 2 - 16;
+      if (inBox && ball.vel.length() < 9 && !p.dive && !this.so) {   // (not in a shootout: the ball on the spot is the taker's)
+        const closer = this.players.some((o) => o !== p && o.pos.distanceTo(ball.pos) < p.pos.distanceTo(ball.pos) - 1);
+        if (!closer) { tx = ball.pos.x; tz = ball.pos.z; }
+      }
+      this.steer(p, new THREE.Vector3(tx, 0, tz), p.dive ? 4.5 : 6, dt);   // (a quick shuffle, not a 7.5 m/s glide)
+      // a high ball over his head while standing: jump for it
+      if (!(p.jumpT > 0) && ball.pos.y > 1.9 && ball.pos.y < 3.2 && Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z) < 1.4) { p.jumpT = 0.55; p.jumpMax = 0.4; }
+      if (p.jumpT > 0) { const k = 1 - p.jumpT / 0.55; p.jumpY = 4 * p.jumpMax * k * (1 - k); }
     }
-    this.steer(p, new THREE.Vector3(tx, 0, tz), p.dive ? 7.5 : 6, dt);
-    // reach the ball?
-    const reach = 0.85 + (p.skill - 60) * 0.008;
-    if (!(p.jumpT > 0) && ball.pos.y > 1.9 && ball.pos.y < 3.2 && Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z) < 2.2) { p.jumpT = 0.55; p.jumpMax = 0.4; }
-    if (p.jumpT > 0) { const k = 1 - p.jumpT / 0.55; p.jumpY = 4 * p.jumpMax * k * (1 - k); }
-    const hy = clamp(ball.pos.y, 0.3, 2.3 + (p.jumpY || 0));
-    const dd = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z, ball.pos.y - hy);
-    if (dd < reach && p.cool <= 0 && !this.held) {
+    // can his HANDS (or body) actually reach the ball? along his body line: feet → hands (arms up ≈ 2.25 m)
+    const D = p.diving, roll = D && D.t >= 0 ? D.roll || 0 : 0, side = D ? D.side : 0, jy = p.jumpY || 0;
+    const ux = 0, uy = Math.cos(roll), uz = side * Math.sin(roll);
+    const bx = ball.pos.x - p.pos.x, by = ball.pos.y - jy, bz = ball.pos.z - p.pos.z;
+    const along = clamp(bx * ux + by * uy + bz * uz, 0, 2.25 + (p.skill - 70) * 0.004);
+    const off = Math.hypot(bx - ux * along, by - uy * along, bz - uz * along);
+    const handR = D ? 0.3 : along > 1.1 ? 0.6 : 0.45;   // standing: arms can reach out to the side
+    const tips = D && along > 1.95;                      // only fingertips: he can't hold it
+    if (off < handR + (p.skill - 70) * 0.003 && p.cool <= 0 && !this.held && (along > 0.15 || ball.pos.y < 0.4)) {
       const sp = ball.vel.length();
       let save = true;
       if (sp > 10 && this.shot && !this.shot.decided) {
         this.shot.decided = true;
-        save = Math.random() < clamp(0.45 + (p.skill - 75) * 0.015 - (sp - 18) * 0.03 + p.ai.save, 0.05, 0.8);
+        save = Math.random() < clamp(0.62 + (p.skill - 75) * 0.015 - (sp - 18) * 0.03 + p.ai.save - (tips ? 0.15 : 0), 0.08, 0.88);
       } else if (this.shot && this.shot.decided && sp > 10) save = false; // already beaten
       if (save) {
-        if (sp < 21) { this.held = p; p.holdT = 1.3; this.say(sp > 10 ? 'Great save!' : ''); }
-        else { // parry it away
-          ball.vel.set(d * rnd(3, 7), rnd(2, 5), (Math.random() < 0.5 ? -1 : 1) * rnd(5, 9));
-          this.say('Saved!');
-        }
+        // (0.8) diving at a hard shot he usually can't hold it — he pushes it away instead
+        const hold = !tips && along > 0.5 && (D ? (sp < 14 || (sp < 19 && Math.random() < 0.4)) : sp < 21);
+        if (hold) { this.held = p; p.holdT = 1.3; this.say(sp > 10 ? 'Great save!' : ''); }
+        else this.parry(p, ball, d, sp);
         this.shot = null; p.cool = 0.8;
         this.registerTouch(p.team, false, p, time);
       }
     }
     return null;
+  }
+  // a save he can't hold: tip it over the bar (high), push it round the post, or parry it back out
+  parry(p, ball, d, sp) {
+    const z = ball.pos.z, sideOut = Math.sign(z || (Math.random() - 0.5)), toLine = Math.abs(ball.pos.x - (-d * L / 2)) + 0.2;
+    const r = Math.random();
+    if (ball.pos.y > 1.7 && r < 0.75) {                 // over the bar → corner
+      ball.vel.set(-d * rnd(2.5, 4.5), rnd(4, 5.5), ball.vel.z * 0.25);
+      this.say('Tipped over!');
+    } else if (ball.pos.y <= 1.7 && r < 0.55) {         // round the post → corner
+      const vx = rnd(2.2, 4), tl = toLine / vx;
+      const need = (GW / 2 + 0.6 - Math.abs(z)) / Math.max(tl, 0.05);   // wide enough to miss the post
+      ball.vel.set(-d * vx, rnd(0.6, 2.2), sideOut * Math.max(rnd(3.5, 6.5), need));
+      this.say('Round the post!');
+    } else {                                            // back out into play
+      ball.vel.set(d * rnd(3, 7), rnd(2, 5), sideOut * rnd(5, 9));
+      this.say('Saved!');
+    }
+    ball.spin.set(0, 0, 0);
   }
 
   animate(p, ball, dt) {
@@ -1870,8 +1933,18 @@ export class Match {
     const want = Math.atan2(fx, fz);
     let dr = want - p.mesh.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
     p.mesh.rotation.y += dr * Math.min(1, dt * 8);
-    // keepers stretch out when diving
-    p.mesh.rotation.z = p.gk && p.dive ? THREE.MathUtils.lerp(p.mesh.rotation.z, Math.sign(p.vel.z * this.dir(p.team) || 1) * 0.9, dt * 6) : THREE.MathUtils.lerp(p.mesh.rotation.z, 0, dt * 6);
+    // keepers: a real dive (body thrown sideways, arms up over the head), then back up (0.8)
+    if (p.gk && p.diving && p.diving.t >= 0) {
+      const D = p.diving, dk = this.so ? -1 : this.dir(p.team);
+      p.mesh.rotation.y = dk > 0 ? Math.PI / 2 : -Math.PI / 2;          // facing out of his goal
+      p.mesh.rotation.z = (D.roll || 0) * D.side * dk;
+      const up = D.t < 1.45 ? 1 : Math.max(0, 1 - (D.t - 1.45) / 0.3);
+      arms[0].rotation.x = arms[1].rotation.x = THREE.MathUtils.lerp(0, -2.95, up);
+      legs[0].hip.rotation.x = legs[1].hip.rotation.x = 0; legs[0].knee.rotation.x = 0.15 * up; legs[1].knee.rotation.x = 0.35 * up;
+    } else if (p.gk && p.diving) {                                       // getting set before the dive
+      legs[0].knee.rotation.x = legs[1].knee.rotation.x = 0.35; arms[0].rotation.x = arms[1].rotation.x = -0.5;
+      p.mesh.rotation.z = THREE.MathUtils.lerp(p.mesh.rotation.z, 0, dt * 6);
+    } else p.mesh.rotation.z = THREE.MathUtils.lerp(p.mesh.rotation.z, 0, dt * 6);
     p.mesh.position.set(p.pos.x, p.jumpY || 0, p.pos.z);
     if (p.fallT > 0) {   // fouled: on the floor (falls over, then gets back up)
       const k = Math.min(1, (1.9 - p.fallT) / 0.25) * Math.min(1, p.fallT / 0.35);
@@ -1911,6 +1984,11 @@ export class Match {
       const err = (1 - clamp(p.skill, 40, 99) / 100) * 0.15 * p.ai.error * this.style[p.team].errMul, a = Math.atan2(dz, dx) + rnd(-err, err);
       ball.vel.set(Math.cos(a) * sp, rnd(-2, 1), Math.sin(a) * sp);
       this.shot = { team: p.team, decided: false };
+    } else if (p.line === 'DEF' && ball.pos.x * d < -(L / 2 - 16) && Math.abs(ball.pos.z) < 20 && Math.random() < 0.4) {
+      // (0.8) a defender in his own box under a cross: often just gets his head to it and it goes behind → corner
+      const out = Math.sign(ball.pos.z || (Math.random() - 0.5)), tz = out * rnd(GW / 2 + 2, 16), tx = -d * (L / 2 + 3);
+      const dx = tx - ball.pos.x, dz = tz - ball.pos.z, dl = Math.hypot(dx, dz) || 1;
+      sp = rnd(6, 9); ball.vel.set((dx / dl) * sp, rnd(3, 5.5), (dz / dl) * sp);
     } else if (p.line === 'DEF' && ball.pos.x * d < 0) {               // defender in his own half: clear it, high and far
       sp = rnd(11, 14); ball.vel.set(d * sp, rnd(5, 8), rnd(-4, 4));
     } else {                                                           // flick it on / knock it down to a team-mate
@@ -2020,6 +2098,7 @@ export class Match {
   }
   // back to normal poses (called at every kick-off)
   resetPoses() {
+    for (const p of this.players) p.diving = null;   // (0.8) no half-finished dives after a reset
     for (const p of this.players) {
       const { arms, head } = p.mesh.userData;
       arms[0].rotation.set(0, 0, -0.1); arms[1].rotation.set(0, 0, 0.1); head.rotation.x = 0;
