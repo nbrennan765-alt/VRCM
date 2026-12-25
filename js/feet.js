@@ -53,6 +53,7 @@ export class Foot {
     this.pos = new THREE.Vector3(side === 'left' ? -0.15 : 0.15, F.radius, 0);
     this.prev = this.pos.clone();
     this.vel = new THREE.Vector3();
+    this.boost = 1;   // (0.8) calmer boots swing less, so their kicks get a little top-up (main.js sets it; 1 = none)
     // LEG orientation = your controller's full rotation (turn, tilt AND roll), like VRFS:
     // the boot and sock are one piece that copies the controller exactly.
     this.q = new THREE.Quaternion();
@@ -155,7 +156,8 @@ export class Foot {
     // the boot you see moves 1:1 with your hand, but a leg swings faster than an arm:
     // the kick uses your swing × swingGain (your body's own running speed counts 1:1)
     const rawRel = v1.subVectors(this.vel, rigVel), rawSp = rawRel.length();
-    const swing = rawSp * F.swingGain;
+    const SG = F.swingGain * this.boost;
+    const swing = rawSp * SG;
     const hard = THREE.MathUtils.smoothstep(swing, 3.0, 11.0);
     // (0.8) RISING SWING = LIFT: how much your boot is moving UP as it goes through the ball
     // (like getting your foot under it for a lofted pass or a chip). A flat swing stays low.
@@ -174,7 +176,7 @@ export class Foot {
     const legM = shin ? 1.5 : THREE.MathUtils.lerp(air ? 2.6 : 1.6, 3.0, this.power ? 1 : hard), massK = legM / (legM + 0.43);
     const full = F.powerGain * (0.8 + 0.45 * shoot) / 0.875;
     const gain = shin ? 1.0 : this.power ? full * 1.1 : THREE.MathUtils.lerp(F.touchGain / 0.80, full * 0.88, hard);
-    effV.subVectors(this.vel, rigVel).multiplyScalar(gain * F.swingGain);
+    effV.subVectors(this.vel, rigVel).multiplyScalar(gain * SG);
     // lifting your hand on its own doesn't launch the ball (but a rising SWING lifts it — see 'rise')
     if (!this.power) effV.y *= THREE.MathUtils.lerp(0.3, 0.75, rise);
     effV.add(rigVel);
@@ -232,7 +234,7 @@ export class Foot {
 
     if (lift > 0) {
       // up: about 1.5 × how fast your boot goes up (hand 2 m/s ≈ knee high, 3 m/s ≈ chest high), better dribblers a bit more
-      const vyT = Math.min(6, upSp * F.swingGain * THREE.MathUtils.lerp(1.1, 1.3, drib));
+      const vyT = Math.min(6, upSp * SG * THREE.MathUtils.lerp(1.1, 1.3, drib));
       if (ball.vel.y < vyT) ball.vel.y = THREE.MathUtils.lerp(ball.vel.y, vyT, lift);
       // along: it follows your boot, plus a little pop off the toe — so it goes UP, not away
       const nh = Math.hypot(n.x, n.z), pop = 0.3 / Math.max(nh, 0.3);

@@ -1597,17 +1597,19 @@ export class Menu {
       };
       row('Snap turn', `${st.snap}°`, 170, () => A.adjust('snap', -1), () => A.adjust('snap', 1));
       row('Run speed', `${Math.round(st.speed * 100)}%`, 250, () => A.adjust('speed', -1), () => A.adjust('speed', 1));
-      // (0.4: no boot height / overhead reach settings any more — your legs move exactly like VRFS / Kickoff)
-      label('Sound', 58, 364);
-      btn(st.sound ? 'On' : 'Off', 170, 330, 130, 68, () => A.adjust('sound', 0), { selected: st.sound, size: 28 });
-      label('Crowd noise', 330, 364);
-      btn(st.crowd ? 'On' : 'Off', 500, 330, 130, 68, () => A.adjust('crowd', 0), { selected: st.crowd, size: 28 });
-      label('Graphics', 660, 364);
-      btn(st.quality === '2k' ? '2K' : 'Normal', 790, 330, 180, 68, () => A.adjust('quality', 0), { selected: st.quality === '2k', size: 28 });
-      g.fillStyle = '#93c5fd'; g.font = '20px sans-serif'; g.textAlign = 'left';
-      g.fillText('2K = sharpest picture · Normal = smoother if it ever lags (next time you enter VR)', 160, 430);
-      g.fillText('Boots wrong? Stand up straight, arms by your sides, and press Recalibrate (or hold A + X).', 160, 470);
-      g.fillText('Play inverted (controllers upside down)? Hold them that way when you calibrate.', 160, 500);
+      // (0.8) how far your boots swing when you turn your hand: Calm · Normal · Big (Big = the old way)
+      row('Leg swing', st.legSwing || 'Normal', 330, () => A.adjust('legSwing', -1), () => A.adjust('legSwing', 1));
+      label('Sound', 58, 444);
+      btn(st.sound ? 'On' : 'Off', 170, 410, 130, 68, () => A.adjust('sound', 0), { selected: st.sound, size: 28 });
+      label('Crowd noise', 330, 444);
+      btn(st.crowd ? 'On' : 'Off', 500, 410, 130, 68, () => A.adjust('crowd', 0), { selected: st.crowd, size: 28 });
+      label('Graphics', 660, 444);
+      btn(st.quality === '2k' ? '2K' : 'Normal', 790, 410, 180, 68, () => A.adjust('quality', 0), { selected: st.quality === '2k', size: 28 });
+      g.fillStyle = '#93c5fd'; g.font = '19px sans-serif'; g.textAlign = 'left';
+      g.fillText('Leg swing: Calm = your boot moves less when you turn your hand · Big = the old way', 110, 502);
+      g.fillText('2K = sharpest picture · Normal = smoother if it ever lags (next time you enter VR)', 110, 528);
+      g.fillText('Boots wrong? Stand up straight, arms by your sides, and press Recalibrate (or hold A + X).', 110, 554);
+      g.fillText('Play inverted (controllers upside down)? Hold them that way when you calibrate.', 110, 580);
       btn(st.voiceOn ? 'Voice chat: On' : 'Voice chat: Off', 276, CH - 104, 372, 72, () => A.adjust('voice', 0), { selected: st.voiceOn, size: 26 });
       btn('Recalibrate', CW - 56 - 300, CH - 104, 300, 72, () => A.recalibrate(), { primary: true, size: 30 });
       back();

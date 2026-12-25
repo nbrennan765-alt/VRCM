@@ -136,7 +136,7 @@ const legs = new Legs(scene);
 const gloves = new Gloves(scene); // goalkeeper hands (Y to switch)
 
 // ---------- saved player choices + settings ----------
-const prefs = { name: '', owner: false, playerId: null, coins: START_COINS, owned: { boots: [], balls: [], hats: [] }, bootDesign: null, hat: null, boot: 0, sock: 0, ball: 'classic', crowd: true, role: 'outfield', snap: 45, speed: 1, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
+const prefs = { name: '', owner: false, playerId: null, coins: START_COINS, owned: { boots: [], balls: [], hats: [] }, bootDesign: null, hat: null, boot: 0, sock: 0, ball: 'classic', crowd: true, role: 'outfield', snap: 45, speed: 1, legSwing: 1, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('vrcm.prefs')) || {}); } catch (e) { /* ignore */ }
 if (prefs.quality !== 'normal') prefs.quality = '2k'; // older saves said 'sharp'
 if (prefs.name && !checkName(prefs.name).ok) prefs.name = '';
@@ -276,7 +276,7 @@ const menu = new Menu(scene, {
     loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
     role: prefs.role, roleName: prefs.role === 'keeper' ? 'Goalkeeper' : 'Outfield',
-    boot: prefs.boot, sock: prefs.sock, snap: prefs.snap, speed: prefs.speed,
+    boot: prefs.boot, sock: prefs.sock, snap: prefs.snap, speed: prefs.speed, legSwing: LEG_SWING_NAMES[legSwingIdx()],
     bootHeight: calib.data.heightTrim, reach: prefs.reach, sound: prefs.sound, crowd: prefs.crowd, quality: prefs.quality,
     online: typeof online === 'object' ? { phase: online.phase, mode: online.mode, region: online.region, regionName: REGIONS[online.region], msg: online.msg, code: online.code,
       host: online.active && online.isHost(), roster: online.active ? online.roster() : [], result: online.result, line: online.hudLine(), gsPhase: online.gs ? online.gs.phase : null,
@@ -366,6 +366,7 @@ const menu = new Menu(scene, {
   adjust: (key, dir) => {
     if (key === 'snap') prefs.snap = SNAPS[(SNAPS.indexOf(prefs.snap) + dir + SNAPS.length) % SNAPS.length];
     if (key === 'speed') prefs.speed = Math.round(THREE.MathUtils.clamp(prefs.speed + dir * 0.05, 0.8, 1.3) * 100) / 100;
+    if (key === 'legSwing') prefs.legSwing = THREE.MathUtils.clamp(legSwingIdx() + dir, 0, LEG_SWINGS.length - 1);
 
     if (key === 'sound') prefs.sound = !prefs.sound;
     if (key === 'crowd') prefs.crowd = !prefs.crowd;
@@ -560,6 +561,8 @@ const flash = (t, col = '#fff', secs = 2.2) => { G.msg = t; G.msgT = secs; G.msg
 
 const v = new THREE.Vector3(), headWorld = new THREE.Vector3(), headLocal = new THREE.Vector3(),
   fwd = new THREE.Vector3(), tgt = new THREE.Vector3(), rigVel = new THREE.Vector3();
+const EAR = { pos: headWorld, right: new THREE.Vector3(1, 0, 0) };   // (0.8) your ears, for ball sounds
+sound.ear = EAR;
 
 // ---------- kick-off positions ----------
 function placeForRole() {
@@ -787,6 +790,7 @@ function headInfo() {
   fwd.y = 0;
   if (fwd.lengthSq() < 1e-4) fwd.set(-Math.sin(G.bodyYaw), 0, -Math.cos(G.bodyYaw));
   fwd.normalize();
+  if (sound && sound.ear) sound.ear.right.set(-fwd.z, 0, fwd.x);   // (0.8) ball sounds come from where the ball is
   const yaw = Math.atan2(-fwd.x, -fwd.z);
   // smooth body yaw toward head yaw (shortest way round)
   let d = yaw - G.bodyYaw; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -1506,7 +1510,7 @@ function beginMatch(keepWorld = false) {
     },
     // every kick-off (start, after a goal, second half): you go back to your position
     onKickoff: (team) => { if (G.match) userToKickoff(team); },
-    onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7),
+    onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7, ball.pos),
     fight: fightThisMatch,
     injRate: AI_HURT,                     // (0.8) players can get hurt
     onUserFouled: () => userFouled(),
@@ -1970,7 +1974,12 @@ function stepVR(dt) {
     }
     const power = G.powerLatch[side];
     const lq = legQuat(h, side, qTmp);
-    footTarget(tgt, v, lq, calib.data, side); // the boot is fixed to the controller like the end of a leg, like VRFS
+    // the boot hangs off the controller like the end of a leg — (0.8) but it swings out LESS than your
+    // controller turns (Settings › Leg swing), so a small wrist move no longer flings the boot a long way.
+    // The boot still tilts and turns fully with your hand.
+    const k = LEG_SWINGS[legSwingIdx()];
+    footTarget(tgt, v, calmLeg(lq, k, side), calib.data, side);
+    f.boost = swingBoost(k);
     // tracking glitch guard: controller pose lost, or it jumped further than a hand can move in one frame
     const last = G.lastGrip[side], jump = last.lengthSq() ? h.grip.position.distanceTo(last) : 0;
     last.copy(h.grip.position);
@@ -1988,6 +1997,23 @@ function stepVR(dt) {
 // flat, so that pose = boot flat and pointing forward. Before calibrating, a typical
 // "arms hanging, controller pointing forward and a bit down" pose is assumed.
 const DEFAULT_REST = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.6);
+// (0.8) LEG SWING: how far the boot swings out when you turn the controller (1 = all the way, the old way).
+// Calm / Normal / Big. The kick gets a small top-up (swingBoost) so a full swing still hits about as hard.
+const LEG_SWINGS = [0.42, 0.6, 1], LEG_SWING_NAMES = ['Calm', 'Normal', 'Big'];
+function legSwingIdx() { const i = prefs.legSwing; return Number.isInteger(i) && i >= 0 && i < LEG_SWINGS.length ? i : 1; }
+// arm swinging from the shoulder (~0.65 m) with the boot ~0.8 m below the hand: how much slower the calm boot moves
+function swingBoost(k) { return Math.pow(1.45 / (0.65 + 0.8 * k), 0.85); }
+const DOWN = new THREE.Vector3(0, -1, 0), legDir = new THREE.Vector3(), legAxis = new THREE.Vector3(), calmQ = new THREE.Quaternion();
+const lastLegAxis = { left: new THREE.Vector3(1, 0, 0), right: new THREE.Vector3(1, 0, 0) };
+function calmLeg(lq, k, side) {
+  if (k >= 0.999) return calmQ.copy(lq);
+  legDir.copy(DOWN).applyQuaternion(lq);
+  const ang = Math.acos(THREE.MathUtils.clamp(-legDir.y, -1, 1));   // how far the leg points away from straight down
+  legAxis.crossVectors(DOWN, legDir);
+  const l = legAxis.length();
+  if (l > 1e-4) lastLegAxis[side].copy(legAxis).divideScalar(l);     // (straight up/down: keep the last swing direction)
+  return calmQ.setFromAxisAngle(lastLegAxis[side], ang * k);
+}
 const restQTmp = new THREE.Quaternion(), qTmp = new THREE.Quaternion(), moveFwd = new THREE.Vector3();
 function legQuat(h, side, out) {
   const r = calib.data.restQ && calib.data.restQ[side];
@@ -2126,11 +2152,13 @@ function physics(dt, withFeet) {
       bodyCollide();
       headCollide();
     }
-    for (const c of world.colliders) if (ball.collideCapsule(c, c.bounce ?? 0.6) && !c.soft) sound.post();
+    for (const c of world.colliders) if (ball.collideCapsule(c, c.bounce ?? 0.6) && !c.soft) sound.post(ball.pos);
     if (G.match) for (const c of G.match.colliders) if (c.p.cool <= 0) ball.collideCapsule(c, c.bounce);
-    if (world.arena) { if (arenaCollide(ball, world.arena)) sound.post(); }
+    if (world.arena) { if (arenaCollide(ball, world.arena)) sound.post(ball.pos); }
     else { ball.collideNets(); boards(); }
   }
+  // (0.8) the ball thuds when it lands on the grass (harder landing = louder)
+  if (ball.thud) { if (ball.thud > 0.9 && G.time - (G.bounceSndT || -9) > 0.06) { G.bounceSndT = G.time; sound.bounce(ball.thud, ball.pos); } ball.thud = 0; }
   if (gloves.held) gloves.carry(ball);
   if (G.training) trainingStep(dt);
   else if (!G.match && !world.arena && !online.active && !G.ceremony && !G.tunnel) rules(dt);   // online practice on a big map: the ball's owner handles goals
@@ -2140,7 +2168,9 @@ function onTouch(speed, power, grab = false) {
   ball.lastTouch = G.time;
   if (online.active) online.localTouch(ball.vel.length());
   if (G.match) G.match.userTouch(G.time, grab ? 99 : speed);   // a keeper's catch always counts
-  if (speed > 3) { G.lastKick = ball.vel.length(); sound.kick(Math.min(1, speed / 20)); }
+  if (speed > 3) G.lastKick = ball.vel.length();
+  // (0.8) every touch makes a sound — soft touches a soft tap, kicks a thud (not twice for one touch)
+  if (speed > 0.5 && G.time - (G.touchSndT || -9) > 0.09) { G.touchSndT = G.time; sound.kick(Math.min(1, speed / 20), ball.pos); }
 }
 
 // your legs/body: running into the ball nudges it (it never sticks to you)
@@ -2173,7 +2203,7 @@ function headCollide() {
     ball.lastTouch = G.time;
     if (G.match) G.match.userTouch(G.time);
     if (online.active) online.localTouch(ball.vel.length());
-    if (-vn > 3) { G.lastKick = ball.vel.length(); sound.kick(0.5); }
+    if (-vn > 3) { G.lastKick = ball.vel.length(); sound.kick(0.5, ball.pos); }
   }
 }
 
@@ -2231,7 +2261,7 @@ function practiceShot() {
   ball.vel.copy(dir).multiplyScalar(sp);
   ball.vel.y = ty * 2.2 + Math.random();
   ball.spin.set(0, (Math.random() - 0.5) * 30, 0);
-  sound.kick(0.8);
+  sound.kick(0.8, ball.pos);
   flash('Shot incoming!', '#fde047', 1.2);
 }
 
@@ -2308,6 +2338,41 @@ function makeSound() {
     crowdGain = ac.createGain(); crowdGain.gain.value = 0;
     src.connect(f).connect(breathe).connect(crowdGain).connect(ac.destination); src.start();
   };
+  // (0.8) ONE noise buffer, made once and reused (no new buffer per sound = no hitches)
+  let noiseBuf = null;
+  const getNoise = () => {
+    if (!noiseBuf) { const len = Math.floor(ac.sampleRate * 0.5); noiseBuf = ac.createBuffer(1, len, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; }
+    return noiseBuf;
+  };
+  // where a sound comes from: quieter further away, and from your left or right ear
+  const place = (at) => {
+    const e = api.ear; if (!at || !e) return [1, 0];
+    const dx = at.x - e.pos.x, dy = at.y - e.pos.y, dz = at.z - e.pos.z, d = Math.hypot(dx, dy, dz), hd = Math.hypot(dx, dz);
+    const vol = 1 / (1 + Math.max(0, d - 1) / 6);
+    const pan = hd > 0.3 ? Math.max(-1, Math.min(1, (dx * e.right.x + dz * e.right.z) / hd)) * 0.6 : 0;
+    return [vol, pan];
+  };
+  const out = (pan) => {
+    if (!pan || !ac.createStereoPanner) return ac.destination;
+    const p = ac.createStereoPanner(); p.pan.value = pan; p.connect(ac.destination); return p;
+  };
+  // a ball sound: a "thud" that drops in pitch (f0 → f1 over dur) + a short filtered slap (click × loudness, around cf Hz)
+  const thud = (amp, at, f0, f1, dur, click, cf) => {
+    if (!ac || !api.enabled) return;
+    const [vol, pan] = place(at), a = amp * vol;
+    if (a < 0.008) return;
+    const t = ac.currentTime, dst = out(pan);
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(dst); o.start(t); o.stop(t + dur + 0.02);
+    if (click > 0) {
+      const n = ac.createBufferSource(), f = ac.createBiquadFilter(), ng = ac.createGain(), cd = 0.012 + 0.018 * Math.min(1, click);
+      n.buffer = getNoise(); f.type = 'bandpass'; f.frequency.value = cf; f.Q.value = 0.9;
+      ng.gain.setValueAtTime(a * click, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + cd);
+      n.connect(f).connect(ng).connect(dst); n.start(t, Math.random() * 0.4, cd + 0.01);
+    }
+  };
   const playOnce = (buf, gain) => {
     const s2 = ac.createBufferSource(); s2.buffer = buf;
     const g = ac.createGain(); g.gain.value = gain;
@@ -2342,8 +2407,12 @@ function makeSound() {
     tick() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1400; g.gain.setValueAtTime(0.08, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.06); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.07); },
     unlock() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) { ac = null; } },
     get ctx() { return ac; },
-    kick(p) { noise(0.09, 180 + p * 200, 1.2, 0.5 + p); },
-    post() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.3, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.5); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.5); },
+    ear: null,   // { pos, right } — where your head is (main.js), so ball sounds come from the ball
+    // (0.8) the boot on the ball: a short deep "thud" plus a leather "slap" that gets sharper the harder you hit
+    kick(p, at) { const s = Math.max(0, Math.min(1, p)); thud(0.045 + 0.5 * s, at, 210 + 90 * s, 95, 0.08 + 0.06 * s, 0.5 + 0.9 * s, 1600 + 1200 * s); },
+    // the ball landing on grass: softer and deeper, hardly any slap
+    bounce(vin, at) { const s = Math.min(1, (vin - 0.6) / 9); thud(0.04 + 0.32 * Math.pow(s, 0.8), at, 170 + 40 * s, 80, 0.1, 0.25 + 0.25 * s, 1200); },
+    post(at) { if (!ac || !api.enabled) return; const [vol, pan] = place(at); const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.3 * vol, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.5); o.connect(g).connect(out(pan)); o.start(); o.stop(ac.currentTime + 0.5); },
     whoosh() { noise(0.25, 900, 0.7, 0.15); },
     // referee's whistle: two short peeps, or one long blast (long = true)
     whistle(long = false) {
@@ -2385,6 +2454,7 @@ window.__tunnel = () => G.tunnel;
 window.__vr = { get input() { return input; }, step: (dt) => stepVR(dt), rig };
 window.__frame = (dt, cam, draw) => frame(dt, cam, draw);   // trailer / tests: fixed-step frames
 window.__desk = desk;
+window.__setLegSwing = (i) => { prefs.legSwing = i; };   // (tests)
 window.__leaveRoom = () => { if (G.press) { career.skipPress(); leavePress(); } leaveRoom(); };   // (tests: a press conference is skipped too)
 window.__ceremony = (T) => startCeremony(T);
 window.__trophyWon = (res) => trophyWon(res);

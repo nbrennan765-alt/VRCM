@@ -10,6 +10,8 @@ export const NEWS = [
   {
     title: 'Version 0.8',
     items: [
+      'NEW BALL SOUNDS: every touch, kick and bounce makes a sound now · far-away kicks are quieter and you hear which side the ball is on',
+      'SMOOTHER LEG MOVEMENT · new Leg swing setting in Settings (Calm · Normal · Big)',
       'NEW LEGS: your legs look and move more like real legs',
       'REAL KEEPER DIVES: AI keepers react, then really dive (flat for low shots, up high for the top corner), land and get back up · they only save it if their hands actually reach the ball, so a shot in the top corner is really hard to stop',
       'MORE CORNERS: keepers tip shots over the bar and push them round the post · defenders head crosses behind and put it out under pressure near their own goal line',

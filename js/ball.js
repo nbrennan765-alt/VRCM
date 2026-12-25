@@ -153,6 +153,7 @@ export class Ball {
         // bounce: softer balls-on-grass lose more on hard landings
         const vin = -v.y, e = Math.max(B.bounceMin, Math.min(B.bounce, B.bounce - B.bounceLoss * (vin - 3)));
         v.y = vin * e;
+        this.thud = Math.max(this.thud || 0, vin);                     // (0.8) for the bounce sound (main.js plays it, then clears it)
         // grass grips the ball during the bounce (Coulomb friction): backspin checks up,
         // topspin skips on; the grip is limited by how hard the ball hits the ground
         this.bounceFriction(B.grassMu * (1 + e) * vin);
