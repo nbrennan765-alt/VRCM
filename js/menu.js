@@ -1623,7 +1623,7 @@ export class Menu {
       label('Graphics', 660, 444);
       btn(st.quality === '2k' ? '2K' : 'Normal', 790, 410, 180, 68, () => A.adjust('quality', 0), { selected: st.quality === '2k', size: 28 });
       g.fillStyle = '#93c5fd'; g.font = '19px sans-serif'; g.textAlign = 'left';
-      g.fillText('Leg swing: Calm = your boot moves less when you turn your hand · Big = the old way', 110, 502);
+      g.fillText('Leg swing: Calm = your boot moves less when you turn your hand · Big = it swings the most', 110, 502);
       g.fillText('2K = sharpest picture · Normal = smoother if it ever lags (next time you enter VR)', 110, 528);
       g.fillText('Boots wrong? Stand up straight, arms by your sides, and press Recalibrate (or hold A + X).', 110, 554);
       g.fillText('Play inverted (controllers upside down)? Hold them that way when you calibrate.', 110, 580);

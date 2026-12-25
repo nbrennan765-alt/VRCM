@@ -2047,14 +2047,17 @@ function swingBoost(k) { return Math.pow(1.45 / (0.65 + 0.8 * k), 0.85); }
 const DOWN = new THREE.Vector3(0, -1, 0), legDir = new THREE.Vector3(), legAxis = new THREE.Vector3(), calmQ = new THREE.Quaternion();
 const lastLegAxis = { left: new THREE.Vector3(1, 0, 0), right: new THREE.Vector3(1, 0, 0) };
 function calmLeg(lq, k, side) {
-  if (k >= 0.999) return calmQ.copy(lq);
   legDir.copy(DOWN).applyQuaternion(lq);
   const ang = Math.acos(THREE.MathUtils.clamp(-legDir.y, -1, 1));   // how far the leg points away from straight down
   legAxis.crossVectors(DOWN, legDir);
   const l = legAxis.length();
   if (l > 1e-4) lastLegAxis[side].copy(legAxis).divideScalar(l);     // (straight up/down: keep the last swing direction)
-  return calmQ.setFromAxisAngle(lastLegAxis[side], ang * k);
+  return calmQ.setFromAxisAngle(lastLegAxis[side], swingCap(ang * k));
 }
+// (0.9) the boot never swings up past your hand: up to ~55° it follows exactly, then it eases off and
+// stops at ~80°, so a boot can't fly up over your head or round behind it (a full kick swing is far below this)
+const CAP_A = 0.96, CAP_MAX = 1.4;
+function swingCap(a) { return a <= CAP_A ? a : CAP_A + (CAP_MAX - CAP_A) * Math.tanh((a - CAP_A) / (CAP_MAX - CAP_A)); }
 const restQTmp = new THREE.Quaternion(), qTmp = new THREE.Quaternion(), moveFwd = new THREE.Vector3();
 function legQuat(h, side, out) {
   const r = calib.data.restQ && calib.data.restQ[side];
