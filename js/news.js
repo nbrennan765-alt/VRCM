@@ -2,17 +2,22 @@
 // news.js — the version number and "What's new" for players.
 // Add the newest update at the TOP. Plain words, no code.
 // ============================================================
-export const VERSION = '0.8';
+export const VERSION = '0.9';
 
 const AWARDS_AT = Date.UTC(2026, 11, 23, 13, 0, 0);   // (awards night switches on at 1 pm Irish / UK time, 23 Dec 2026)
 
 export const NEWS = [
   {
-    title: 'Version 0.8',
+    title: 'Version 0.9',
     items: [
       'NEW BALL SOUNDS: every touch, kick and bounce makes a sound now · far-away kicks are quieter and you hear which side the ball is on',
       'SMOOTHER LEG MOVEMENT · new Leg swing setting in Settings (Calm · Normal · Big)',
       'NEW LEGS: your legs look and move more like real legs',
+    ],
+  },
+  {
+    title: 'Version 0.8',
+    items: [
       'REAL KEEPER DIVES: AI keepers react, then really dive (flat for low shots, up high for the top corner), land and get back up · they only save it if their hands actually reach the ball, so a shot in the top corner is really hard to stop',
       'MORE CORNERS: keepers tip shots over the bar and push them round the post · defenders head crosses behind and put it out under pressure near their own goal line',
       'LIVELIER BALL: small and medium touches move the ball properly (it felt heavy until you really hit it) · juggling and touches in the air bounce off your boot · hard kicks are the same',
