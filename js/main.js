@@ -53,6 +53,7 @@ import { Flares } from './flares.js';
 import { rollInjury, matchCost, speedScale, sprintScale, contactChance, muscleChance, AI_HURT, SESSIONS, daysText } from './injuries.js';
 import { drawMedBoard, physioLines } from './medical.js';
 import { updateNets } from './goalnet.js';
+import { makeRainBuffer } from './rainsound.js';
 const NET_BALLS = [];
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
@@ -259,6 +260,8 @@ function applyPrefs() {
   // 0.4: leg settings removed — everyone gets the same VRFS / Kickoff-style legs (old saved values are ignored)
   prefs.reach = CONFIG.feet.heightScale;
   sound.enabled = prefs.sound;
+  // (2.0) turning sound off/on also quiets/brings back rain that is already falling
+  if (sound.rainNode && sound.ctx) sound.rainNode.g.gain.setTargetAtTime(prefs.sound ? 0.17 : 0.0001, sound.ctx.currentTime, 0.3);
   sound.crowdEnabled = prefs.crowd;
   sound.crowd(prefs.sound && G_mode() !== 'menu' ? world.crowd : 0);
   // boots: a design you bought in the Store, or one of the free colours
@@ -2819,16 +2822,16 @@ function makeSound() {
     unlock() { try { const fresh = !ac; ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); if (fresh && api.rainWanted) api.rain(true); } catch (e) { ac = null; } },
     get ctx() { return ac; },
     ear: null,   // { pos, right } — where your head is (main.js), so ball sounds come from the ball
-    // (0.9) rain: a soft steady hiss (filtered noise on a loop), faded in and out
+    // (2.0) rain: a real rain loop (soft wash + pattering drops, in stereo — rainsound.js), faded in and out.
+    // (it used to be a short burst of plain hiss on repeat, which sounded harsh and buzzy)
     rain(on) {
       if (!ac) { api.rainWanted = on; return; }
       const t = ac.currentTime;
       if (on && !api.rainNode) {
-        const src = ac.createBufferSource(); src.buffer = getNoise(); src.loop = true;
-        const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
-        const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 6500;
-        const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(api.enabled ? 0.045 : 0.0001, t + 2);
-        src.connect(hp).connect(lp).connect(g).connect(ac.destination); src.start();
+        if (!api.rainBuf) api.rainBuf = makeRainBuffer(ac);
+        const src = ac.createBufferSource(); src.buffer = api.rainBuf; src.loop = true;
+        const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(api.enabled ? 0.17 : 0.0001, t + 2.5);
+        src.connect(g).connect(ac.destination); src.start(0, Math.random() * 5);
         api.rainNode = { src, g };
       } else if (!on && api.rainNode) {
         const { src, g } = api.rainNode; api.rainNode = null;

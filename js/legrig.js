@@ -14,8 +14,9 @@
 import * as THREE from 'three';
 
 const Y = new THREE.Vector3(0, 1, 0);
-// (2.0) how much of the way up to the hand the floating leg is drawn (was 0.94 — a little shorter now)
-export const LEG_DRAW = 0.84;
+// (2.0) YOUR floating leg: a sock that stops well below your hand (like VRFS), so the controller never
+// looks joined to your leg — about 55 % of the way from the boot up to your hand, never over 46 cm
+export const LEG_DRAW = 0.55, LEG_MAX = 0.46;
 const t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), t3 = new THREE.Vector3(), t4 = new THREE.Vector3();
 const axisT = new THREE.Vector3();
 
@@ -103,10 +104,11 @@ const THIGH_GEO = (() => { const g = new THREE.CylinderGeometry(0.074, 0.056, 1,
 const SHORTS_GEO = (() => { const g = new THREE.CylinderGeometry(0.1, 0.092, 0.55, 18, 1, false); g.translate(0, 0.725, 0); return g; })();
 
 export class LegRig {
-  // opts: { sock, shorts, skin (hex), firstPerson }
+  // opts: { sock, shorts, skin (hex), firstPerson, drawK, maxSock }
   constructor(opts = {}) {
     this.group = new THREE.Group();
     this.firstPerson = !!opts.firstPerson;
+    this.drawK = opts.drawK ?? LEG_DRAW; this.maxSock = opts.maxSock ?? LEG_MAX;   // (2.0) online players keep their full legs
     this.sockMat = new THREE.MeshStandardMaterial({ map: sockTexture(opts.sock ?? 0x17181c), roughness: 0.9, side: THREE.DoubleSide });
     // first person: the sock ends in a rounded, sock-coloured top (no skin knee, no see-through)
     this.capMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(opts.sock ?? 0x17181c).multiplyScalar(0.8), roughness: 0.9 });
@@ -169,8 +171,8 @@ export class LegRig {
       if (this.firstPerson) {
         // your view (like VRFS / Kickoff): the WHOLE lower leg, ankle to knee (~45 cm, from your
         // height), a bit thicker, ending in a solid round top
-        // (2.0) a little shorter: the leg stops a bit below your hand (the boot is still exactly where your controller is)
-        const SL = reach ? THREE.MathUtils.clamp(reach[side] * LEG_DRAW, 0.3, 0.76) : Math.max(0.42, L2 * 1.08);
+        // (2.0) the sock stops well below your hand (the boot still follows your controller exactly)
+        const SL = reach ? THREE.MathUtils.clamp(reach[side] * this.drawK, 0.26, this.maxSock) : Math.max(0.42, L2 * 1.08);
         P.sock.scale.set(1.12, SL / L2, 1.12);   // (rounds off at the top — no lid, nothing see-through)
         continue;
       }
