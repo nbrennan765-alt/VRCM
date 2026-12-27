@@ -10,6 +10,8 @@ export const NEWS = [
   {
     title: 'Version 1.0',
     items: [
+      'BETTER CORNERS: one player takes it and two go into the box (or one team-mate and YOU) · everyone else waits outside the box · if you walk to the flag, the team-mate who was going to take it runs into the box instead · the AI crosses it to the players in the box · the other team marks them, with a player on the near post',
+      'HALF-TIME TALK: the manager has lots of new things to say to YOU for your position (defenders, midfielders, strikers and keepers), and talks about your tackles, passes, shots and saves',
       'BETTER-LOOKING BOOTS: all 3 shapes are remade as one smooth boot · the sock collar flows out of the boot, with a soft rim where your leg goes in · the pattern wraps round the boot neatly · Flow fades from its colour to a white heel · Knit has fine knit lines',
       'NEW KEYBOARD for your name and codes, like the Meta one: small and capital letters · Shift (tap it twice for Caps Lock) · numbers · - _ . · a big space bar · ◀ ▶ to move the cursor · ✕ to clear it all · a blue Done key',
       'NEW BADGES: CO-OWNER (purple with a silver crown) for Doxyy · content creator badges are now SILVER CC → GOLD CC → DIAMOND CC → RUBY CC → VERIFIED (a round blue seal with a tick)',

@@ -194,9 +194,25 @@ export function halfTimeTalk(h) {
   else if (h.goals === 1) out.push(L(pick([`${me}, great goal!`, `${me}, top finish! Get another!`]), 'good'));
   else if (h.assists >= 1) out.push(L(`${me}, great pass for the goal!`, 'good'));
   if (h.booked) out.push(L(`${me}, careful! You're on a yellow.`, 'mad'));
-  if (line === 'GK') out.push(h.them === 0 ? L(`${me}, great job. Keep that clean sheet!`, 'good') : h.them >= 2 ? L(`${me}, we need saves!`, 'mad') : L(`${me}, stay sharp!`));
-  else if (!h.goals && !h.assists && h.touches < 5) out.push(L(`${me}, get on the ball more!`, 'mad'));
-  else if (!h.goals && !h.assists) out.push(L(`${me}, ${line === 'ATT' ? 'I need a goal from you!' : line === 'MID' ? 'keep it moving!' : 'keep it tight!'}`));
+  // (1.0) lots of different lines for YOUR position (it used to always be "keep it tight!" for defenders)
+  const T = h.tackles || 0, P = h.passes || 0, S = h.saves || 0, SH = h.shots || 0;
+  if (line === 'GK') {
+    if (h.them === 0 && S >= 2) out.push(L(pick([`${me}, brilliant saves! Keep that clean sheet!`, `${me}, you're keeping us in it. Great saves!`]), 'good'));
+    else if (h.them === 0) out.push(L(pick([`${me}, great job. Keep that clean sheet!`, `${me}, nothing's getting past you. Keep it up!`, `${me}, calm and safe. Perfect.`]), 'good'));
+    else if (h.them >= 2) out.push(L(pick([`${me}, we need saves!`, `${me}, organise the defence! Shout at them!`, `${me}, come off your line more!`]), 'mad'));
+    else out.push(L(pick([`${me}, stay sharp!`, `${me}, command your box!`, `${me}, quick throws to start attacks!`, `${me}, watch the low shots!`])));
+  } else if (line === 'DEF') {
+    if (h.them === 0 && T >= 3) out.push(L(pick([`${me}, what tackles! Keep winning it back!`, `${me}, they can't get past you. Brilliant!`]), 'good'));
+    else if (h.them === 0) out.push(L(pick([`${me}, solid at the back. Keep the clean sheet!`, `${me}, good defending. More of the same!`, `${me}, great shape at the back!`]), 'good'));
+    else if (h.them >= 2) out.push(L(pick([`${me}, we're too open at the back!`, `${me}, stay goal-side of your man!`, `${me}, don't dive in! Stay on your feet!`, `${me}, stop their runners!`]), 'mad'));
+    else if (T >= 3) out.push(L(pick([`${me}, great tackles. Keep it up!`, `${me}, you're winning everything. Good!`]), 'good'));
+    else if (h.touches < 5) out.push(L(pick([`${me}, get closer to your man!`, `${me}, win the ball back!`, `${me}, be stronger in the tackle!`]), 'mad'));
+    else out.push(L(pick([`${me}, keep it tight!`, `${me}, win your headers!`, `${me}, stay close to your man!`, `${me}, don't let them turn!`, `${me}, talk to the back line!`, `${me}, step up when we push!`, `${me}, play it simple out of defence!`, `${me}, watch the runs in behind!`])));
+  } else if (!h.goals && !h.assists && h.touches < 5) out.push(L(pick([`${me}, get on the ball more!`, `${me}, show for the ball!`, `${me}, you're hiding! Demand it!`]), 'mad'));
+  else if (!h.goals && !h.assists) {
+    if (line === 'MID') out.push(L(P >= 8 ? pick([`${me}, great passing. Keep it moving!`, `${me}, lovely passes. Now find the striker!`]) : pick([`${me}, keep it moving!`, `${me}, find the runners!`, `${me}, win the second balls!`, `${me}, get forward and help the attack!`, `${me}, track your runner!`, `${me}, get your head up and look for the pass!`]), P >= 8 ? 'good' : undefined));
+    else out.push(L(SH >= 2 ? pick([`${me}, keep shooting. It'll go in!`, `${me}, you're close. Keep going!`]) : pick([`${me}, I need a goal from you!`, `${me}, get in the box!`, `${me}, make runs behind them!`, `${me}, shoot when you see the goal!`, `${me}, press their defenders!`, `${me}, be greedy in front of goal!`])));
+  }
   // the second half
   if (h.cup && h.cup.final && d > 0) out.push(L('45 minutes from the cup!', 'good'));
   else if (h.cup && h.cup.knockout && d === 0) out.push(L('Level means penalties. Win it before!'));

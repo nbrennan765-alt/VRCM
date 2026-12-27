@@ -505,7 +505,7 @@ export class Match {
     this.restart = null;                   // { kind, team, spot, t, taker }
     this.held = null;                      // keeper holding the ball
     this.touches = [];                     // [{ team, user, p, t }]
-    this.userStats = { goals: 0, assists: 0, touches: 0 };
+    this.userStats = { goals: 0, assists: 0, touches: 0, tackles: 0, passes: 0, saves: 0, shots: 0 };   // (1.0 + tackles, passes, saves, shots: for the half-time talk)
     this.lastTouch = { team: 0, user: false, p: null, t: 0 };
     this.shot = null;                      // current shot keepers are reacting to
     this.colliders = [];
@@ -894,6 +894,46 @@ export class Match {
     this.frozen = true; this.shot = null; this.held = null; this.offside = null;
   }
   // where a player goes while a free kick / penalty is set up
+  // (1.0) CORNER PLAN (made once per corner, again if who takes it changes)
+  cornerPlan(R, user) {
+    const userTakes = !!R.userTakes;
+    if (R.plan && R.plan.userTakes === userTakes) return R.plan;
+    const att = R.team, def = 1 - att, d = this.dir(att), gx = d * L / 2, zs = Math.sign(R.spot.z) || 1;
+    const userIn = att === 0 && !!user && !userTakes && this.o.userSlot !== 0;   // you go up for it (not if you're our keeper)
+    const ok = (p) => !p.gk && !p.hurt && !(p.fallT > 0) && !p.subOn;
+    const air = (p) => (p.line === 'FWD' ? 2 : p.line === 'DEF' ? 1.6 : 1) + (p.skill || 70) / 100;
+    const takerAI = userTakes ? null : R.taker;
+    const box = this.players.filter((p) => p.team === att && ok(p) && p !== takerAI).sort((a, b) => air(b) - air(a)).slice(0, userIn ? 1 : 2);
+    const spots = [new THREE.Vector3(gx - d * 5.5, 0, zs * 2.2), new THREE.Vector3(gx - d * 9.5, 0, -zs * 0.8), new THREE.Vector3(gx - d * 6.5, 0, -zs * 3.4)];
+    const runs = new Map();
+    box.forEach((p, i) => runs.set(p, spots[userIn ? 2 : i]));
+    // the defending team: mark each runner (and you), one on the near post, two on the six-yard line
+    const threats = [...box.map((p) => p.pos)]; if (userIn) threats.push(user.pos);
+    const defs = this.players.filter((p) => p.team === def && ok(p)).sort((a, b) => (a.line === 'DEF' ? 0 : 1) - (b.line === 'DEF' ? 0 : 1) || Math.abs(a.pos.x - gx) - Math.abs(b.pos.x - gx));
+    const marks = new Map(), zones = new Map(), free = [...defs];
+    for (const th of threats) {
+      let bi = -1, bd = 1e9;
+      free.forEach((q, i) => { const dd = q.pos.distanceTo(th); if (dd < bd) { bd = dd; bi = i; } });
+      if (bi >= 0) marks.set(free.splice(bi, 1)[0], th);
+    }
+    const zoneSpots = [new THREE.Vector3(gx - d * 0.9, 0, zs * 3.3), new THREE.Vector3(gx - d * 5.5, 0, 1.8), new THREE.Vector3(gx - d * 5.5, 0, -1.8)];
+    zoneSpots.forEach((z) => { if (free.length) zones.set(free.shift(), z); });
+    return (R.plan = { userTakes, userIn, runs, marks, zones, gx, d });
+  }
+  cornerTarget(p, R, user) {
+    const P = this.cornerPlan(R, user);
+    if (P.runs.has(p)) return P.runs.get(p);
+    if (P.marks.has(p)) {   // goal-side of your man
+      const th = P.marks.get(p), to = new THREE.Vector3(P.gx - th.x, 0, -th.z * 0.3).normalize();
+      return new THREE.Vector3(th.x + to.x * 0.9, 0, th.z + to.z * 0.9);
+    }
+    if (P.zones.has(p)) return P.zones.get(p);
+    // everyone else: their normal spot, but OUTSIDE the box
+    const h = this.homePos(p.team, p.slot, new THREE.Vector3(), R.spot, p.team === R.team).clone();
+    if (Math.abs(h.x - P.gx) < 18 && Math.abs(h.z) < 21) h.x = P.gx - P.d * 19;
+    return h;
+  }
+
   setPieceTarget(p, R) {
     const mine = p.team === R.team, d = this.dir(R.team);
     if (R.kind === 'penalty') {
@@ -1373,16 +1413,17 @@ export class Match {
     // ENCOURAGEMENT: you win the ball back (or save it, if you're in goal)
     if (team === 0 && user && before.team === 1 && before.p && t - before.t < 3 && !this.restart) {
       this.o.onStat?.(this.o.userSlot === 0 ? 'gksave' : 'tackle');   // (1.0) your player rating
+      if (this.o.userSlot === 0) this.userStats.saves++; else this.userStats.tackles++;
       if (this.o.userSlot === 0) this.mateGood('clap', ['Great save!', 'What a save!', 'Brilliant!'], 0.7);
       else this.mateGood(Math.random() < 0.5 ? 'clap' : 'thumbs', ['Well won!', 'Great tackle!', 'Good work!', 'Yes!'], 0.45);
     }
     // (1.0) your pass reached a team-mate: player rating (how far it went)
-    if (team === 0 && !user && p && before.user && t - before.t < 3.5 && !this.restart && this.lastUser) this.o.onStat?.('pass', Math.hypot(p.pos.x - this.lastUser.pos.x, p.pos.z - this.lastUser.pos.z));
+    if (team === 0 && !user && p && before.user && t - before.t < 3.5 && !this.restart && this.lastUser) { this.o.onStat?.('pass', Math.hypot(p.pos.x - this.lastUser.pos.x, p.pos.z - this.lastUser.pos.z)); this.userStats.passes++; }
     // a good pass from you: the team-mate who gets it says thanks
     if (team === 0 && !user && p && before.user && t - before.t < 3.5 && !this.restart && this.lastUser && Math.hypot(p.pos.x - this.lastUser.pos.x, p.pos.z - this.lastUser.pos.z) > 12)
       this.mateGood('thumbs', ['Nice pass!', 'Great ball!', 'Lovely!', 'Good ball!'], 0.35, 1.6, 0.3, p);
     // your shot is saved: unlucky!
-    if (team === 1 && p && p.gk && before.user && t - before.t < 2 && !this.restart) { this.mateGood('clap', ['Unlucky!', 'Keep shooting!', 'So close!'], 0.6, 1.8, 0.5); this.o.onStat?.('onTarget'); }
+    if (team === 1 && p && p.gk && before.user && t - before.t < 2 && !this.restart) { this.mateGood('clap', ['Unlucky!', 'Keep shooting!', 'So close!'], 0.6, 1.8, 0.5); this.o.onStat?.('onTarget'); this.userStats.shots++; }
     this.lastTouch = { team, user, p, t };
     const prev = this.touches[this.touches.length - 1];
     if (!prev || prev.user !== user || prev.p !== p) this.touches.push({ team, user, p, t });
@@ -1602,8 +1643,12 @@ export class Match {
       if (R.kind === 'kickoff' && t0 > 0.35 && R.t <= 0.35) this.whistle('kickoff');   // the ref blows for the kick-off
       if (R.kind === 'penalty' && t0 > 0.5 && R.t <= 0.5) this.whistle('pen');          // …and for a penalty
       const down = R.taker && R.taker.fallT > 0;                          // the fouled AI gets up first
-      if (R.taker && !down) R.taker.pos.lerp(new THREE.Vector3(R.spot.x - this.dir(R.team) * 0.7, 0, R.spot.z), Math.min(1, dt * 3));
-      const userTakes = R.team === 0 && !R.aiOnly && (R.userOnly || !R.taker || (user && user.pos.distanceTo(R.spot) < R.taker.pos.distanceTo(R.spot)));
+      const userTakes = R.team === 0 && !R.aiOnly && (R.userOnly || !R.taker || (user && (R.kind === 'corner'
+        ? user.pos.distanceTo(R.spot) < 5                                           // (1.0) a corner: yours only if you go to the flag
+        : user.pos.distanceTo(R.spot) < R.taker.pos.distanceTo(R.spot))));
+      R.userTakes = userTakes;
+      // (1.0) a corner YOU take: the AI who was going to take it runs into the box instead of standing next to you
+      if (R.taker && !down && !(R.kind === 'corner' && userTakes)) R.taker.pos.lerp(new THREE.Vector3(R.spot.x - this.dir(R.team) * 0.7, 0, R.spot.z), Math.min(1, dt * 3));
       if (down && R.t < 1) R.t = 1;
       if (R.t <= 0 && !userTakes && R.taker) this.takeRestart(R, ball, user, time);
       if (R.t <= -6 && userTakes) this.takeRestart({ ...R, taker: this.players.find((p) => p.team === R.team && !p.gk) }, ball, user, time); // you took too long
@@ -1688,6 +1733,13 @@ export class Match {
         target = null;
       }
       else if (p.gk) target = this.keeper(p, ball, dt, time);
+      else if (R && R.kind === 'corner' && (R.taker !== p || R.userTakes)) {
+        // (1.0) CORNERS: one taker, two in the box (or one AI and YOU), everyone else outside the box;
+        // the defenders mark the runners, one on the near post and two on the six-yard line
+        target = this.cornerTarget(p, R, user);
+        this.steer(p, target, p.pos.distanceTo(target) > 2.5 ? p.speed * 0.9 : Math.min(p.speed, 3.5), dt);
+        target = null;
+      }
       else if (R && R.taker === p) target = null;
       else if (p.fooledT > 0 && !R) { p.fooledT -= dt; target = p.fooledTo; run = true; }   // sold by your skill: wrong way!
       else if (chaser[p.team] === p && !R && !this.held) { target = pred.clone(); run = true; }
@@ -2310,7 +2362,12 @@ export class Match {
       this.lob(p, ball, (nearest[0] || p).pos, time, 11);
     } else if (R.kind === 'corner') {
       this.noOffsideTouch = true;
-      this.lob(p, ball, new THREE.Vector3(d * (L / 2 - rnd(6, 11)), 0, rnd(-7, 7)), time, 20);
+      // (1.0) cross it to one of the two in the box (or to YOU if you're in there)
+      const P = R.plan, aims = P ? [...P.runs.keys()].filter((q) => q !== p).map((q) => q.pos) : [];
+      if (P && P.userIn && user) aims.push(user.pos);
+      const aim = aims.length ? aims[(Math.random() * aims.length) | 0].clone() : new THREE.Vector3(d * (L / 2 - rnd(6, 11)), 0, rnd(-7, 7));
+      aim.x += rnd(-1, 1); aim.z += rnd(-1, 1);
+      this.lob(p, ball, aim, time, 20);
     } else { // goal kick: depends on the style (long to the striker, short to a defender, or a long ball forward)
       this.noOffsideTouch = true;
       const st = this.style[R.team];

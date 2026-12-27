@@ -1277,6 +1277,7 @@ function startLockerRoom(ht = null) {   // ht = the match, paused at HALF-TIME (
     // HALF-TIME: about the score, the cards and how YOU played
     const reds = (t) => ht.cards.filter((c) => c.team === t && c.kind !== 'yellow').length;
     talk = halfTimeTalk({ us: ht.score[0], them: ht.score[1], you, line: myLine, goals: ht.userStats.goals, assists: ht.userStats.assists, touches: ht.userStats.touches,
+      tackles: ht.userStats.tackles || 0, passes: ht.userStats.passes || 0, saves: ht.userStats.saves || 0, shots: ht.userStats.shots || 0,
       booked: ht.cards.some((c) => c.team === 0 && c.slot === ht.o.userSlot && c.kind === 'yellow'), ourReds: reds(0), theirReds: reds(1),
       cup: cupTie ? { final: !!cupTie.final, knockout: !!ht.cup } : null });
   } else {
