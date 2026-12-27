@@ -499,6 +499,7 @@ function bootTexture(baseHex, pattern, shape) {
   return rep(plainBootTexture(baseHex, shape));
 }
 function plainBootTexture(baseHex, shape) {
+  if (shape === 'flow') return nebulaTexture(baseHex);
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   const base = new THREE.Color(baseHex);
@@ -551,6 +552,48 @@ function plainBootTexture(baseHex, shape) {
 }
 
 
+// (1.0) FLOW boots (like the VIFA reference): a glossy "galaxy" — soft clouds of lighter and deeper shades
+// of the colour, with tiny white and gold sparkles
+function nebulaTexture(baseHex) {
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), base = new THREE.Color(baseHex);
+  const hsl = {}; base.getHSL(hsl);
+  const deep = new THREE.Color().setHSL((hsl.h + 0.05) % 1, Math.min(1, hsl.s * 1.05), hsl.l * 0.62);   // a deeper, slightly purpler shade
+  const light = base.clone().lerp(new THREE.Color(0xffffff), 0.32);
+  g.fillStyle = '#' + base.getHexString(); g.fillRect(0, 0, S, S);
+  const cloud = (col, n, rMin, rMax, a) => {
+    for (let i = 0; i < n; i++) {
+      const x = Math.random() * S, y = Math.random() * S, r = rMin + Math.random() * (rMax - rMin);
+      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+        const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+        gr.addColorStop(0, `rgba(${(col.r * 255) | 0},${(col.g * 255) | 0},${(col.b * 255) | 0},${a})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = gr; g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+      }
+    }
+  };
+  cloud(deep, 16, 60, 150, 0.55);
+  cloud(light, 18, 40, 120, 0.45);
+  cloud(new THREE.Color(0xffffff), 8, 20, 60, 0.18);
+  for (const [col, n, a] of [['#ffffff', 220, 0.95], ['#fde68a', 90, 0.9]]) {   // sparkles
+    g.fillStyle = col; g.globalAlpha = a;
+    for (let i = 0; i < n; i++) { const x = Math.random() * S, y = Math.random() * S, r = 0.6 + Math.random() * 1.6; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); }
+  }
+  g.globalAlpha = 1;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+// (1.0) the Flow soleplate: a fine grippy dot texture
+let KNURL = null;
+function knurlTexture() {
+  if (KNURL) return KNURL;
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
+  g.fillStyle = '#b8b2cc';
+  for (let y = 0; y < S; y += 8) for (let x = (y / 8) % 2 ? 4 : 0; x < S; x += 8) { g.beginPath(); g.arc(x + 2, y + 2, 1.8, 0, Math.PI * 2); g.fill(); }
+  KNURL = new THREE.CanvasTexture(c); KNURL.wrapS = KNURL.wrapT = THREE.RepeatWrapping; KNURL.repeat.set(55, 55); KNURL.colorSpace = THREE.SRGBColorSpace; KNURL.userData.shared = true;
+  return KNURL;
+}
+
 // Shading painted into the boot: darker toward the sole, brighter along the top.
 function shadeBoot(geo) {
   const pa = geo.attributes.position, cols = new Float32Array(pa.count * 3);
@@ -596,14 +639,15 @@ function knitHeight(t) {
   return Math.max(h, 0.001);
 }
 function flowHalfW(t) {
-  let w = 0.032 + 0.014 * sstep(0.02, 0.28, t) - 0.008 * sstep(0.55, 0.95, t);
-  if (t < 0.11) w *= Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.11, 2)));          // short, round toe
+  // (1.0, like the VIFA reference) a full, rounded, "pebble" boot: wide all the way to a big round toe
+  let w = 0.034 + 0.013 * sstep(0.0, 0.26, t) - 0.008 * sstep(0.58, 0.95, t);
+  if (t < 0.15) w *= Math.pow(Math.max(0, 1 - Math.pow(1 - t / 0.15, 2)), 0.42);      // big, blunt, round toe
   if (t > 0.93) w *= Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2)));
   return Math.max(w, 0.0005);
 }
 function flowHeight(t) {
-  let h = 0.03 + 0.027 * sstep(0.06, 0.48, t) + 0.021 * sstep(0.5, 0.85, t);          // a fuller toe box
-  if (t < 0.11) h *= 0.45 + 0.55 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.11, 2)));
+  let h = 0.037 + 0.022 * sstep(0.04, 0.45, t) + 0.018 * sstep(0.5, 0.85, t);         // a tall, rounded toe box
+  if (t < 0.15) h *= 0.5 + 0.5 * Math.pow(Math.max(0, 1 - Math.pow(1 - t / 0.15, 2)), 0.45);
   if (t > 0.93) h *= 0.6 + 0.4 * Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2)));
   return Math.max(h, 0.001);
 }
@@ -681,7 +725,7 @@ function bootUpperGeometry(mirror) {
 // (0.8) extra parts a design can change: stud colour (+ glow), lace colour, shiny upper
 function paintExtras(u, design) {
   if (u.studMat) {
-    u.studMat.color.set(design.studs ?? 0xf2b705);
+    u.studMat.color.set(design.studs ?? (u.shape === 'flow' ? 0xdcd6f0 : 0xf2b705));
     u.studMat.emissive.set(design.studs ?? 0x000000); u.studMat.emissiveIntensity = design.studs ? 0.9 : 0;
   }
   if (u.laceMat) u.laceMat.color.set(design.laces ?? 0xf8fafc);
@@ -691,9 +735,10 @@ function paintExtras(u, design) {
     u.collarMat.map = design.pattern === 'crownstorm' ? crownStormCollar() : u.upperMat.map;
     u.collarMat.roughness = design.pattern === 'crownstorm' ? 0.75 : 0.55; u.collarMat.needsUpdate = true;
   }
-  u.upperMat.roughness = design.gloss ? 0.26 : 0.42;
+  const shiny = design.gloss || u.shape === 'flow';   // (1.0) Flow is glossy, like the reference
+  u.upperMat.roughness = shiny ? 0.24 : 0.42;
   u.upperMat.metalness = design.gloss ? 0.12 : 0;
-  u.upperMat.envMapIntensity = design.gloss ? 0.9 : 0.5;
+  u.upperMat.envMapIntensity = shiny ? 0.95 : 0.5;
 }
 // Paint a boot (from makeBoot) in a colour or a Store design
 export function paintBoot(mesh, hex, design = {}) {
@@ -703,7 +748,7 @@ export function paintBoot(mesh, hex, design = {}) {
   const base = new THREE.Color(hex), light = base.r * 0.3 + base.g * 0.59 + base.b * 0.11 > 0.7;
   u.accentMat.color.set(design.accent ?? (light ? 0x111827 : 0xffffff));
   u.darkMat.color.set(design.panel ?? base.clone().multiplyScalar(light ? 0.75 : 0.55));
-  u.plateMat.color.set(design.plate ?? 0x0f172a);
+  u.plateMat.color.set(design.plate ?? (u.shape === 'flow' ? 0xeae6f6 : 0x0f172a));   // (1.0) Flow: a light soleplate
   if (u.upperMat.userData.u) u.upperMat.userData.u.uFrost.value.set(0xffffff).lerp(base, 0.08);   // (1.0) Flow: a frosted heel with a hint of the colour
   paintExtras(u, design);
 }
@@ -731,7 +776,7 @@ function buildBoot(side, shape) {
   const grp = new THREE.Group();
   const body = new THREE.Group();
   // (1.0) the picture is projected onto the smooth boot from 3 sides; Flow fades to a frosted heel
-  const upperMat = upperMaterial(shape === 'flow' ? { frost: true, f0: 0.015, f1: 0.07, slope: 0.5 } : {});
+  const upperMat = upperMaterial(shape === 'flow' ? { frost: true, f0: 0.05, f1: 0.1, slope: 0.32 } : {});
   upperMat.map = bootTexture(0x19c6d0, null, shape);
   const plateMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
   const studMat = new THREE.MeshStandardMaterial({ color: 0xf2b705, roughness: 0.35, metalness: 0.5, envMapIntensity: 0.6 });
@@ -822,8 +867,12 @@ function buildBoot(side, shape) {
     // and collar with a slanted edge, a wide band over the midfoot, and a short knit collar
     frostMat = upperMat;   // (the frosted heel is a fade in the upper's own material now)
     const rim = new THREE.Mesh(ringG(0.0034), accentMat); rim.position.y = CHT; cg.add(rim);
-    const tab = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.022, 0.004), accentMat);   // a flat heel tab
-    tab.position.set(0, CHT + 0.006, CR * 1.1 * C.sz + 0.002); tab.rotation.x = 0.2; cg.add(tab);
+    // a heel strap down the back (in the boot's deep shade), like the reference
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.013, 0.05, 0.005), darkMat);
+    strap.position.set(0, CHT - 0.016, CR * C.sz + 0.003); strap.rotation.x = -0.05; cg.add(strap);
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.0075, 0.0026, 4, 10, Math.PI), darkMat);
+    loop.position.set(0, CHT + 0.004, CR * C.sz + 0.003); cg.add(loop);
+    plateMat.map = knurlTexture(); plateMat.roughness = 0.75;
   }
 
   // gold studs (1.0: Knit = more, angled blades · Flow = round studs)
@@ -860,7 +909,7 @@ export function disposeBoot(grp) {
   const seen = new Set();
   grp.traverse((o) => {
     if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();   // (the smooth upper is shared by every boot of that shape)
-    for (const m of [].concat(o.material || [])) { if (!seen.has(m)) { seen.add(m); if (m.map && m.map !== grp.userData.upperMat.map) m.map.dispose(); m.dispose(); } }
+    for (const m of [].concat(o.material || [])) { if (!seen.has(m)) { seen.add(m); if (m.map && m.map !== grp.userData.upperMat.map && !m.map.userData.shared) m.map.dispose(); m.dispose(); } }
   });
   const u = grp.userData;
   if (u.upperMat.map) u.upperMat.map.dispose();
