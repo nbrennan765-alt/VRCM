@@ -317,7 +317,11 @@ export class Menu {
     }
     return this.mapImgs[key];
   }
-  go(screen) { if (screen === 'main' || screen === 'online') this.pickFor = ''; this.screen = screen; this.hover = -1; this.draw(); }
+  go(screen) {
+    if (screen === 'main' || screen === 'online') this.pickFor = '';
+    if (screen === 'name' && this.screen !== 'name') { this.kbCur = null; this.kbShift = (this.nameDraft || '') ? 0 : 1; this.kbTapT = 0; }   // (1.0) keyboard: cursor at the end, Shift on for the first letter
+    this.screen = screen; this.hover = -1; this.draw();
+  }
 
   // ---------- VR: lasers + trigger ----------
   update(input) {
@@ -1775,29 +1779,90 @@ export class Menu {
     }
 
     // ---------- change your name (on-screen keyboard) ----------
+    // (1.0) A FULL KEYBOARD like the Meta one: lower/upper case keys, Shift (tap twice = Caps Lock),
+    // a number row, - _ . keys, a wide Space bar, Backspace, ◀ ▶ to move the cursor, ✕ to clear,
+    // and a blue Done key. Room/friend/owner codes only take what they allow (and always in capitals).
     if (this.screen === 'name') {
-      const owner = this.kbMode === 'owner', code = this.kbMode === 'code', friend = this.kbMode === 'friend';
-      title(owner ? 'Owner code' : code ? 'Join a private room' : friend ? 'Add a friend' : 'Your name', owner ? 'Only the owner has this code' : code ? 'Type the 4-letter room code from your friend' : friend ? `Type your friend's ${st.friendLen || 6}-character friend code` : '2–16 letters or numbers · no swear words');
+      const owner = this.kbMode === 'owner', code = this.kbMode === 'code', friend = this.kbMode === 'friend', plain = !owner && !code && !friend;
+      title(owner ? 'Owner code' : code ? 'Join a private room' : friend ? 'Add a friend' : 'Your name', owner ? 'Only the owner has this code' : code ? 'Type the 4-letter room code from your friend' : friend ? `Type your friend's ${st.friendLen || 6}-character friend code` : '2–16 letters or numbers (and space . _ -) · no swear words');
       const draft = this.nameDraft || '';
-      g.fillStyle = 'rgba(255,255,255,0.12)'; round(g, 56, 168, CW - 112, 76, 16); g.fill();
-      text((owner ? draft.replace(/./g, '•') : draft) + '|', 80, 206, 40, '#fff', 'left', '800');
-      text(`${draft.length}/${code ? 4 : friend ? (st.friendLen || 6) : 16}`, CW - 80, 206, 22, '#93c5fd', 'right', '600');
-      const rows = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
-      const kw = 84, kh = 62, gap = 8;
-      rows.forEach((r, ri) => {
-        const x0 = (CW - (r.length * (kw + gap) - gap)) / 2;
-        [...r].forEach((ch, ci) => btn(ch, x0 + ci * (kw + gap), 262 + ri * (kh + gap), kw, kh, () => {
-          if (code) { if (/[A-Z]/.test(ch) && (this.nameDraft || '').length < 4) this.nameDraft = (this.nameDraft || '') + ch; this.nameMsg = ''; return; }
-          if (friend) { if ((this.nameDraft || '').length < (st.friendLen || 6)) this.nameDraft = (this.nameDraft || '') + ch; this.nameMsg = ''; return; }
-          if ((this.nameDraft || '').length < 16) this.nameDraft = (this.nameDraft || '') + (owner || !draft.length || draft.slice(-1) === ' ' ? ch : ch.toLowerCase());
-          this.nameMsg = '';
-        }, { size: 30 }));
+      const max = code ? 4 : friend ? (st.friendLen || 6) : owner ? 12 : 16;
+      const allowed = code ? /^[A-Z]$/ : friend || owner ? /^[A-Z0-9]$/ : /^[A-Za-z0-9 ._-]$/;
+      const caps = !plain || this.kbShift > 0;            // letters shown (and typed) as capitals?
+      let cur = Math.max(0, Math.min(draft.length, this.kbCur ?? draft.length));
+      const set = (d, c) => { this.nameDraft = d; this.kbCur = c; this.nameMsg = ''; };
+      const type = (ch) => {
+        if (!plain) ch = ch.toUpperCase();
+        else if (/[a-z]/i.test(ch)) ch = this.kbShift > 0 ? ch.toUpperCase() : ch.toLowerCase();
+        if (!allowed.test(ch)) { this.nameMsg = code ? 'Room codes are letters only' : 'You can\'t use that here'; this.nameMsgOk = false; return; }
+        if (draft.length >= max) { this.nameMsg = `${max} characters at most`; this.nameMsgOk = false; return; }
+        if (ch === ' ' && (cur === 0 || draft[cur - 1] === ' ' || draft[cur] === ' ')) return;   // no double spaces / leading space
+        set(draft.slice(0, cur) + ch + draft.slice(cur), cur + 1);
+        if (plain && this.kbShift === 1 && /[A-Za-z]/.test(ch)) this.kbShift = 0;          // one capital, then back to small
+        if (plain && ch === ' ' && this.kbShift === 0) this.kbShift = 1;                     // a new word starts with a capital
+      };
+      // the text box: what you typed, with the cursor where you are
+      g.fillStyle = 'rgba(2,6,23,0.55)'; round(g, 56, 160, CW - 112, 80, 18); g.fill();
+      g.strokeStyle = 'rgba(147,197,253,0.55)'; g.lineWidth = 2; round(g, 57, 161, CW - 114, 78, 17); g.stroke();
+      const shown = owner ? draft.replace(/./g, '•') : draft;
+      g.font = '800 40px sans-serif';
+      const before = shown.slice(0, cur), caretX = 84 + g.measureText(before).width;
+      if (shown) text(shown, 84, 200, 40, '#fff', 'left', '800');
+      else text(plain ? 'Type your name…' : 'Type the code…', 84, 200, 34, 'rgba(148,163,184,0.7)', 'left', '700');
+      g.fillStyle = '#38bdf8'; g.fillRect(caretX + 1, 176, 4, 48);                              // the cursor
+      text(`${draft.length}/${max}`, CW - 140, 200, 22, draft.length >= max ? '#fca5a5' : '#93c5fd', 'right', '700');
+      // a little round ✕ to clear it all
+      const keyItem = (x, y, w, h, fn) => { const i = this.items.length; this.items.push({ x, y, w, h, do: fn }); return i === this.hover; };
+      { const hv = keyItem(CW - 124, 172, 56, 56, () => set('', 0) || (this.kbShift = plain ? 1 : 0));
+        g.fillStyle = hv ? 'rgba(248,113,113,0.9)' : 'rgba(255,255,255,0.14)'; g.beginPath(); g.arc(CW - 96, 200, 22, 0, Math.PI * 2); g.fill();
+        text('✕', CW - 96, 201, 22, '#fff', 'center', '900'); }
+      // the keys (Meta-style: dark rounded keys, lighter special keys, a blue Done key)
+      const key = (label, x, y, w, h, fn, kind = 'k', on = false, size = 30) => {
+        const hv = keyItem(x, y, w, h, fn);
+        const c = kind === 'go' ? ['#60a5fa', '#2563eb'] : kind === 's' ? ['#4b5563', '#374151'] : ['#374151', '#1f2937'];
+        const gr = g.createLinearGradient(0, y, 0, y + h);
+        gr.addColorStop(0, hv ? '#93c5fd' : c[0]); gr.addColorStop(1, hv ? '#3b82f6' : c[1]);
+        if (hv) { g.shadowColor = 'rgba(147,197,253,0.7)'; g.shadowBlur = 18; }
+        g.fillStyle = 'rgba(0,0,0,0.45)'; round(g, x, y + 3, w, h, 12); g.fill();               // a little 3D edge underneath
+        g.fillStyle = gr; round(g, x, y, w, h, 12); g.fill(); g.shadowBlur = 0;
+        g.strokeStyle = on ? ACCENT : 'rgba(255,255,255,0.12)'; g.lineWidth = on ? 4 : 1.5; round(g, x + 1, y + 1, w - 2, h - 2, 11); g.stroke();
+        text(label, x + w / 2, y + h / 2 + 1, size, '#f8fafc', 'center', kind === 'k' ? '600' : '800');
+      };
+      const KW = 82, KH = 60, GP = 8, top = 258;
+      const rowAt = (n, i) => (CW - (n * KW + (n - 1) * GP)) / 2 + i * (KW + GP);
+      const ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+      ROWS.forEach((r, ri) => {
+        const y = top + ri * (KH + GP);
+        if (ri < 3) [...r].forEach((ch, ci) => { const L = caps ? ch.toUpperCase() : ch; key(L, rowAt(r.length, ci), y, KW, KH, () => type(ch), 'k', false, 30); });
+        else {
+          // ⇧ Shift · z x c v b n m · ⌫ Backspace
+          const x0 = rowAt(r.length, 0);
+          if (plain) key(this.kbShift === 2 ? '⇪' : '⇧', x0 - (KW * 1.5 + GP), y, KW * 1.5, KH, () => {
+            const now = performance.now();
+            if (this.kbShift === 2) this.kbShift = 0;
+            else if (this.kbShift === 1 && now - (this.kbTapT || 0) < 450) this.kbShift = 2;      // tap twice = Caps Lock
+            else this.kbShift = this.kbShift ? 0 : 1;
+            this.kbTapT = now;
+          }, 's', this.kbShift > 0, 30);
+          [...r].forEach((ch, ci) => key(caps ? ch.toUpperCase() : ch, x0 + ci * (KW + GP), y, KW, KH, () => type(ch), 'k', false, 30));
+          key('⌫', x0 + r.length * (KW + GP), y, KW * 1.5, KH, () => {
+            if (cur > 0) set(draft.slice(0, cur - 1) + draft.slice(cur), cur - 1);
+            if (plain && !this.nameDraft) this.kbShift = 1;
+          }, 's', false, 30);
+        }
       });
-      const y = 262 + 4 * (kh + gap);
-      if (!friend && !code) btn('Space', 200, y, 300, kh, () => { if (draft && !draft.endsWith(' ') && draft.length < 16) this.nameDraft = draft + ' '; }, { size: 26 });
-      btn('⌫ Delete', 520, y, 300, kh, () => { this.nameDraft = draft.slice(0, -1); this.nameMsg = ''; }, { size: 26 });
+      // bottom row: - _ · Space · . · ◀ ▶
+      const y4 = top + 4 * (KH + GP), SW = KW * 4 + GP * 3;
+      const items4 = plain ? [['-', KW, 'k'], ['_', KW, 'k'], ['space', SW, 'k'], ['.', KW, 'k'], ['◀', KW, 's'], ['▶', KW, 's']] : [['◀', KW, 's'], ['▶', KW, 's']];
+      const tw = items4.reduce((t, [, w]) => t + w, 0) + GP * (items4.length - 1);
+      let x4 = (CW - tw) / 2;
+      for (const [k, w, kind] of items4) {
+        const fn = k === '◀' ? () => { this.kbCur = Math.max(0, cur - 1); } : k === '▶' ? () => { this.kbCur = Math.min(draft.length, cur + 1); } : k === 'space' ? () => type(' ') : () => type(k);
+        key(k === 'space' ? 'space' : k, x4, y4, w, KH, fn, kind, false, k === 'space' ? 24 : 30);
+        x4 += w + GP;
+      }
       if (this.nameMsg) text(this.nameMsg, CW - 60, 104, 24, this.nameMsgOk ? '#86efac' : '#fca5a5', 'right', '800');
-      btn(friend ? 'Add' : owner || code ? 'Enter' : 'Save', CW - 56 - 260, CH - 96, 260, 68, () => {
+      const done = () => {
         if (friend) {
           const r = A.addFriend(this.nameDraft || '');
           if (r.ok) { this.kbMode = ''; this.go('friends'); } else { this.nameMsg = r.reason; this.nameMsgOk = false; this.draw(); }
@@ -1815,8 +1880,9 @@ export class Menu {
         }
         const res = A.setName(this.nameDraft || '');
         if (res.ok) { this.nameMsg = ''; this.go('custom'); } else { this.nameMsg = res.reason; this.nameMsgOk = false; }
-      }, { primary: true, size: 30 });
-      btn('‹ Cancel', 56, CH - 96, 220, 68, () => { const back = owner ? 'settings' : code ? 'online' : friend ? 'friends' : 'custom'; this.kbMode = ''; this.go(back); }, { size: 28 });
+      };
+      key(friend ? 'Add ✓' : owner || code ? 'Enter ✓' : 'Done ✓', CW - 56 - 240, CH - 92, 240, 64, done, 'go', false, 28);
+      btn('‹ Cancel', 56, CH - 92, 220, 64, () => { const back = owner ? 'settings' : code ? 'online' : friend ? 'friends' : 'custom'; this.kbMode = ''; this.go(back); }, { size: 28 });
     }
 
     // ---------- loading screen (shown when you enter VR) ----------
