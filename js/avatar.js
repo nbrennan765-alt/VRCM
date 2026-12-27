@@ -16,16 +16,18 @@
 // ============================================================
 import * as THREE from 'three';
 
-export const SKIN_DARK = 0x1a1c22;   // the mannequin's head, neck and legs (dark, like a balaclava)
+// (1.0) a bit lighter graphite grey (it was nearly black), more like a mannequin
+export const SKIN_DARK = 0x30343b;   // the mannequin's head, neck and legs
 const hex = (c) => '#' + new THREE.Color(c).getHexString();
 const lum = (c) => { const k = new THREE.Color(c); return 0.299 * k.r + 0.587 * k.g + 0.114 * k.b; };
 const V2 = (r, y) => new THREE.Vector2(r, y);
 
 // ---------- shapes (made once, shared by every player) ----------
 // T-shirt body: straight-ish, broad at the shoulders, rounded over the top to the collar
+// (1.0) broader shoulders and chest, slimmer waist — a sportier, more grown-up shape
 const TORSO_GEO = new THREE.LatheGeometry([
-  V2(0.158, 0.9), V2(0.16, 0.98), V2(0.163, 1.1), V2(0.172, 1.22), V2(0.186, 1.33), V2(0.196, 1.42),
-  V2(0.198, 1.48), V2(0.19, 1.53), V2(0.168, 1.565), V2(0.13, 1.592), V2(0.085, 1.61), V2(0.058, 1.618),
+  V2(0.162, 0.9), V2(0.163, 0.98), V2(0.166, 1.1), V2(0.18, 1.22), V2(0.198, 1.33), V2(0.212, 1.42),
+  V2(0.214, 1.48), V2(0.205, 1.53), V2(0.18, 1.565), V2(0.138, 1.592), V2(0.09, 1.61), V2(0.06, 1.618),
 ], 44);
 // shorts: round the hips (the legs of the shorts come with the legs)
 // (1.0) the outline goes bottom → top so the outside of the shorts faces OUT (it was inside out, so from
@@ -33,20 +35,21 @@ const TORSO_GEO = new THREE.LatheGeometry([
 const SHORTS_GEO = new THREE.LatheGeometry([V2(0.166, 0.78), V2(0.172, 0.82), V2(0.166, 0.872), V2(0.14, 0.893), V2(0.128, 0.93), V2(0.12, 1.0)], 36);   // (the top tucks inside the shirt)
 const SHORTS_CAP_GEO = new THREE.CircleGeometry(0.166, 36); SHORTS_CAP_GEO.rotateX(Math.PI / 2); SHORTS_CAP_GEO.translate(0, 0.78, 0);   // closes the bottom (seen from below)
 // the two legs of the shorts (the legs themselves float under them, like VRFS)
-const SHORTS_LEG_GEO = new THREE.CylinderGeometry(0.082, 0.09, 0.17, 20);
-const LEG_HOLE_GEO = new THREE.CircleGeometry(0.084, 20); LEG_HOLE_GEO.rotateX(Math.PI / 2); LEG_HOLE_GEO.translate(0, -0.084, 0);
+// (1.0) longer, baggier shorts (down toward the knee)
+const SHORTS_LEG_GEO = new THREE.CylinderGeometry(0.084, 0.096, 0.25, 20);
+const LEG_HOLE_GEO = new THREE.CircleGeometry(0.09, 20); LEG_HOLE_GEO.rotateX(Math.PI / 2); LEG_HOLE_GEO.translate(0, -0.124, 0);
 // short sleeve: an open tube a bit wider at the bottom (DoubleSide so you see the inside of the sleeve)
-const SLEEVE_GEO = new THREE.CylinderGeometry(0.066, 0.078, 0.2, 22, 1, true);
+const SLEEVE_GEO = new THREE.CylinderGeometry(0.07, 0.083, 0.2, 22, 1, true);
 SLEEVE_GEO.translate(0, -0.1, 0);                 // top of the sleeve at the shoulder
-const HOLE_GEO = new THREE.CircleGeometry(0.074, 22);   // the dark opening at the end of a sleeve
+const HOLE_GEO = new THREE.CircleGeometry(0.079, 22);   // the dark opening at the end of a sleeve
 HOLE_GEO.rotateX(Math.PI / 2); HOLE_GEO.translate(0, -0.19, 0);
-const TRIM_GEO = new THREE.TorusGeometry(0.077, 0.006, 6, 24);
+const TRIM_GEO = new THREE.TorusGeometry(0.082, 0.006, 6, 24);
 TRIM_GEO.rotateX(Math.PI / 2); TRIM_GEO.translate(0, -0.196, 0);
 const COLLAR_GEO = new THREE.TorusGeometry(0.06, 0.011, 8, 28);
-const NECK_GEO = new THREE.CylinderGeometry(0.048, 0.054, 0.13, 18);
-// head: a smooth egg, narrower at the jaw (like a balaclava)
-const HEAD_R = 0.104, HEAD_H = 0.125;
-const HEAD_LOW = 0.108;   // (the chin half is a bit shorter than the top half)
+const NECK_GEO = new THREE.CylinderGeometry(0.05, 0.058, 0.14, 18);
+// head: a smooth egg, narrower at the jaw (1.0: a little taller and slimmer, more like a real head)
+const HEAD_R = 0.097, HEAD_H = 0.13;
+const HEAD_LOW = 0.114;   // (the chin half is a bit shorter than the top half)
 const headR = (y) => { const k = Math.max(-1, Math.min(1, y / (y < 0 ? HEAD_LOW : HEAD_H))); return Math.sqrt(1 - k * k) * HEAD_R * (1 - 0.1 * Math.max(0, -k)); };   // (narrower toward the chin)
 const HEAD_GEO = (() => {
   const pts = []; for (let i = 0; i <= 24; i++) { const c = -Math.cos(Math.PI * i / 24), y = c * (c < 0 ? HEAD_LOW : HEAD_H); pts.push(V2(Math.max(headR(y), 0.0001), y)); }
@@ -65,12 +68,13 @@ function band(y0, y1, out, wrap, bulge = 0, segs = 36) {
   g.computeVertexNormals();
   return g;
 }
-const LENS_GEO = band(-0.022, 0.058, 0.012, 2.4, 0.06);
-const FRAME_TOP_GEO = band(0.056, 0.068, 0.013, 2.48, 0.03);
-const FRAME_BOT_GEO = band(-0.03, -0.019, 0.013, 2.48, 0.03);
-const STRAP_GEO = band(0.004, 0.036, 0.004, Math.PI * 2 - 2.3, 0, 30);
+// (1.0) a SLIM visor band over the eyes (it was big goggles) — still VRCM's cyan → violet with a yellow clip
+const LENS_GEO = band(-0.004, 0.034, 0.008, 2.3, 0.04);
+const FRAME_TOP_GEO = band(0.033, 0.04, 0.009, 2.36, 0.02);
+const FRAME_BOT_GEO = band(-0.01, -0.003, 0.009, 2.36, 0.02);
+const STRAP_GEO = band(0.004, 0.026, 0.003, Math.PI * 2 - 2.2, 0, 30);
 STRAP_GEO.rotateY(Math.PI);                         // round the BACK of the head
-const CLIP_GEO = new THREE.BoxGeometry(0.012, 0.03, 0.03);
+const CLIP_GEO = new THREE.BoxGeometry(0.01, 0.024, 0.026);
 
 // ---------- materials ----------
 const SKIN_MAT = new THREE.MeshStandardMaterial({ color: SKIN_DARK, roughness: 0.5, metalness: 0.05, envMapIntensity: 0.7 });
@@ -140,30 +144,30 @@ export function buildOnlineAvatar(kit, opts = {}) {
   const shortsMat = new THREE.MeshStandardMaterial({ color: kit.shorts, roughness: 0.66, envMapIntensity: 0.35 });
   const own = [shirtTex, shirtMat, sleeveMat, trimMat, shortsMat];
 
-  const torso = new THREE.Mesh(TORSO_GEO, shirtMat); torso.scale.z = 0.62; root.add(torso);
+  const torso = new THREE.Mesh(TORSO_GEO, shirtMat); torso.scale.z = 0.66; root.add(torso);
   const shorts = new THREE.Mesh(SHORTS_GEO, shortsMat); shorts.scale.z = 0.64; root.add(shorts);
   const cap = new THREE.Mesh(SHORTS_CAP_GEO, shortsMat); cap.scale.z = 0.64; root.add(cap);
   for (const s of [1, -1]) {
-    const leg = new THREE.Mesh(SHORTS_LEG_GEO, shortsMat); leg.position.set(s * 0.092, 0.75, 0); leg.rotation.z = s * 0.06; root.add(leg);
+    const leg = new THREE.Mesh(SHORTS_LEG_GEO, shortsMat); leg.position.set(s * 0.094, 0.71, 0); leg.rotation.z = s * 0.06; root.add(leg);
     const hole = new THREE.Mesh(LEG_HOLE_GEO, DARK_MAT); hole.position.copy(leg.position); hole.rotation.z = leg.rotation.z; root.add(hole);
   }
   // short sleeves, hanging a little out from the shoulders — no arms inside
   for (const s of [1, -1]) {
-    const sl = new THREE.Group(); sl.position.set(s * 0.165, 1.5, -0.005); sl.rotation.z = s * 0.38; sl.scale.z = 0.92;
+    const sl = new THREE.Group(); sl.position.set(s * 0.18, 1.5, -0.005); sl.rotation.z = s * 0.36; sl.scale.z = 0.92;
     sl.add(new THREE.Mesh(SLEEVE_GEO, sleeveMat), new THREE.Mesh(HOLE_GEO, DARK_MAT), new THREE.Mesh(TRIM_GEO, trimMat));
     root.add(sl);
   }
   const collar = new THREE.Mesh(COLLAR_GEO, trimMat); collar.rotation.x = Math.PI / 2; collar.position.y = 1.612; collar.scale.set(1, 0.78, 1); root.add(collar);
-  const neck = new THREE.Mesh(NECK_GEO, SKIN_MAT); neck.position.y = 1.665; root.add(neck);
+  const neck = new THREE.Mesh(NECK_GEO, SKIN_MAT); neck.position.y = 1.668; root.add(neck);
 
   // the head turns on its own (remote.js points it where the player looks)
   const head = new THREE.Group(); head.position.y = 1.77; root.add(head);
-  head.add(new THREE.Mesh(HEAD_GEO, SKIN_MAT));
+  const skull = new THREE.Mesh(HEAD_GEO, SKIN_MAT); skull.scale.x = 0.94; head.add(skull);   // (a bit narrower side to side)
   head.add(new THREE.Mesh(LENS_GEO, LENS_MAT), new THREE.Mesh(FRAME_TOP_GEO, FRAME_MAT), new THREE.Mesh(FRAME_BOT_GEO, FRAME_MAT), new THREE.Mesh(STRAP_GEO, FRAME_MAT));
   for (const s of [1, -1]) { const clip = new THREE.Mesh(CLIP_GEO, CLIP_MAT); clip.position.set(s * (headR(0.02) + 0.011), 0.02, -0.03); head.add(clip); }
   // anchors for cosmetics
-  const face = new THREE.Group(); face.position.set(0, 0.0, 0.108); head.add(face);
-  const hatAt = new THREE.Group(); hatAt.position.set(0, 0.088, -0.006); head.add(hatAt);   // (sits above the goggles)
+  const face = new THREE.Group(); face.position.set(0, 0.0, 0.102); head.add(face);
+  const hatAt = new THREE.Group(); hatAt.position.set(0, 0.084, -0.006); head.add(hatAt);   // (sits above the visor)
   if (opts.hat) { opts.hat.scale.setScalar(1.1); hatAt.add(opts.hat); }
 
   root.userData = { head, face, hatAt, own };

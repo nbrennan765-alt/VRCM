@@ -29,6 +29,7 @@ const SOCK_COLS = [0x17181c, 0x5b2bb5, 0x2d2f34, 0xf1f5f9, 0xb91c1c, 0x1d4ed8, 0
 const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 const FLIP = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI);
 const t1 = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
+const SHORTS_BOTTOM = 0.6;   // (1.0) a standing player's floating leg stops here (just under their shorts)
 const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 
 // name over their head, their player ID under it, and their BADGE (0.7: owner / content creator) in between
@@ -75,6 +76,7 @@ export class RemotePlayer {
     this.scene = scene; this.id = id;
     this.group = new THREE.Group(); scene.add(this.group);
     this.buf = [];                       // [{ t, pose }]
+    this.reach = 0; this.reachLR = { left: 0.6, right: 0.6 };   // (1.0) how long their floating legs are
     this.lookKey = '';
     this.body = null; this.boots = null; this.legs = null; this.tag = null;
     this.pose = { h: new THREE.Vector3(0, 1.6, 0), q: new THREE.Quaternion(), y: 0,
@@ -84,7 +86,8 @@ export class RemotePlayer {
 
   // look: { name, pid, boot, bootDesign, sock, hat }, kit: ONLINE_KITS[n] / PRACTICE_KIT
   setLook(look = {}, kit = PRACTICE_KIT) {
-    const key = JSON.stringify([look.name, look.pid, look.nb, look.boot, look.bootDesign, look.sock, look.hat, kit.name, look.ovr, look.bd]);
+    this.reach = Number.isFinite(+look.reach) ? +look.reach : 0;
+    const key = JSON.stringify([look.name, look.pid, look.nb, look.boot, look.bootDesign, look.bootShape, look.sock, look.hat, kit.name, look.ovr, look.bd]);
     if (key === this.lookKey) return;
     this.lookKey = key;
     this.clear();
@@ -94,7 +97,7 @@ export class RemotePlayer {
     this.group.add(this.body);
     // boots: same model as yours, in their colour / Store design
     const design = look.bootDesign ? bootDesignById(look.bootDesign) : null;
-    this.boots = { left: makeBoot('left'), right: makeBoot('right') };
+    this.boots = { left: makeBoot('left', look.bootShape), right: makeBoot('right', look.bootShape) };   // (1.0) their boot shape
     for (const b of Object.values(this.boots)) {
       paintBoot(b, design ? design.upper : BOOT_COLS[look.boot ?? 0] ?? BOOT_COLS[0], design || {});
       b.userData.glow.visible = false; this.group.add(b);
@@ -168,9 +171,19 @@ export class RemotePlayer {
     const ankles = {}, ups = {};
     for (const [side, s] of [['left', 'l'], ['right', 'r']]) {
       ankles[side] = t1.copy(ANKLE).applyQuaternion(P[s].q).add(P[s].p).clone();
-      ups[side] = new THREE.Vector3(0, 1, 0).applyQuaternion(P[s].q).applyAxisAngle(new THREE.Vector3(1, 0, 0).applyQuaternion(P[s].q), 0.22);
+      ups[side] = new THREE.Vector3(0, 1, 0).applyQuaternion(P[s].q);   // (1.0) straight up the boot to their hand
     }
-    this.legs.update(hips, ankles, ups, new THREE.Vector3(fx, 0, fz), S);
+    // (1.0) their legs reach up to where their controllers are (sent in their look; else from their height)
+    const rc = this.reach > 0.3 && this.reach < 0.95 ? this.reach : 0.4 * (P.s || 1.6);
+    // …but a leg that would poke up into their shorts/shirt (standing still) stops at the bottom of the shorts
+    for (const side of ['left', 'right']) {
+      const a = ankles[side], u = ups[side];
+      let L = rc;
+      const tx = a.x + u.x * L, ty = a.y + u.y * L, tz = a.z + u.z * L;
+      if (ty > SHORTS_BOTTOM && u.y > 0.3 && Math.hypot(tx - P.h.x, tz - P.h.z) < 0.26) L = Math.max(0.2, (SHORTS_BOTTOM - a.y) / u.y);
+      this.reachLR[side] = L / 0.94;   // (legrig draws 94 % of this)
+    }
+    this.legs.update(hips, ankles, ups, new THREE.Vector3(fx, 0, fz), S, this.reachLR);
     const lift = this.tag.userData.lift || 0;
     this.tag.position.set(P.h.x, P.h.y + 0.42 + lift, P.h.z);
     if (this.talk) this.talk.position.set(P.h.x, P.h.y + 0.6 + lift * 2, P.h.z);

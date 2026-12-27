@@ -8,14 +8,14 @@
 // NOT (no invisible hitboxes).
 // ============================================================
 import * as THREE from 'three';
-import { ANKLE } from './feet.js';
+import { ANKLE, legReach } from './feet.js';
 import { LegRig, legSizes } from './legrig.js';
 
 const hips = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const ankles = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const ups = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const fwd = new THREE.Vector3(), rgt = new THREE.Vector3(), pelvis = new THREE.Vector3(), tmp = new THREE.Vector3();
-const BACK_TILT = 0.22;
+const reach = { left: 0.6, right: 0.6 };
 
 export class Legs {
   constructor(scene) {
@@ -30,7 +30,8 @@ export class Legs {
   setSkin(hex) { this.rig.setColors({ skin: hex }); }
 
   // headWorld: your head; bodyYaw: way your body faces; height: standing eye height; feet: boots
-  update(headWorld, bodyYaw, height, feet) {
+  // calib: calibration (1.0: the leg is drawn up to your hand, where the controller is)
+  update(headWorld, bodyYaw, height, feet, calib = null) {
     const show = this.visible && feet.left.visible && feet.right.visible;
     this.group.visible = show;
     feet.left.hasShin = feet.right.hasShin = show;
@@ -44,11 +45,14 @@ export class Legs {
     for (const side of ['left', 'right']) {
       const f = feet[side];
       ankles[side].copy(ANKLE).applyQuaternion(f.q).add(f.pos);
-      ups[side].set(0, 1, 0).applyQuaternion(f.q).applyAxisAngle(tmp.set(1, 0, 0).applyQuaternion(f.q), BACK_TILT);
+      // (1.0) the leg goes STRAIGHT up the boot to your hand (it used to lean back a little and stop short,
+      // so it looked like it turned round the top of the boot instead of round your hand)
+      ups[side].set(0, 1, 0).applyQuaternion(f.q);
+      reach[side] = calib ? legReach(calib, side) : 0.4 * height;
     }
     hips.left.copy(pelvis).addScaledVector(rgt, -S.hipW);
     hips.right.copy(pelvis).addScaledVector(rgt, S.hipW);
-    this.rig.update(hips, ankles, ups, fwd, S);
+    this.rig.update(hips, ankles, ups, fwd, S, reach);
     // shin collider (sock part only): from just above the boot collar up the shin
     for (const side of ['left', 'right']) {
       const f = feet[side], d = this.rig.shinDir[side], L = this.rig.shinLen[side];

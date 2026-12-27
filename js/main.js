@@ -10,7 +10,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CONFIG, inOwnBox } from './config.js';
 import { buildWorld, disposeWorld, mapAvailable, MAPS, mirrorOnly } from './world.js';
 import { Ball, BALLS, ballById, makeBallTexture } from './ball.js';
-import { Foot, footTarget, yawQuat } from './feet.js';
+import { Foot, footTarget, yawQuat, legReach, BOOT_SHAPES } from './feet.js';
 import { XRInput, BTN } from './input.js';
 import { Locomotion } from './locomotion.js';
 import { Calibration } from './calibration.js';
@@ -261,7 +261,7 @@ function applyPrefs() {
   sound.crowd(prefs.sound && G_mode() !== 'menu' ? world.crowd : 0);
   // boots: a design you bought in the Store, or one of the free colours
   const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
-  for (const f of Object.values(feet)) { if (design) f.setColor(design.upper, design); else f.setColor(BOOT_COLOURS[prefs.boot][1]); }
+  for (const f of Object.values(feet)) { f.setShape(prefs.bootShape || 'classic'); if (design) f.setColor(design.upper, design); else f.setColor(BOOT_COLOURS[prefs.boot][1]); }   // (1.0) + boot shape
   // (0.8) goalkeeper gloves in the design you picked in the Store
   const gl = prefs.owned.gloves.includes(prefs.glove) ? prefs.glove : 'classic';
   if (gloves.designId !== gl) { gloves.setDesign(gloveById(gl)); gloves.designId = gl; }
@@ -288,7 +288,7 @@ const menu = new Menu(scene, {
     mapId: world.id, mapName: mapLabel(world.id),
     ball: prefs.ball, balls: [...BALLS, ...SHOP_BALLS.filter((b) => prefs.owned.balls.includes(b.id))], teams: TEAMS, name: prefs.name,
     coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, badge: badgeFor(prefs.owner ? OWNER_ID : prefs.playerId, prefs.badgePick), badgeOn: prefs.showBadge !== false,
-    gift: prefs.giftShow && prefs.giftShow.length ? giftById(prefs.giftShow[0]) : null, idIndex: indexFromId, bootDesign: prefs.bootDesign, hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, shopGloves: SHOP_GLOVES, glove: prefs.glove, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON, coinPacks: billing.ready ? billing.packs() : [],
+    gift: prefs.giftShow && prefs.giftShow.length ? giftById(prefs.giftShow[0]) : null, idIndex: indexFromId, bootDesign: prefs.bootDesign, bootShape: prefs.bootShape || 'classic', hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, shopGloves: SHOP_GLOVES, glove: prefs.glove, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON, coinPacks: billing.ready ? billing.packs() : [],
     levels: DIFFICULTY,
     loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
@@ -313,6 +313,7 @@ const menu = new Menu(scene, {
   setMap: (id) => { if (online.active) online.leave(false); loadMap(id); placeForRole(); menuReopen(); },
   setRole: (r) => { prefs.role = r; savePrefs(); applyPrefs(); },
   setBoot: (i) => { prefs.boot = i; prefs.bootDesign = null; savePrefs(); applyPrefs(); },
+  setBootShape: (sh) => { prefs.bootShape = BOOT_SHAPES.includes(sh) ? sh : 'classic'; savePrefs(); applyPrefs(); },   // (1.0) Locker: Classic · Knit · Flow
   // owner code (typed on the keyboard) → you're A-0: every item, now and in future, is yours
   claimOwner: (code) => checkOwnerCode(code).then((ok) => {
     if (ok) { prefs.owner = true; giveOwnerEverything(); savePrefs(); applyPrefs(); }
@@ -478,7 +479,8 @@ var online = new Online({
   voice,
   scene, get ball() { return ball; }, get feet() { return feet; },
   me: () => ({ name: prefs.name || 'Player', pid: prefs.owner ? OWNER_ID : (prefs.playerId || ''), nb: prefs.showBadge === false, ovr: ratings.overall(), bd: prefs.owner ? (prefs.badgePick || 'owner') : undefined,
-    look: { boot: prefs.boot, bootDesign: prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? prefs.bootDesign : null, sock: prefs.sock, hat: prefs.hat && prefs.owned.hats.includes(prefs.hat) ? prefs.hat : null } }),
+    look: { boot: prefs.boot, bootDesign: prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? prefs.bootDesign : null, sock: prefs.sock, hat: prefs.hat && prefs.owned.hats.includes(prefs.hat) ? prefs.hat : null,
+      bootShape: prefs.bootShape || 'classic', reach: +legReach(calib.data, 'right').toFixed(2) } }),   // (1.0) boot shape + how long your legs are
   head: (out) => { rig.updateMatrixWorld(true); return camera.getWorldPosition(out); },
   headQuat: (out) => camera.getWorldQuaternion(out),
   bodyYaw: () => G.bodyYaw,
@@ -606,7 +608,8 @@ var avatar; // (var without a value: hoisted, so the mirror can be set up early)
 function myLook() {
   return { name: prefs.name || 'Player', pid: '', boot: prefs.boot, sock: prefs.sock,
     bootDesign: prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? prefs.bootDesign : null,
-    hat: prefs.hat && prefs.owned.hats.includes(prefs.hat) ? prefs.hat : null };
+    hat: prefs.hat && prefs.owned.hats.includes(prefs.hat) ? prefs.hat : null,
+    bootShape: prefs.bootShape || 'classic', reach: +legReach(calib.data, 'right').toFixed(2) };
 }
 function buildAvatar() {
   if (avatar) { avatar.dispose(); (avatar.mirrorMats || []).forEach((m) => m.dispose()); avatar = null; }
@@ -992,7 +995,7 @@ function frame(dt, cam = camera, draw = true) {
   if (G.mode !== 'menu') {
     // standing height: from calibration in VR, 1.7 m in test mode
     const h = G.mode === 'vr' ? (calib.data.headY || Math.max(1.4, camera.position.y)) : 1.7;
-    legs.update(headWorld, G.bodyYaw, h, feet);
+    legs.update(headWorld, G.bodyYaw, h, feet, G.mode === 'vr' ? calib.data : null);
   }
   // holding the trophy in VR: your controllers are your hands, so hide the boots and legs
   if (G.ceremony && G.mode === 'vr' && (G.ceremony.state === 'held' || G.ceremony.state === 'lifted')) {

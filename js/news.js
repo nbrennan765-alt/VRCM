@@ -10,6 +10,9 @@ export const NEWS = [
   {
     title: 'Version 1.0',
     items: [
+      'BOOT SHAPES: pick Classic, Knit or Flow in your Locker (SHAPE, next to Boots) · Knit = a slim speed boot with a tall knit sock collar · Flow = a rounder laceless boot with a frosted heel · every shape plays the same · other players see your shape',
+      'NEW PLAYER LOOK (online and in the mirror): grey mannequin skin, a real head shape with a slim visor, broader shoulders and longer shorts',
+      'BETTER LEGS: longer legs that look and move more like real legs',
       'FIXED: the box round players\' names (you saw it most behind a keeper in goal) · the crowd and net behind a name don\'t disappear any more',
       'FIXED: the ball bouncing when you dribble · it stays on the grass now, even with your boot low · flicks and keepy-ups still work',
       'CAREER IS HARDER: upgrade points now only come from +1 a goal · +1 an assist · a clean sheet (+3 for defenders, +5 for goalkeepers) · no more points just for playing or winning',

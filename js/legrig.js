@@ -144,7 +144,8 @@ export class LegRig {
   // The lower leg (boot + sock + knee) belongs to the BOOT, not the body: you can lift a boot
   // over your head and the leg goes with it. Near the ground the shin leans toward where a
   // real knee would be; up high or far away it simply carries on up the boot.
-  update(hips, ankles, bootUp, fwd, sizes) {
+  // reach (first person / online, 1.0): { left, right } how long the floating leg is (up to the hand)
+  update(hips, ankles, bootUp, fwd, sizes, reach = null) {
     const { thigh: L1, shin: L2 } = sizes;
     for (const side of ['left', 'right']) {
       const P = this.parts[side], hip = hips[side], ankle = ankles[side], knee = this.knee[side];
@@ -166,7 +167,7 @@ export class LegRig {
       if (this.firstPerson) {
         // your view (like VRFS / Kickoff): the WHOLE lower leg, ankle to knee (~45 cm, from your
         // height), a bit thicker, ending in a solid round top
-        const SL = Math.max(0.42, L2 * 1.08);
+        const SL = reach ? THREE.MathUtils.clamp(reach[side] * 0.94, 0.42, 0.82) : Math.max(0.42, L2 * 1.08);   // (1.0) up to the hand
         P.sock.scale.set(1.12, SL / L2, 1.12);   // (rounds off at the top — no lid, nothing see-through)
         continue;
       }

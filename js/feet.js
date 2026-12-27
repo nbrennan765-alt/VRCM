@@ -66,6 +66,7 @@ export class Foot {
     this.power = false;   // power-kick stance (trigger held near the ball)
     this.cool = 0;
     this.visible = true;
+    this.scene = scene; this.shape = 'classic'; this.paint = [0x19c6d0, {}];
     this.mesh = makeBoot(side);
     scene.add(this.mesh, this.mesh.userData.glow); // glow ring stays flat on the floor
     this.shadow = new THREE.Mesh(
@@ -327,7 +328,21 @@ export class Foot {
 
   // Boot design. Each part can be set, ready for a boot shop:
   //   upper (main colour), accent (side flash + pull tab), panel (laces panel + heel), plate (sole)
-  setColor(hex, design = {}) { paintBoot(this.mesh, hex, design); }
+  setColor(hex, design = {}) { this.paint = [hex, design]; paintBoot(this.mesh, hex, design); }
+  // (1.0) BOOT SHAPE (Locker): Classic, Knit or Flow — only the look changes, the hitbox is the same
+  setShape(shape) {
+    shape = BOOT_SHAPES.includes(shape) ? shape : 'classic';
+    if (shape === this.shape) return;
+    this.shape = shape;
+    const old = this.mesh, glow = old.userData.glow;
+    this.scene.remove(old, glow);
+    disposeBoot(old);
+    this.mesh = makeBoot(this.side, shape);
+    this.mesh.visible = old.visible;
+    this.scene.add(this.mesh, this.mesh.userData.glow);
+    paintBoot(this.mesh, this.paint[0], this.paint[1]);
+    this.sync();
+  }
 
   sync() {
     this.mesh.visible = this.visible;
@@ -355,6 +370,9 @@ export class Foot {
 // your ANKLE (where the sock goes into the boot), and the boot hangs off the ankle. So when you twist
 // or tilt the controller the boot turns round your ankle, like a real foot — not round the middle of the boot.
 const LEG = new THREE.Vector3(), ANK = new THREE.Vector3();
+// (1.0) how far up the leg your controller is (ankle → hand): the leg is drawn this long, so it reaches
+// your hand and turns round it — like VRFS, where the controller is IN the leg
+export function legReach(calib, side) { return Math.max(0.2, calib.restY[side] - F.radius + (calib.heightTrim || 0)) - ANKLE.y; }
 export function footTarget(out, ctrlWorld, legQ, calib, side) {
   const len = Math.max(0.2, calib.restY[side] - F.radius + (calib.heightTrim || 0));   // controller → boot, set by calibration
   LEG.set(0, -(len - ANKLE.y), 0).applyQuaternion(legQ);   // "down the leg" to the ankle, turned with the controller
@@ -546,12 +564,44 @@ function bootHeight(t) {
   if (t > 0.93) h *= 0.6 + 0.4 * Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2)));
   return Math.max(h, 0.001);
 }
+// (1.0) BOOT SHAPES. The hitbox always uses the Classic shape above (bootParts), so every shape plays
+// the same — only the look changes.
+//   knit: a slim speed boot — lower, longer toe, laceless knit upper, tall knit sock collar
+//   flow: a rounder, fuller laceless boot — two-tone (frosted heel), wide midfoot band, short collar
+export const BOOT_SHAPES = ['classic', 'knit', 'flow'];
+function knitHalfW(t) {
+  let w = 0.028 + 0.016 * sstep(0.05, 0.34, t) - 0.009 * sstep(0.55, 0.95, t);
+  if (t < 0.2) w *= Math.pow(Math.max(0, 1 - Math.pow(1 - t / 0.2, 2)), 0.62);     // longer, slimmer toe
+  if (t > 0.93) w *= Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2)));
+  return Math.max(w, 0.0005);
+}
+function knitHeight(t) {
+  let h = 0.021 + 0.029 * sstep(0.12, 0.55, t) + 0.028 * sstep(0.55, 0.88, t) + 0.016 * sstep(0.58, 0.86, t);   // low toe, up to a high ankle (meets the collar)
+  if (t < 0.17) h *= 0.3 + 0.7 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.17, 2)));
+  if (t > 0.93) h *= 0.6 + 0.4 * Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2)));
+  return Math.max(h, 0.001);
+}
+function flowHalfW(t) {
+  let w = 0.032 + 0.014 * sstep(0.02, 0.28, t) - 0.008 * sstep(0.55, 0.95, t);
+  if (t < 0.11) w *= Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.11, 2)));          // short, round toe
+  if (t > 0.93) w *= Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2)));
+  return Math.max(w, 0.0005);
+}
+function flowHeight(t) {
+  let h = 0.03 + 0.027 * sstep(0.06, 0.48, t) + 0.021 * sstep(0.5, 0.85, t);          // a fuller toe box
+  if (t < 0.11) h *= 0.45 + 0.55 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.11, 2)));
+  if (t > 0.93) h *= 0.6 + 0.4 * Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2)));
+  return Math.max(h, 0.001);
+}
+const PROFILES = { classic: { w: bootHalfW, h: bootHeight }, knit: { w: knitHalfW, h: knitHeight }, flow: { w: flowHalfW, h: flowHeight } };
+let PROF = PROFILES.classic;   // the shape being built right now (makeBoot sets it)
+
 // (1.0) the INSIDE of the boot (the side you curl it with) curves in a tiny bit round the ball
 const INSIDE_CURL = 0.0026;
 const insideCurl = (t) => INSIDE_CURL * sstep(0.3, 0.5, t) * (1 - sstep(0.66, 0.86, t));
 function bootSurf(t, a, off, mirror) {
   const c = Math.cos(a), sn = Math.max(0, Math.sin(a)), ins = c * mirror < 0 ? insideCurl(t) * Math.pow(Math.abs(c), 0.5) : 0;
-  const w = bootHalfW(t) - ins + off, h = bootHeight(t) + off;
+  const w = PROF.w(t) - ins + off, h = PROF.h(t) + off;
   const tz = 0.004 * Math.sin(t * Math.PI) * mirror; // slight curve toward the big toe
   return [w * Math.sign(c) * Math.pow(Math.abs(c), 0.55) + tz, h * Math.pow(sn, 0.75), -BOOT_LEN / 2 + t * BOOT_LEN];
 }
@@ -578,7 +628,7 @@ function bootPatch(t0, t1, aOf, off, mirror, nt = 24, na = 8) {
 // Cross-section loft for the boot upper.
 function bootUpperGeometry(mirror) {
   const ST = 44, RS = 26, LEN = BOOT_LEN;
-  const halfW = bootHalfW, height = bootHeight;
+  const halfW = PROF.w, height = PROF.h;
   const pos = [], uv = [], idx = [];
   for (let i = 0; i <= ST; i++) {
     const t = i / ST;
@@ -633,6 +683,7 @@ export function paintBoot(mesh, hex, design = {}) {
   u.accentMat.color.set(design.accent ?? (light ? 0x111827 : 0xffffff));
   u.darkMat.color.set(design.panel ?? base.clone().multiplyScalar(light ? 0.75 : 0.55));
   u.plateMat.color.set(design.plate ?? 0x0f172a);
+  if (u.frostMat) u.frostMat.color.set(0xffffff).lerp(base, 0.1);   // (1.0) Flow: a frosted heel with a hint of the colour
   paintExtras(u, design);
 }
 
@@ -648,7 +699,12 @@ export function bootModel(design) {
   return grp;
 }
 
-export function makeBoot(side) {
+export function makeBoot(side, shape = 'classic') {
+  shape = BOOT_SHAPES.includes(shape) ? shape : 'classic';
+  PROF = PROFILES[shape];
+  try { return buildBoot(side, shape); } finally { PROF = PROFILES.classic; }
+}
+function buildBoot(side, shape) {
   // (1.0) original VRCM speed boot: rounded upper with laces, a tall knitted sock collar the sock goes
   // into (coloured rim + front and back pull loops), the inside curved in a tiny bit, dark soleplate + gold studs.
   const grp = new THREE.Group();
@@ -690,7 +746,10 @@ export function makeBoot(side) {
   const det = new THREE.Group(); det.position.y = uy; body.add(det);
   const accentMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, envMapIntensity: 0.4, side: THREE.DoubleSide });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x0e7f86, roughness: 0.6, envMapIntensity: 0.3, side: THREE.DoubleSide });
-  const laceMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7, side: THREE.DoubleSide });
+  const T = Math.PI / 2;
+  let laceMat = null, collarMat = null, frostMat = null;
+  if (shape === 'classic') {
+  laceMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7, side: THREE.DoubleSide });
   const T = Math.PI / 2;
   // lace panel / tongue down the middle of the instep
   det.add(new THREE.Mesh(bootPatch(0.3, 0.66, (t, k) => T - 0.42 + 0.84 * k, 0.0015, mirror, 20, 6), darkMat));
@@ -718,7 +777,7 @@ export function makeBoot(side) {
   const colG = new THREE.CylinderGeometry(CR, CB, CH, 24, 1, true);
   colG.scale(0.9, 1, 1.1);                                     // an oval opening, like a real sock collar
   shadeBoot(colG);
-  const collarMat = new THREE.MeshStandardMaterial({ map: upperMat.map, vertexColors: true, roughness: 0.55, metalness: 0.0, envMapIntensity: 0.3, side: THREE.DoubleSide });
+  collarMat = new THREE.MeshStandardMaterial({ map: upperMat.map, vertexColors: true, roughness: 0.55, metalness: 0.0, envMapIntensity: 0.3, side: THREE.DoubleSide });
   const cg = new THREE.Group(); cg.position.set(0, y0 + 0.011 + 0.077, 0.082); cg.rotation.x = 0.2; body.add(cg);
   cg.add(new THREE.Mesh(colG, collarMat));
   const inside = new THREE.Mesh(new THREE.CircleGeometry(CR * 0.97, 24).rotateX(-Math.PI / 2).scale(0.9, 1, 1.1), plateMat);   // dark inside the opening
@@ -730,14 +789,62 @@ export function makeBoot(side) {
     const tab = new THREE.Mesh(loopG, accentMat);
     tab.position.set(0, CH / 2 - 0.002, z); tab.rotation.x = tilt; cg.add(tab);
   }
+  } else if (shape === 'knit') {
+    // (1.0) KNIT SPEED BOOT: laceless knit upper (fine diagonal ribs), one sweeping speed line on each
+    // side, and a TALL knit sock collar made of the same knit, flowing up out of the boot
+    upperMat.bumpMap = knitBump(); upperMat.bumpScale = 1.2;
+    for (const sd of [0, 1]) {
+      det.add(new THREE.Mesh(bootPatch(0.2, 0.86, (t, k) => {
+        const a = 0.16 + 0.5 * sstep(0.2, 0.86, t) + 0.05 * k;           // rises from the toe toward the collar
+        return sd === 0 ? a : Math.PI - a;
+      }, 0.0012, mirror, 30, 2), accentMat));
+    }
+    const CH = 0.096, CR = 0.0335, CB = 0.047;
+    const colG = new THREE.CylinderGeometry(CR, CB, CH, 26, 3, true);
+    colG.scale(0.9, 1, 1.12); shadeBoot(colG);
+    collarMat = new THREE.MeshStandardMaterial({ map: upperMat.map, vertexColors: true, roughness: 0.6, metalness: 0.0, envMapIntensity: 0.3, side: THREE.DoubleSide, bumpMap: upperMat.bumpMap, bumpScale: 1.2 });
+    const cg = new THREE.Group(); cg.position.set(0, y0 + 0.011 + 0.09, 0.078); cg.rotation.x = 0.1; body.add(cg);
+    cg.add(new THREE.Mesh(colG, collarMat));
+    const inside = new THREE.Mesh(new THREE.CircleGeometry(CR * 0.97, 24).rotateX(-Math.PI / 2).scale(0.9, 1, 1.12), plateMat);
+    inside.position.y = CH / 2 - 0.012; cg.add(inside);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(CR, 0.0024, 6, 32).rotateX(Math.PI / 2).scale(0.9, 1, 1.12), darkMat);   // a thin, quiet rim
+    rim.position.y = CH / 2; cg.add(rim);
+    const tab = new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.0024, 4, 10, Math.PI), accentMat);   // one pull tab at the back
+    tab.position.set(0, CH / 2 - 0.002, CR * 1.06); tab.rotation.x = 0.4; cg.add(tab);
+  } else {
+    // (1.0) FLOW BOOT: rounder and fuller, laceless — the front in the boot's colour, a FROSTED (light) heel
+    // and collar with a slanted edge, a wide band over the midfoot, and a short knit collar
+    frostMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, vertexColors: true, roughness: 0.5, envMapIntensity: 0.4, side: THREE.DoubleSide });
+    det.add(new THREE.Mesh(bootPatchSlant((a) => 0.5 + 0.15 * Math.sin(a), 0.0014, mirror), frostMat));     // the frosted back half
+    det.add(new THREE.Mesh(bootPatch(0.34, 0.47, (t, k) => {
+      const a0 = 0.32 + 0.06 * (t - 0.34) / 0.13;
+      return a0 + (Math.PI - 2 * a0) * k;
+    }, 0.0024, mirror, 8, 18), darkMat));                                                                 // midfoot band
+    for (const sd of [0, 1]) det.add(new THREE.Mesh(bootPatch(0.345, 0.465, (t, k) => (sd === 0 ? 0.3 : Math.PI - 0.34) + 0.04 * k, 0.003, mirror, 6, 2), accentMat));   // band edges
+    const CH = 0.05, CR = 0.039, CB = 0.046;
+    const colG = new THREE.CylinderGeometry(CR, CB, CH, 26, 1, true);
+    colG.scale(0.92, 1, 1.1); shadeBoot(colG);
+    const cg = new THREE.Group(); cg.position.set(0, y0 + 0.011 + 0.068, 0.084); cg.rotation.x = 0.22; body.add(cg);
+    cg.add(new THREE.Mesh(colG, frostMat));
+    const inside = new THREE.Mesh(new THREE.CircleGeometry(CR * 0.97, 24).rotateX(-Math.PI / 2).scale(0.92, 1, 1.1), plateMat);
+    inside.position.y = CH / 2 - 0.01; cg.add(inside);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(CR, 0.0034, 6, 32).rotateX(Math.PI / 2).scale(0.92, 1, 1.1), accentMat);
+    rim.position.y = CH / 2; cg.add(rim);
+    const tab = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.022, 0.004), accentMat);   // a flat heel tab
+    tab.position.set(0, CH / 2 + 0.006, CR * 1.1 + 0.002); tab.rotation.x = 0.2; cg.add(tab);
+  }
 
-
-  // gold studs
-  for (const [sx, sz, round] of [[-0.024, -0.1, 0], [0.024, -0.1, 0], [-0.03, -0.04, 0], [0.03, -0.04, 0], [0, -0.07, 0], [-0.022, 0.085, 1], [0.022, 0.085, 1]]) {
-    const st = round
+  // gold studs (1.0: Knit = more, angled blades · Flow = round studs)
+  const STUDS = shape === 'knit'
+    ? [[-0.026, -0.105, 2], [0.026, -0.105, -2], [-0.032, -0.06, 2], [0.032, -0.06, -2], [-0.03, -0.015, 2], [0.03, -0.015, -2], [0, -0.085, 0], [-0.022, 0.085, 0], [0.022, 0.085, 0]]
+    : shape === 'flow'
+      ? [[-0.025, -0.1, 1], [0.025, -0.1, 1], [-0.031, -0.05, 1], [0.031, -0.05, 1], [0, -0.075, 1], [0, -0.025, 1], [-0.022, 0.085, 1], [0.022, 0.085, 1]]
+      : [[-0.024, -0.1, 0], [0.024, -0.1, 0], [-0.03, -0.04, 0], [0.03, -0.04, 0], [0, -0.07, 0], [-0.022, 0.085, 1], [0.022, 0.085, 1]];
+  for (const [sx, sz, kind] of STUDS) {
+    const st = kind === 1
       ? new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.009, 0.013, 8), studMat)
-      : new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.013, 0.022), studMat);
-    st.position.set(sx * mirror, y0 - 0.005, sz); body.add(st);
+      : new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.013, kind ? 0.018 : 0.022), studMat);
+    st.position.set(sx * mirror, y0 - 0.005, sz); if (kind === 2 || kind === -2) st.rotation.y = 0.35 * Math.sign(kind) * mirror; body.add(st);
   }
 
   // bigger boot overall, centred on the collider (scaled around the middle of the foot)
@@ -753,5 +860,50 @@ export function makeBoot(side) {
   grp.userData.body = body; grp.userData.glow = glow; grp.userData.upperMat = upperMat;
   grp.userData.accentMat = accentMat; grp.userData.darkMat = darkMat; grp.userData.plateMat = plateMat;
   grp.userData.studMat = studMat; grp.userData.laceMat = laceMat; grp.userData.collarMat = collarMat;
+  grp.userData.frostMat = frostMat; grp.userData.shape = shape;
   return grp;
+}
+// (1.0) free a boot's pieces when it's swapped for another shape
+export function disposeBoot(grp) {
+  const seen = new Set();
+  grp.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    for (const m of [].concat(o.material || [])) { if (!seen.has(m)) { seen.add(m); if (m.map && m.map !== grp.userData.upperMat.map) m.map.dispose(); m.dispose(); } }
+  });
+  const u = grp.userData;
+  if (u.upperMat.map) u.upperMat.map.dispose();
+  if (u.upperMat.bumpMap) u.upperMat.bumpMap = null;   // (shared knit picture — kept)
+  if (u.glow) { u.glow.geometry.dispose(); u.glow.material.dispose(); }
+}
+// (1.0) fine diagonal knit ribs (made once, shared by every Knit boot)
+let KNIT_BUMP = null;
+function knitBump() {
+  if (KNIT_BUMP) return KNIT_BUMP;
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  g.fillStyle = '#808080'; g.fillRect(0, 0, S, S);
+  g.strokeStyle = '#d0d0d0'; g.lineWidth = 3;
+  for (let i = -S; i < S * 2; i += 10) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + S * 0.6, S); g.stroke(); }
+  g.strokeStyle = '#3a3a3a'; g.lineWidth = 2;
+  for (let i = -S + 5; i < S * 2; i += 10) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + S * 0.6, S); g.stroke(); }
+  KNIT_BUMP = new THREE.CanvasTexture(c); KNIT_BUMP.wrapS = KNIT_BUMP.wrapT = THREE.RepeatWrapping; KNIT_BUMP.repeat.set(2, 2);
+  return KNIT_BUMP;
+}
+// (1.0) a patch from a SLANTED edge (t = tStart(angle)) back to the heel, all the way round the boot
+function bootPatchSlant(tStart, off, mirror, nt = 16, na = 20) {
+  const pos = [], uv = [], idx = [];
+  for (let j = 0; j <= na; j++) {
+    const a = 0.02 + (Math.PI - 0.04) * j / na, t0 = tStart(a);
+    for (let i = 0; i <= nt; i++) { const t = t0 + (1 - t0) * i / nt; pos.push(...bootSurf(t, a, off, mirror)); uv.push(j / na, i / nt); }
+  }
+  const row = nt + 1;
+  for (let j = 0; j < na; j++) for (let i = 0; i < nt; i++) {
+    const p = j * row + i, q = p + row;
+    idx.push(p, q, p + 1, p + 1, q, q + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx); geo.computeVertexNormals(); shadeBoot(geo);
+  return geo;
 }
