@@ -52,6 +52,8 @@ import { Voice } from './voice.js';
 import { Flares } from './flares.js';
 import { rollInjury, matchCost, speedScale, sprintScale, contactChance, muscleChance, AI_HURT, SESSIONS, daysText } from './injuries.js';
 import { drawMedBoard, physioLines } from './medical.js';
+import { updateNets } from './goalnet.js';
+const NET_BALLS = [];
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
 
@@ -990,6 +992,12 @@ function frame(dt, cam = camera, draw = true) {
   ball.spinMesh(dt);
   ball.sync();
   if (online.xb.size) for (const X of online.xb.values()) { X.ball.spinMesh(dt); X.ball.sync(); }   // (1.0) players' own balls
+  // (2.0) goal nets bulge where a ball hits them
+  if (world.nets && world.nets.length) {
+    NET_BALLS.length = 0; NET_BALLS.push(ball);
+    if (online.xb.size) for (const X of online.xb.values()) NET_BALLS.push(X.ball);
+    updateNets(world.nets, dt, NET_BALLS);
+  }
   feet.left.sync(); feet.right.sync();
   legs.visible = G.mode !== 'menu';
   if (G.mode !== 'menu') {

@@ -19,6 +19,7 @@ import { bootModel } from './feet.js';
 import { makeHat } from './hats.js';
 import { bootDesignById } from './shop.js';
 import { CONFIG } from './config.js';
+import { buildNet } from './goalnet.js';
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
 
@@ -75,7 +76,8 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
   else if (arenaKey && ARENAS[arenaKey]) cage(scene, ctx, ARENAS[arenaKey]);
   else ({ starter, stadium, club, training, christmas })[mapId](scene, ctx);
   if (!ctx.arena) {
-    for (const side of [-1, 1]) ctx.colliders.push(...buildGoal(group, side));
+    ctx.nets = [];
+    for (const side of [-1, 1]) ctx.colliders.push(...buildGoal(group, side, ctx.nets));
     ctx.targets = buildTargets(group, 1);
   }
   if (group.userData.scenery) mergeByMaterial(group.userData.scenery);   // (0.8: trees, posts, pylons → a few meshes)
@@ -106,6 +108,7 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     ballLights: ctx.ballLights, crowd: ctx.crowd, exposure: ctx.exposure || 1, store: ctx.store || null, mirror: ctx.mirror || null,
     arena: ctx.arena || null, flare: ctx.flare || null, seats: ctx.seats || null, door: ctx.door || null, press: ctx.press || null,
     hasAway: !!ctx.away, med: ctx.med || null,
+    nets: ctx.nets || [],   // (2.0) goal nets that bulge when the ball hits them (goalnet.js)
     // where the away fans light their flares (west end, or the small side stand)
     awayFlare: ctx.away && ctx.awayFlareAt ? { at: ctx.awayFlareAt, along: ctx.awayAlong || new THREE.Vector3(1, 0, 0) } : ctx.away ? (ctx.awayFlare || ctx.flare) : null,
     // who: 'home' (home team scored: home fans jump, away fans upset), 'away' (away fans go wild,
@@ -2476,7 +2479,7 @@ function buildScreen(group, x, y, width, text, sub, onPoles = false) {
 }
 
 // Goals: posts, crossbar, fine white net. Returns ball colliders.
-function buildGoal(group, side) {
+function buildGoal(group, side, nets = null) {
   const { width: gw, height: gh, depth: gd, postRadius: pr } = CONFIG.goal;
   const x = side * (L / 2);
   const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.05 });
@@ -2491,21 +2494,15 @@ function buildGoal(group, side) {
   const bar = new THREE.Mesh(new THREE.CylinderGeometry(pr, pr, gw + pr * 2, 14), white);
   bar.rotation.x = Math.PI / 2; bar.position.set(x, gh, 0); grp.add(bar);
   const xb = x + side * gd;
+  // (2.0) thin dark stanchions at the back corners hold the net up
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.5, metalness: 0.3 });
   for (const z of [-gw / 2, gw / 2]) {
-    const s = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, gh, 8), white);
-    s.position.set(xb, gh / 2, z); grp.add(s);
+    const s = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, gh, 8), dark);
+    s.position.set(xb + side * 0.03, gh / 2, z + Math.sign(z) * 0.03); grp.add(s);
   }
-  const pts = [], step = 0.14;
-  const seg = (a, b) => pts.push(...a, ...b);
-  for (let z = -gw / 2; z <= gw / 2 + 1e-6; z += step) { seg([xb, 0, z], [xb, gh, z]); seg([x, gh, z], [xb, gh, z]); }
-  for (let y = 0; y <= gh + 1e-6; y += step) seg([xb, y, -gw / 2], [xb, y, gw / 2]);
-  for (const zs of [-gw / 2, gw / 2]) {
-    for (let y = 0; y <= gh + 1e-6; y += step) seg([x, y, zs], [xb, y, zs]);
-    for (let t = 0; t <= gd + 1e-6; t += step) seg([x + side * t, 0, zs], [x + side * t, gh, zs]);
-  }
-  for (let t = 0; t <= gd + 1e-6; t += step) seg([x + side * t, gh, -gw / 2], [x + side * t, gh, gw / 2]);
-  const ng = new THREE.BufferGeometry(); ng.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  grp.add(new THREE.LineSegments(ng, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 })));
+  // (2.0) a real-looking net: square mesh, sagging roof, rounded back, bulges when the ball hits it
+  const net = buildNet(grp, x, side, gw, gh, gd);
+  if (nets) nets.push(net);
   group.add(grp);
   const V = (a, b, c) => new THREE.Vector3(a, b, c);
   return [

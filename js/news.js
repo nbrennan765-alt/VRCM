@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'NEW GOAL NETS: a proper square net with clear white lines · the roof hangs down a little in the middle and curves round into the back · thin dark poles hold it up at the back · the net BULGES OUT when the ball hits it and springs back (harder shots = bigger bulge)',
       'LEGS a little shorter: they look more natural, and your boots are still in exactly the same place',
       'GENTLER FLICKS: a small flick now pops the ball up and a little forward, like it should, instead of sending it flying · proper kicks and shots are just as strong as before',
       'FLOW BOOT made better: a fuller, rounder shape · a glossy galaxy pattern with tiny sparkles · a white heel cup and collar · a light soleplate with grippy dots · a heel strap',
