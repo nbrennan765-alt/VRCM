@@ -582,6 +582,12 @@ export class Match {
     this.kickoff(0, true);
   }
 
+  // (2.0) the match is over but its replay can still be watched: take it off the pitch (dispose() later)
+  park() {
+    for (const p of [...this.players, ...(this.managers || [])]) this.endMood(p);
+    if (this.bubbles) { for (const t of this.bubbles.values()) t.dispose(); this.bubbles.clear(); }
+    this.scene.remove(this.group);
+  }
   dispose() {
     for (const p of [...this.players, ...(this.managers || [])]) this.endMood(p);
     if (this.bubbles) { for (const t of this.bubbles.values()) t.dispose(); this.bubbles.clear(); }

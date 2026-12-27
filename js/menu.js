@@ -600,6 +600,7 @@ export class Menu {
       btn('Resume match', 56, 200, 440, 112, () => A.resume(), { primary: true });
       btn('Settings', CW - 56 - 440, 200, 440, 112, () => this.go('settings'));
       btn('Quit match', 56, 340, 440, 112, () => this.go('quitconfirm'), { sub: 'The result won\'t count' });
+      if (st.replayOK) btn('Watch replay', CW - 56 - 440, 340, 440, 112, () => A.watchReplay(), { sub: 'Fly round the whole game so far' });   // (2.0)
       text('A = call for the ball · Grip = sprint · Hold Y = this menu', CW / 2, CH - 60, 24, '#93c5fd', 'center', '400');
     } else if (this.screen === 'main') {
       // (1.0) NEW HOME, VRCM style: a TV-graphics banner (your pitch on the right, slanted), the ways to play,
@@ -777,6 +778,7 @@ export class Menu {
         if (O.phase === 'private' && O.host && !O.gsPhase) btn(R.length >= 2 ? 'Start match' : 'Waiting for friends…', CW - 56 - 300, 470, 300, 76, () => { if (R.length >= 2) { A.startPrivate(); this.close(); } }, { primary: R.length >= 2, size: 28 });
         btn('Back to game', CW - 56 - 300, CH - 104, 300, 72, () => this.close(), { primary: true, size: 28 });
         btn('Leave', CW - 56 - 300 - 236, CH - 104, 220, 72, () => { A.leaveOnline(); this.go('online'); }, { size: 28 });
+        if (st.replayOK) btn('Replay', 268, CH - 104, 152, 72, () => A.watchReplay(), { size: 26 });   // (2.0) watch this game back
       }
       back();
     }
@@ -1535,6 +1537,7 @@ export class Menu {
         btn(TR.kind === 'promoted' ? 'Celebrate!' : 'Lift the trophy!', CW - 56 - 360, 484, 330, 82, () => A.liftTrophy(), { primary: true, size: 32 });
       }
       btn('Continue', CW - 56 - 300, CH - 104, 300, 72, () => this.go('hub'), { primary: !TR, size: 30 });
+      if (st.replayOK) btn('Watch replay', CW / 2 - 150, CH - 104, 300, 72, () => A.watchReplay(), { size: 28 });   // (2.0) the whole match again
       if (F.body && (F.body.out || F.body.fit < 70)) btn('Medical room', 56, CH - 104, 300, 72, () => A.medical(), { size: 28, sub: F.body.out ? 'See the physio' : 'Get your fitness back' });
       else btn('Upgrade stats', 56, CH - 104, 300, 72, () => this.go('upgrade'), { size: 28 });
     }
@@ -1624,6 +1627,32 @@ export class Menu {
       if (hats.length === 1) text('Get hats in the Store', X0 + 180, 550, 20, '#93c5fd', 'left', '600');
       btn('Store', CW - 56 - 240, CH - 96, 240, 68, () => { this.shopTab = 'bundles'; this.go('shop'); }, { icon: 'bag', size: 26, iconSize: 26 });
       back();
+    }
+
+    // ---------- (2.0) FULL GAME REPLAY: timeline, play/pause, 2× speed, exit ----------
+    if (this.screen === 'replay') {
+      const RP = st.replay;
+      if (!RP) { title('Replay', 'Not watching a replay'); back(); }
+      else {
+        title('Replay', RP.line);
+        const tx = 56, ty = 214, tw = CW - 112, th = 60, fr = RP.len > 0 ? Math.min(1, RP.t / RP.len) : 0;
+        g.fillStyle = 'rgba(255,255,255,0.1)'; round(g, tx, ty, tw, th, 16); g.fill();
+        g.fillStyle = ACCENT; round(g, tx, ty, Math.max(32, tw * fr), th, 16); g.fill();
+        g.fillStyle = '#fff'; g.beginPath(); g.arc(tx + Math.max(16, tw * fr - 16), ty + th / 2, 20, 0, Math.PI * 2); g.fill();
+        // tap anywhere on the bar to jump there
+        for (let i = 0; i < 48; i++) this.items.push({ x: tx + (i * tw) / 48, y: ty - 12, w: tw / 48, h: th + 24, do: () => A.replaySeek((i + 0.5) / 48) });
+        const mm = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+        text('Tap the bar to jump', tx, ty + th + 30, 20, '#93c5fd', 'left', '700');
+        text(`${mm(RP.t)} / ${mm(RP.len)}`, tx + tw, ty + th + 30, 22, '#fff', 'right', '800');
+        btn('−10 s', 56, 330, 200, 96, () => A.replaySkip(-10), { size: 34 });
+        btn(RP.playing ? 'Pause' : '▶ Play', 276, 330, 260, 96, () => A.replayToggle(), { primary: true, size: 36 });
+        btn('+10 s', 556, 330, 200, 96, () => A.replaySkip(10), { size: 34 });
+        btn(RP.speed === 2 ? '2× speed' : 'Normal', 776, 330, 192, 96, () => A.replaySpeed(), { selected: RP.speed === 2, size: 28, sub: RP.speed === 2 ? 'tap: normal' : 'tap: 2× speed' });
+        text(st.inVR ? 'Left stick: fly · Right stick: turn, and up / down · hold Grip: fly fast' : 'Move to fly · look with the mouse · Shift: fly fast', CW / 2, 478, 22, '#e0e7ff', 'center', '700');
+        text(st.inVR ? 'A: pause · B: 2× speed on / off · X: back 10 s · hold Y: this menu' : 'C: pause · R: 2× speed on / off', CW / 2, 512, 22, '#e0e7ff', 'center', '700');
+        btn('Back to replay', CW - 56 - 320, CH - 104, 320, 72, () => this.close(), { primary: true, size: 28 });
+        btn('Exit replay', 56, CH - 104, 260, 72, () => A.replayExit(), { size: 28 });
+      }
     }
 
     // ---------- What's new ----------

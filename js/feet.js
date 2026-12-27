@@ -181,7 +181,8 @@ export class Foot {
     // (1.0) wrist flicks count less (see kvel above): hand moving slowly → only ~35 % of the boot's swing round it
     const cv = this.hasCtrl ? this.ctrlVel : this.vel;   // (no hand known — desktop, tests — the boot's own speed counts fully)
     const handSp = Math.hypot(cv.x - rigVel.x, cv.y - rigVel.y, cv.z - rigVel.z);
-    const rotK = 0.35 + 0.65 * THREE.MathUtils.smoothstep(handSp, 0.8, 2.2);
+    // (2.0) stricter: only a real arm swing (hand over ~2.5 m/s) counts the wrist fully — arms bobbing while you sprint don't
+    const rotK = 0.3 + 0.7 * THREE.MathUtils.smoothstep(handSp, 1.5, 3.5);
     this.kvel.subVectors(this.vel, cv).multiplyScalar(rotK).add(cv);
     const rawRel = v1.subVectors(this.kvel, rigVel), rawSp = rawRel.length();
     const SG = F.swingGain * this.boost;
@@ -297,6 +298,9 @@ export class Foot {
       ball.vel.x += (tx - ball.vel.x) * k; ball.vel.z += (tz - ball.vel.z) * k;
       ball.spin.multiplyScalar(1 - 0.7 * lift);   // a clean pop, no wild spin
       if (lift > 0.3) ball.flickT = 0.6;          // (1.0) it's a flick: the next touches are air touches
+      // (2.0) even when you SPRINT, a flick goes UP and stays with you: at most ~2.6 m/s (9 km/h) away from you
+      const fx = ball.vel.x - rigVel.x, fz = ball.vel.z - rigVel.z, fs = Math.hypot(fx, fz), fcap = THREE.MathUtils.lerp(30, 2.6, lift);
+      if (fs > fcap) { const kk = fcap / fs; ball.vel.x = rigVel.x + fx * kk; ball.vel.z = rigVel.z + fz * kk; }
     }
 
     // DRIBBLING (VRFS-style close control): a soft touch while you run keeps the ball
@@ -334,6 +338,14 @@ export class Foot {
       ball.vel.x += (Math.random() - 0.5) * err * sp;
       ball.vel.y += (Math.random() - 0.5) * err * sp * 0.5;
       ball.vel.z += (Math.random() - 0.5) * err * sp;
+    }
+
+    // (2.0) TOP SPEEDS: off the LACES (or a power strike) the ball goes 150 km/h at most; off the inside of the
+    // boot (and the outside, toe, heel or shin) 100 km/h at most — even when you're sprinting
+    {
+      invQ.copy(bootQ).invert(); nl.copy(n).applyQuaternion(invQ);
+      const laces = !shin && (this.power || nl.y > 0.4), cap = (laces ? 150 : 100) / 3.6, sp = ball.vel.length();
+      if (sp > cap) ball.vel.multiplyScalar(cap / sp);
     }
 
     if (-vn > 3) this.cool = 0.07; // stop one swing hitting twice

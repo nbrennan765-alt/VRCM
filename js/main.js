@@ -19,7 +19,7 @@ import { DesktopControls } from './desktop.js';
 import { Legs } from './legs.js';
 import { arenaCollide } from './arena.js';
 import { Online, REGIONS, MODES, defaultRegion } from './online.js';
-import { RemotePlayer } from './remote.js';
+import { RemotePlayer, ONLINE_KITS, PRACTICE_KIT } from './remote.js';
 import { MenuMirror, inMenuMirror, MENU_MIRROR_ORDER } from './menumirror.js';
 import { Ratings } from './rating.js';
 import { sendReport, sendPending } from './reportnet.js';   // (1.0) reports reach the helper dashboard
@@ -54,6 +54,8 @@ import { rollInjury, matchCost, speedScale, sprintScale, contactChance, muscleCh
 import { drawMedBoard, physioLines } from './medical.js';
 import { updateNets } from './goalnet.js';
 import { makeRainBuffer } from './rainsound.js';
+import { FullReplay } from './fullreplay.js';
+var fullReplay = null;   // (2.0) full game replays (made below; var: loadMap can run first)
 const NET_BALLS = [];
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width;
@@ -89,6 +91,7 @@ let ballReady = false; // the ball is created just below
 var avatarReady = false; // (var: set once settings + career are loaded; the mirror avatar needs both)
 // map ids: 'starter', 'stadium', … or 'home:<club id>' for a club's own stadium
 function loadMap(id, remember = true, venue = null) {
+  if (fullReplay && fullReplay.active) endFullReplay(false);   // (2.0)
   clearScenes();
   if (world) disposeWorld(scene, world);
   flares.clear();
@@ -286,6 +289,9 @@ const menuMirror = new MenuMirror(scene);   // (1.0) the dressing-room mirror ne
 const menu = new Menu(scene, {
   state: () => ({
     inMatch: G.match || G.halfMatch ? (G.halfMatch ? 'HALF-TIME · ' : '') + matchLine() : null,
+    // (2.0) full game replay: can the last game be watched here? / what's playing
+    replayOK: !!(fullReplay && !fullReplay.active && fullReplay.canWatch(world.id, G.match)),
+    replay: fullReplay && fullReplay.active ? { line: fullReplay.line(), t: fullReplay.time, len: fullReplay.length, playing: fullReplay.playing, speed: fullReplay.speed } : null,
     career: career.exists ? careerSummary() : null,
     rating: ratings.view(),   // (1.0)
     fulltime: G.fulltime,
@@ -450,6 +456,13 @@ const menu = new Menu(scene, {
   skipMatch: () => skipInjured(),
   medical: () => { if (online.active || online.phase === 'searching') online.leave(true); startMedical(); },
   resume: () => menu.close(),
+  // (2.0) full game replays
+  watchReplay: () => startFullReplay(),
+  replayToggle: () => { fullReplay.toggle(); menu.draw(); },
+  replaySkip: (s) => { fullReplay.skip(s); menu.draw(); },
+  replaySeek: (fr) => { fullReplay.seekFrac(fr); menu.draw(); },
+  replaySpeed: () => { fullReplay.setSpeed(fullReplay.speed === 2 ? 1 : 2); menu.draw(); },
+  replayExit: () => endFullReplay(true),
   quitMatch: () => { stopMatch(); menu.go('hub'); },
   upgrade: (a) => { career.upgrade(a); },
   newSeason: () => { G.seasonEnd = career.newSeason(); payBonus(); menu.draw(); },
@@ -486,9 +499,9 @@ var online = new Online({
   me: () => ({ name: prefs.name || 'Player', pid: prefs.owner ? OWNER_ID : (prefs.playerId || ''), nb: prefs.showBadge === false, ovr: ratings.overall(), bd: prefs.owner ? (prefs.badgePick || 'owner') : undefined,
     look: { boot: prefs.boot, bootDesign: prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? prefs.bootDesign : null, sock: prefs.sock, hat: prefs.hat && prefs.owned.hats.includes(prefs.hat) ? prefs.hat : null,
       bootShape: prefs.bootShape || 'classic', reach: +legReach(calib.data, 'right').toFixed(2) } }),   // (1.0) boot shape + how long your legs are
-  head: (out) => { rig.updateMatrixWorld(true); return camera.getWorldPosition(out); },
-  headQuat: (out) => camera.getWorldQuaternion(out),
-  bodyYaw: () => G.bodyYaw,
+  head: (out) => { if (fullReplay && fullReplay.active) return out.copy(FRZ.head); rig.updateMatrixWorld(true); return camera.getWorldPosition(out); },
+  headQuat: (out) => (fullReplay && fullReplay.active ? out.copy(FRZ.headQ) : camera.getWorldQuaternion(out)),
+  bodyYaw: () => (fullReplay && fullReplay.active ? FRZ.bodyYaw : G.bodyYaw),
   eyeHeight: () => (G.mode === 'vr' ? (calib.data.headY || 1.6) : 1.7),
   loadArena: (key) => { if (world.id !== 'arena:' + key) loadMap('arena:' + key, false); CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false; loco.stop(); },
   leaveArena: () => { let m = 'starter'; try { m = localStorage.getItem('vrcm.map') || 'starter'; } catch (e) { /* ignore */ } loadMap(m.startsWith('arena:') ? 'starter' : m, false); applyPrefs(); placeForRole(); },
@@ -546,6 +559,134 @@ function payBonus() {
   prefs.coins += D.pendingBonus; savePrefs(); flash(`+${D.pendingBonus} coins signing bonus!`, '#facc15', 4);
   D.pendingBonus = 0; career.save();
 }
+// (2.0) FULL GAME REPLAYS (js/fullreplay.js): the whole match / online game is remembered; watch it as a
+// flying camera — pause, 2× speed, back 10 s, tap the timeline — to find and film your clip
+fullReplay = new FullReplay({
+  scene,
+  newBall: (style, mat) => { const b = new Ball(scene, { material: mat || xbMaterial(style) }); b.setLights(world.ballLights); b.sync(); return b; },
+  mainBallMat: () => ball.mesh.material,
+});
+const FRZ = { head: new THREE.Vector3(), headQ: new THREE.Quaternion(), bodyYaw: 0, rigPos: new THREE.Vector3(), rigRot: 0, deskYaw: 0, deskPitch: 0, back: null, redrawT: 0,
+  me: { h: new THREE.Vector3(), q: new THREE.Quaternion(), y: 0, l: { p: new THREE.Vector3(), q: new THREE.Quaternion() }, r: { p: new THREE.Vector3(), q: new THREE.Quaternion() }, s: 1.7 },
+  look: null, lookT: 0, fly: new THREE.Vector3(), side: new THREE.Vector3() };
+const GK_KIT_SRC = { shirt: '#22c55e', shorts: '#111827', trim: '#14532d' };   // (your keeper kit in a match)
+const hexNum = (c) => (typeof c === 'string' ? parseInt(c.replace('#', ''), 16) : c);
+// what to remember this frame (or null: nothing to record — free play, menus, a goal replay, a paused match)
+function replaySource() {
+  if (G.mode === 'menu' || replay.playing || G.cinema) return null;
+  let key = null;
+  if (G.match) { if (menu.isOpen) return null; key = G.match; }
+  else if (online.active && online.room) key = 'online:' + (online.roomId || online.code || 'room');
+  if (!key) return null;
+  const P = FRZ.me;
+  rig.updateMatrixWorld(true); camera.getWorldPosition(P.h); camera.getWorldQuaternion(P.q); P.y = G.bodyYaw;
+  P.l.p.copy(feet.left.center); P.l.q.copy(feet.left.bootQ); P.r.p.copy(feet.right.center); P.r.q.copy(feet.right.bootQ);
+  P.s = G.mode === 'vr' ? (calib.data.headY || 1.6) : 1.7;
+  FRZ.lookT -= 1;
+  if (!FRZ.look || FRZ.lookT <= 0) {   // your look (boots, socks, hat, name) — refreshed now and then
+    FRZ.lookT = 300;
+    const M = online.h.me();
+    FRZ.look = { ...M.look, name: M.name, pid: M.pid, nb: M.nb, ovr: M.ovr, bd: M.bd };
+  }
+  let kit = PRACTICE_KIT, names = null;
+  if (G.match) {
+    const k = CONFIG.role === 'keeper' ? GK_KIT_SRC : (G.match.o.kits || [])[0];
+    if (k && FRZ.kitFor !== k) { FRZ.kitFor = k; FRZ.kit = { name: 'You', shirt: hexNum(k.shirt), shorts: hexNum(k.shorts), trim: k.trim ? hexNum(k.trim) : undefined, css: typeof k.shirt === 'string' ? k.shirt : '#e5e7eb' }; }
+    if (k) kit = FRZ.kit;
+    names = [career.club ? career.club.short : 'YOU', G.match.opponent ? G.match.opponent.short : 'OPP'];
+  } else { const t = online.teamOf(online.self); kit = t >= 0 ? ONLINE_KITS[t] : PRACTICE_KIT; }
+  const S = FRZ.src || (FRZ.src = {});   // (one object, reused every frame: no garbage)
+  S.key = key; S.mapId = world.id; S.ball = ball; S.match = G.match || null; S.names = names; S.minute = G.match ? G.match.minute : 0; S.score = G.match ? G.match.score : null;
+  S.me = P; S.meLook = FRZ.look; S.meKit = kit; S.remotes = online.active ? online.remotes : null; S.xb = online.xb.size ? online.xb : null;
+  return S;
+}
+function startFullReplay() {
+  if (!fullReplay || fullReplay.active || !fullReplay.canWatch(world.id, G.match)) return;
+  rig.updateMatrixWorld(true); camera.getWorldPosition(FRZ.head); camera.getWorldQuaternion(FRZ.headQ);
+  FRZ.bodyYaw = G.bodyYaw; FRZ.rigPos.copy(rig.position); FRZ.rigRot = rig.rotation.y; FRZ.deskYaw = desk.yaw; FRZ.deskPitch = desk.pitch;
+  FRZ.back = G.match ? 'main' : G.fulltime ? 'fulltime' : null;   // where the menu goes back to afterwards
+  if (gloves.held) gloves.release(ball);
+  if (!fullReplay.start(G.match)) return;
+  menu.close(); loco.stop(); rigVel.set(0, 0, 0);
+  G.powerLatch.left = G.powerLatch.right = false;
+  flash(G.mode === 'vr' ? 'REPLAY · left stick = fly · right stick = turn / up & down · A = pause · B = 2× speed · X = back 10 s · hold Y = menu'
+    : 'REPLAY · move to fly, look with the mouse · C = pause · R = 2× speed', '#e2e8f0', 7);
+}
+function endFullReplay(reopen = true) {
+  if (!fullReplay || !fullReplay.active) return;
+  fullReplay.stop();
+  rig.position.copy(FRZ.rigPos); rig.rotation.y = FRZ.rigRot; G.bodyYaw = FRZ.bodyYaw; desk.yaw = FRZ.deskYaw; desk.pitch = FRZ.deskPitch;
+  ball.mesh.visible = true; ball.setLights(world.ballLights);
+  for (const X of online.xb.values()) { X.ball.mesh.visible = true; X.ball.setLights(world.ballLights); }
+  G.noKickT = 0.6; loco.stop(); rigVel.set(0, 0, 0); G.msgT = 0;
+  if (reopen && FRZ.back && (FRZ.back !== 'main' || G.match)) openMenu(FRZ.back); else if (menu.isOpen) menu.close();
+}
+// while you watch: the real game is hidden (an online game carries on for everyone else)
+function hideLiveForReplay() {
+  ball.mesh.visible = false; for (const sh of ball.shadows) sh.visible = false;
+  for (const X of online.xb.values()) { X.ball.mesh.visible = false; for (const sh of X.ball.shadows) sh.visible = false; }
+  for (const r of online.remotes.values()) r.group.visible = false;
+  feet.left.mesh.visible = feet.right.mesh.visible = false; legs.visible = false; gloves.setVisible(false);
+}
+// fly: dir = where you look (forward), sx/sy = stick, up = rise/sink, fast = ×3
+function replayFly(dt, sx, sy, up, fast) {
+  camera.getWorldDirection(FRZ.fly);
+  FRZ.side.set(-FRZ.fly.z, 0, FRZ.fly.x).normalize();
+  const sp = 4.5 * (fast ? 3 : 1) * dt;
+  rig.position.addScaledVector(FRZ.fly, -sy * sp).addScaledVector(FRZ.side, sx * sp);
+  rig.position.y += up * 3 * (fast ? 2 : 1) * dt;
+  const camY = G.mode === 'vr' ? camera.position.y : (G.viewH || 1.7);
+  rig.position.y = THREE.MathUtils.clamp(rig.position.y, 0.12 - camY, 45);
+  const PL = CONFIG.pitch.length, PW = CONFIG.pitch.width;
+  rig.position.x = THREE.MathUtils.clamp(rig.position.x, -PL / 2 - 40, PL / 2 + 40);
+  rig.position.z = THREE.MathUtils.clamp(rig.position.z, -PW / 2 - 40, PW / 2 + 40);
+}
+function replayVR(dt, Lh, Rh) {
+  // hold Y: the replay menu (timeline, speed, exit)
+  if (Lh.down(BTN.B)) { G.bHold += dt; if (G.bHold >= 0.5 && !G.bToggled) { G.bToggled = true; if (menu.isOpen) menu.close(); else openMenu('replay'); } }
+  else { G.bHold = 0; G.bToggled = false; }
+  if (menu.isOpen) {
+    menu.update(input);
+    FRZ.redrawT -= dt; if (FRZ.redrawT <= 0 && menu.screen === 'replay') { FRZ.redrawT = 0.25; menu.draw(); }
+  } else {
+    if (Rh.pressed(BTN.A)) fullReplay.toggle();
+    if (Rh.pressed(BTN.B)) fullReplay.setSpeed(fullReplay.speed === 2 ? 1 : 2);
+    if (Lh.pressed(BTN.A)) fullReplay.skip(-10);
+    const dz = (a) => (Math.abs(a) < 0.15 ? 0 : a);
+    const ry = dz(Rh.stick.y), rx = dz(Rh.stick.x);
+    replayFly(dt, dz(Lh.stick.x), dz(Lh.stick.y), Math.abs(ry) > Math.abs(rx) * 0.8 ? -ry : 0, Lh.down(BTN.GRIP) || Rh.down(BTN.GRIP));
+    // turning: the same as in the game (smooth, or snap)
+    const m = Math.abs(rx);
+    if (CONFIG.move.smoothTurn) { if (m > 0.15 && m >= Math.abs(ry)) snapTurn(-Math.sign(rx) * THREE.MathUtils.degToRad(CONFIG.move.smoothTurn) * Math.pow((m - 0.15) / 0.85, 1.6) * Math.min(dt, 0.05)); G.snapReady = m < 0.3; }
+    else { if (m > 0.7 && G.snapReady) { snapTurn(-Math.sign(rx) * THREE.MathUtils.degToRad(CONFIG.move.snapTurnDegrees)); G.snapReady = false; } if (m < 0.3) G.snapReady = true; }
+  }
+  if (online.active) physics(dt, false);   // an online game keeps going for everyone else (your boots are out of it)
+  fullReplay.step(dt);
+  replayHud(dt);
+}
+function replayDesk(dt, want, ev) {
+  rig.rotation.y = desk.yaw;
+  camera.position.set(0, G.viewH || 1.7, 0);
+  camera.rotation.set(desk.pitch, 0, 0);
+  headInfo();
+  if (!menu.isOpen) {
+    replayFly(dt, want.stick.x, -want.stick.y, 0, want.sprint);
+    if (ev.call) fullReplay.toggle();
+    if (ev.reset) fullReplay.setSpeed(fullReplay.speed === 2 ? 1 : 2);
+  } else { FRZ.redrawT -= dt; if (FRZ.redrawT <= 0 && menu.screen === 'replay') { FRZ.redrawT = 0.25; menu.draw(); } }
+  if (online.active) physics(dt, false);
+  fullReplay.step(dt);
+  replayHud(dt);
+}
+function replayHud(dt) {
+  sound.update(dt);
+  G.msgT = Math.max(0, G.msgT - dt);
+  const vr = G.mode === 'vr';
+  hud.update(dt, { role: CONFIG.role, state: 'idle', speed: 0, carrying: false, ballSprint: 0, inBox: false, dashCool: 0, lastKick: G.lastKick, calibProgress: 0,
+    message: G.msgT > 0 ? G.msg : '', messageColor: G.msgColor || '#fff',
+    hint: `${fullReplay.line()} · ${vr ? 'A pause · B 2× · X −10 s · hold Y menu' : 'C pause · R 2×'}` });
+}
+
 // (0.9) GOAL REPLAYS (js/replay.js): the last few seconds again, in slow motion, after the celebration starts
 const replay = new Replay();
 function replayGoal() {
@@ -730,7 +871,7 @@ function updateLoading(dt) {
 // ---------- (0.9) start-up questions: the microphone (5 s in), then the calibration tip ----------
 // They wait while a menu is open or a match / tunnel / ceremony is on, so they never pop up in the middle of something.
 const MIC_NO_DAYS = 7;   // "No thanks" = we don't ask again for a week (Settings › Voice chat still works)
-function busyNow() { return menu.isOpen || !!(G.match || G.tunnel || G.ceremony || G.press || G.room || G.load); }
+function busyNow() { return menu.isOpen || !!(G.match || G.tunnel || G.ceremony || G.press || G.room || G.load) || !!(fullReplay && fullReplay.active); }
 function startTimers() {
   const now = performance.now();
   if (G.micAskAt && now >= G.micAskAt) {
@@ -1012,6 +1153,8 @@ function frame(dt, cam = camera, draw = true) {
   if (G.ceremony && G.mode === 'vr' && (G.ceremony.state === 'held' || G.ceremony.state === 'lifted')) {
     feet.left.mesh.visible = feet.right.mesh.visible = false; legs.visible = false;
   }
+  // (2.0) full game replays: remember this moment / while watching, hide the live game
+  if (fullReplay) { if (fullReplay.active) hideLiveForReplay(); else fullReplay.record(dt, replaySource()); }
   if (draw) renderer.render(scene, cam);
 }
 
@@ -1838,7 +1981,9 @@ function stopMatch() {
   clearWeather(); G.weather = null;
   if (G.halfMatch) { if (G.match) G.halfMatch.dispose(); else G.match = G.halfMatch; G.halfMatch = null; }   // quit at half-time
   if (!G.match) return;
-  G.match.dispose(); G.match = null;
+  if (fullReplay && fullReplay.active) endFullReplay(false);
+  if (!(fullReplay && fullReplay.keepMatch(G.match))) G.match.dispose();   // (2.0) a finished match is kept (hidden) for its full replay
+  G.match = null;
   if (savedRatings) {
     const { touchGain, radius, dash, sprintSecs, ...r } = savedRatings;
     Object.assign(CONFIG.ratings, r); CONFIG.feet.touchGain = touchGain; CONFIG.feet.radius = radius; CONFIG.move.dashBoost = dash;
@@ -2128,6 +2273,7 @@ function stepVR(dt) {
   headLocal.copy(camera.position);
   if (G.openMenuSoon && camera.position.y > 0.3) { G.openMenuSoon = false; startLoading(); }
   startTimers();
+  if (fullReplay && fullReplay.active) { replayVR(dt, Lh, Rh); return; }   // (2.0) watching a full replay: you're a flying camera
 
   // --- calibration / trims / recentre ---
   if (calib.update(dt, input, headLocal, headWorld, G.bodyYaw, rig.rotation.y)) placeForRole();
@@ -2353,6 +2499,7 @@ function keepOnPitch() {
 function stepDesktop(dt) {
   const want = desk.update(dt);
   const ev = desk.consume();
+  if (fullReplay && fullReplay.active) { replayDesk(dt, want, ev); return; }   // (2.0)
   if (menu.isOpen) { want.stick = { x: 0, y: 0 }; want.sprint = false; ev.dash = false; ev.kick = null; ev.reset = false; }
   rig.rotation.y = desk.yaw;
   camera.position.set(0, G.viewH || 1.7, 0);
@@ -2898,4 +3045,5 @@ window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career,
 Object.defineProperty(window.VRCM, 'world', { get: () => world });   // (tests)
 window.VRCM.presence = presence; window.VRCM.online = online; window.VRCM.joinFriend = joinFriend;   // (tests)
 window.VRCM.replay = replay; window.VRCM.commentary = commentary; window.VRCM.ratings = ratings;   // (tests)
+window.VRCM.fullReplay = fullReplay; window.__fr = { start: () => startFullReplay(), end: (r) => endFullReplay(r), fly: (dt, x, y, up, fast) => replayFly(dt, x, y, up, fast), src: () => replaySource() };   // (tests, 2.0)
 window.__weather = (w) => { clearWeather(); G.weather = w; applyWeather(); };   // (tests)

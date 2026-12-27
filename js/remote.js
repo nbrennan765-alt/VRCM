@@ -86,6 +86,7 @@ export class RemotePlayer {
 
   // look: { name, pid, boot, bootDesign, sock, hat }, kit: ONLINE_KITS[n] / PRACTICE_KIT
   setLook(look = {}, kit = PRACTICE_KIT) {
+    this.lookArgs = [look, kit];   // (2.0) full replays rebuild this player from it
     this.reach = Number.isFinite(+look.reach) ? +look.reach : 0;
     const key = JSON.stringify([look.name, look.pid, look.nb, look.boot, look.bootDesign, look.bootShape, look.sock, look.hat, kit.name, look.ovr, look.bd]);
     if (key === this.lookKey) return;

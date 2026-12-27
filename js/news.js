@@ -10,6 +10,9 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'FULL GAME REPLAYS: your whole match (career) or online game is recorded · open the menu (hold Y) and tap WATCH REPLAY — also on the full-time screen and in your online room · you are a flying camera: left stick to fly, right stick to turn and go up or down, hold Grip to fly fast · A = pause · B = 2× speed (tap again for normal) · X = back 10 seconds · hold Y for the timeline (tap it to jump anywhere) · you can see yourself and everyone else · great for getting your clips!',
+      'TOP SPEEDS: off the inside of your boot the ball goes 100 km/h at most · off your laces 150 km/h at most',
+      'FLICKS WHEN YOU SPRINT: a flick goes up and stays with you now, even at full sprint (it doesn\'t fly off any more)',
       'NEW GOAL NETS: a proper square net with clear white lines · the roof hangs down a little in the middle and curves round into the back · thin dark poles hold it up at the back · the net BULGES OUT when the ball hits it and springs back (harder shots = bigger bulge)',
       'LEGS: your sock now stops well below your hand (like it should), so your controller never looks stuck to your leg · your boots are still in exactly the same place',
       'NEW RAIN SOUND: soft, real-sounding rain falling all round the stadium with drops pattering near you, left and right (the old harsh hiss is gone)',
