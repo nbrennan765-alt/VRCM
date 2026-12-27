@@ -102,6 +102,7 @@ export class Ball {
     const v = this.vel, w = this.spin, r = this.r;
     this.prevPos.copy(this.pos);
     if (this.dribbleT > 0) this.dribbleT -= dt;
+    if (this.flickT > 0) this.flickT -= dt;   // (1.0) just flicked up (feet.js)
     const speed = v.length();
 
     // --- forces in the air ---

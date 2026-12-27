@@ -10,6 +10,8 @@ export const NEWS = [
   {
     title: 'Version 1.0',
     items: [
+      'FIXED: the ball bouncing when you dribble · it stays on the grass now, even with your boot low · flicks and keepy-ups still work',
+      'CAREER IS HARDER: upgrades cost more the higher a stat is (2 points up to 69, then 3, 5, 7, 10 and 15 near 99) · getting to 99 overall now takes a few seasons',
       'SMOOTHER ONLINE: when someone shoots, the ball now leaves their boot when you see them kick it (no more jumping ball) · other players move more smoothly · you hear their kicks at the right time',
       'RATINGS ARE HARDER NOW and each skill can go up to 100,000 · Shooting: 2 goals past a keeper = +1 · Dribbling: beat 2 players = +1 · Passing: 5 good passes = +1 · Defending: stop 2 attacks = +1 · Goalkeeping: 1 save = +1 · the bars show how close you are to the next +1 · you keep the rating you had',
       'REPORTS GO TO THE VRCM TEAM: when you report a player it is now sent (locked, only VRCM helpers can read it) so the team can check it',

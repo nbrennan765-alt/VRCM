@@ -133,6 +133,11 @@ const WEIGHTS = {
 
 export function positionById(id) { return POSITIONS.find((p) => p.id === id); }
 
+// (1.0) each +1 costs MORE points the higher the stat already is, so getting to 99 takes a few seasons
+// (before, every +1 cost 1 point and players hit 99 overall halfway through their first season)
+//   60-69: 2 · 70-79: 3 · 80-84: 5 · 85-89: 7 · 90-94: 10 · 95-98: 15
+export function upgradeCost(v) { return v < 70 ? 2 : v < 80 ? 3 : v < 85 ? 5 : v < 90 ? 7 : v < 95 ? 10 : 15; }
+
 export function overall(player) {
   const w = WEIGHTS[positionById(player.pos).line];
   let s = 0; for (const k in w) s += player.attrs[k] * w[k];
@@ -866,9 +871,9 @@ export class Career {
   }
 
   upgrade(attr) {
-    const P = this.data.player;
-    if (P.points <= 0 || P.attrs[attr] >= 99) return false;
-    P.attrs[attr]++; P.points--; this.save(); return true;
+    const P = this.data.player, cost = upgradeCost(P.attrs[attr]);
+    if (P.attrs[attr] >= 99 || P.points < cost) return false;
+    P.attrs[attr]++; P.points -= cost; this.save(); return true;
   }
 
   // who goes up / down this season (while the season is on, it's who WOULD)

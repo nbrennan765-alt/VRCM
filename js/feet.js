@@ -145,10 +145,20 @@ export class Foot {
     const min = ball.r + r;
     if (d >= min || d < 1e-6) return 0;
     n.divideScalar(d);
-    const air = ball.pos.y > ball.r + 0.04, preVy = ball.vel.y;   // (0.8) ball off the grass: keepy-ups, volleys, cushioning a dropping ball
+    // (0.8) ball off the grass: keepy-ups, volleys, cushioning a dropping ball
+    // (1.0 "the ball bounces when I dribble"): a ball that has only crept a few cm up your boot while you
+    // dribble is NOT "in the air" — before, that turned soft touches into juggling touches and it hopped
+    // more and more. In the air = dropping onto you, well off the grass, your foot held up, or just flicked.
+    const preVy = ball.vel.y, lowBall = ball.pos.y < ball.r + 0.04;
+    const air = !lowBall && (preVy < -0.8 || ball.pos.y > ball.r + 0.13 || this.center.y > 0.17 || (ball.flickT || 0) > 0);
 
     // push the ball out of the boot
-    ball.pos.copy(cp).addScaledVector(n, min + 0.001);
+    // (1.0) a ball on the grass touched on its side is pushed out SIDEWAYS along the grass — pushing it out
+    // along the (slightly upward) boot surface lifted it a little every frame, so it climbed your boot
+    if (!air && !shin && !this.power && ball.pos.y < ball.r + 0.03 && n.y > 0 && n.y < 0.6 && min > Math.abs(ball.r - cp.y)) {
+      const hn = Math.hypot(n.x, n.z), dy = ball.r - cp.y, hd = Math.sqrt(min * min - dy * dy) + 0.001;
+      ball.pos.set(cp.x + n.x / hn * hd, ball.r, cp.z + n.z / hn * hd);
+    } else ball.pos.copy(cp).addScaledVector(n, min + 0.001);
     if (ball.pos.y < ball.r) ball.pos.y = ball.r;
 
     // boot velocity: body movement 1:1, controller swing amplified (real legs swing faster than arms)
@@ -271,6 +281,7 @@ export class Foot {
       const tx = rigVel.x + rawX + n.x * pop, tz = rigVel.z + rawZ + n.z * pop, k = 0.85 * lift;
       ball.vel.x += (tx - ball.vel.x) * k; ball.vel.z += (tz - ball.vel.z) * k;
       ball.spin.multiplyScalar(1 - 0.7 * lift);   // a clean pop, no wild spin
+      if (lift > 0.3) ball.flickT = 0.6;          // (1.0) it's a flick: the next touches are air touches
     }
 
     // DRIBBLING (VRFS-style close control): a soft touch while you run keeps the ball
@@ -284,8 +295,12 @@ export class Foot {
       const maxRel = THREE.MathUtils.lerp(2.4, 1.3, drib) + 0.9 * hsp;
       const rx = ball.vel.x - rigVel.x, rz = ball.vel.z - rigVel.z, rs = Math.hypot(rx, rz);
       if (rs > maxRel) { const k = THREE.MathUtils.lerp(rs, maxRel, dw) / rs; ball.vel.x = rigVel.x + rx * k; ball.vel.z = rigVel.z + rz * k; }
-      const vyCap = Math.max(0.6, preVy);   // (a soft touch can't ADD pop — but it doesn't kill a flick already going up)
+      // (a soft touch can't ADD pop — but it doesn't kill a flick already going up)
+      // (1.0) on the grass it stays on the grass: hardly any lift, and it isn't driven down into the grass
+      // either (a ball pushed down bounced back up — "the ball starts bouncing when I dribble")
+      const vyCap = (ball.flickT || 0) > 0 ? Math.max(0.6, preVy) : lowBall ? 0.12 : 0.3;
       if (ball.vel.y > vyCap) ball.vel.y = THREE.MathUtils.lerp(ball.vel.y, vyCap, dw);   // no popping up on a dribble
+      if (ball.vel.y < -0.3 && ball.pos.y < ball.r + 0.06) ball.vel.y = THREE.MathUtils.lerp(ball.vel.y, -0.3, dw);
       ball.spin.multiplyScalar(1 - 0.5 * dw);
       if (dw > 0.5) ball.dribbleT = 0.45;                            // brief "ball at your feet" grip (ball.js)
     }
