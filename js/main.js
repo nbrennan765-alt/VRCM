@@ -21,6 +21,7 @@ import { arenaCollide } from './arena.js';
 import { Online, REGIONS, MODES, defaultRegion } from './online.js';
 import { RemotePlayer } from './remote.js';
 import { MenuMirror, inMenuMirror, MENU_MIRROR_ORDER } from './menumirror.js';
+import { Ratings } from './rating.js';
 import { Gloves } from './gloves.js';
 import { checkName } from './names.js';
 import { billing, initBilling, buyCoins } from './billing.js';
@@ -158,6 +159,8 @@ function giveOwnerEverything() {
 giveOwnerEverything();
 if (!Number.isFinite(prefs.coins)) prefs.coins = START_COINS;
 const savePrefs = () => { try { localStorage.setItem('vrcm.prefs', JSON.stringify(prefs)); } catch (e) { /* ignore */ } };
+// (1.0) YOUR PLAYER RATING: Dribbling · Shooting · Passing · Defending · Goalkeeping (js/rating.js)
+const ratings = new Ratings(prefs, savePrefs);
 // daily coins: +50 the first time you play each day; a new day starts at 12 am UK time
 const DAILY_COINS = 50;
 function ukDay(t = Date.now()) {
@@ -276,6 +279,7 @@ const menu = new Menu(scene, {
   state: () => ({
     inMatch: G.match || G.halfMatch ? (G.halfMatch ? 'HALF-TIME · ' : '') + matchLine() : null,
     career: career.exists ? careerSummary() : null,
+    rating: ratings.view(),   // (1.0)
     fulltime: G.fulltime,
     inVR: G.mode === 'vr',
     mapId: world.id, mapName: mapLabel(world.id),
@@ -462,7 +466,7 @@ voice.setEnabled(prefs.voice !== false);
 var online = new Online({
   voice,
   scene, get ball() { return ball; }, get feet() { return feet; },
-  me: () => ({ name: prefs.name || 'Player', pid: prefs.owner ? OWNER_ID : (prefs.playerId || ''), nb: prefs.showBadge === false,
+  me: () => ({ name: prefs.name || 'Player', pid: prefs.owner ? OWNER_ID : (prefs.playerId || ''), nb: prefs.showBadge === false, ovr: ratings.overall(),
     look: { boot: prefs.boot, bootDesign: prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? prefs.bootDesign : null, sock: prefs.sock, hat: prefs.hat && prefs.owned.hats.includes(prefs.hat) ? prefs.hat : null } }),
   head: (out) => { rig.updateMatrixWorld(true); return camera.getWorldPosition(out); },
   headQuat: (out) => camera.getWorldQuaternion(out),
@@ -483,6 +487,7 @@ var online = new Online({
   // (1.0) players' own balls in public practice (one each)
   newBall: (style) => { const b = new Ball(scene, { material: xbMaterial(style) }); b.setLights(world.ballLights); b.sync(); return b; },
   myBallStyle: () => ballStyleNow(),
+  myGoal: () => ratings.add('shooting', 10, 'goal', 1.5),   // (1.0) you scored online: rating
   // (1.0) add friends in a lobby
   friendCode: () => (typeof presence === 'object' ? presence.myCode : ''),
   isFriend: (code) => (prefs.friends || []).some((f) => f.code === code),
@@ -1686,6 +1691,8 @@ function beginMatch(keepWorld = false) {
     offsets: [club, opp].map((t) => career.squad(t.id).map((p) => p.rating - D.strengths[t.id])),
     ratings: [club, opp].map((t) => career.squad(t.id).map((p) => p.rating)),
     onGoal: (team, sc, late, info = {}) => {
+      if (team === 0 && info.you) ratings.add('shooting', 12, 'goal', 1.5);      // (1.0) your goal
+      if (team === 0 && info.assist) ratings.add('passing', 8, 'assist', 1.5);   // (1.0) your assist
       commentary.say(team === 0 ? (info.you ? 'goalYou' : info.assist ? 'goalAssist' : 'goalUs') : 'goalThem', 3);   // (0.9)
       if (sc[0] === sc[1]) setTimeout(() => commentary.say('equaliser', 2), 4200); else if (late) setTimeout(() => commentary.say('late', 2), 4200);
       replayGoal();   // (0.9) the slow-motion replay, after the celebration
@@ -1729,7 +1736,14 @@ function beginMatch(keepWorld = false) {
     onMiss: (team, user, kind) => commentary.say(team === 0 ? (kind === 'over' ? 'overUs' : 'wideUs') : 'missThem', 2),
     onCard: (team, kind) => commentary.say(kind === 'yellow' ? 'yellow' : 'red', kind === 'yellow' ? 2 : 3),
     onFoul: (team, inBox, victimIsUser) => { if (!inBox) commentary.say(victimIsUser ? 'fouledYou' : 'foul', victimIsUser ? 2 : 1); },
-    onSkill: () => commentary.say('skill', 2),
+    onSkill: (ok) => { commentary.say('skill', 2); if (ok) ratings.add('dribbling', 12, 'skill', 1); },
+    // (1.0) player rating: your passes, tackles, keeper saves and shots on target
+    onStat: (kind, d = 0) => {
+      if (kind === 'pass') ratings.add('passing', d > 20 ? 6 : 4, 'pass', 0.8);
+      else if (kind === 'tackle') ratings.add('defending', 6, 'tackle', 1);
+      else if (kind === 'gksave') ratings.add('goalkeeping', 6, 'gksave', 1);
+      else if (kind === 'onTarget') ratings.add('shooting', 3, 'ontarget', 1);
+    },
     wet: !!(G.weather && G.weather.kind === 'rain'),   // (0.9) rain: keepers spill more
     onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7, ball.pos),
     fight: fightThisMatch,
@@ -2401,7 +2415,7 @@ function physics(dt, withFeet) {
       }
       if (gloves.on) {
         const sp = gloves.collide(ball, rigVel, inOwnBox(headWorld.x, headWorld.z));
-        if (sp > 0) { onTouch(sp, false); if (sp > 4) { flash('Save!', '#b9f6ca', 0.8); if (G.match && sp > 8) commentary.say('saveYou', 2); } }
+        if (sp > 0) { onTouch(sp, false); if (sp > 4) { flash('Save!', '#b9f6ca', 0.8); ratings.add('goalkeeping', sp > 10 ? 7 : 4, 'save', 1.2); if (G.match && sp > 8) commentary.say('saveYou', 2); } }
       }
       bodyCollide();
       headCollide();
@@ -2422,12 +2436,28 @@ function physics(dt, withFeet) {
 
 function onTouch(speed, power, grab = false) {
   ball.lastTouch = G.time;
+  rateTouch(speed, grab);   // (1.0) your player rating
   if (online.active) online.localTouch(ball.vel.length());
   if (G.match) G.match.userTouch(G.time, grab ? 99 : speed);   // a keeper's catch always counts
   if (speed > 3) G.lastKick = ball.vel.length();
   // (0.8) every touch makes a sound — soft touches a soft tap, kicks a thud (not twice for one touch)
   if (speed > 0.5 && G.time - (G.touchSndT || -9) > 0.09) { G.touchSndT = G.time; sound.kick(Math.min(1, speed / 20), ball.pos); }
 }
+
+// (1.0) PLAYER RATING from your touches: soft touches close to you and keepy-ups = Dribbling,
+// hard strikes = Shooting, catches = Goalkeeping (goals, passes, tackles and saves come from the game)
+function rateTouch(speed, grab) {
+  if (grab) { ratings.add('goalkeeping', 4, 'catch', 1.5); return; }
+  const near = Math.hypot(ball.pos.x - headWorld.x, ball.pos.z - headWorld.z) < 1.6;
+  if (speed > 0.4 && speed < 5.5 && near) {
+    if (ball.pos.y > 0.32 && G.time - (G.rateTouchT || -9) < 1.6) ratings.add('dribbling', 1.5, 'juggle', 0.25);   // keepy-ups
+    else if (Math.hypot(rigVel.x, rigVel.z) > 1) ratings.add('dribbling', 0.6, 'drib', 0.35);                     // dribbling on the move
+    else ratings.add('dribbling', 0.25, 'touch', 0.5);
+  }
+  if (speed > 15) ratings.add('shooting', 1, 'strike', 0.6);
+  G.rateTouchT = G.time;
+}
+ratings.onUp = (s, v) => { if (!G.match || G.match.frozen) flash(`${s.name.toUpperCase()} ${v} ▲`, '#fde047', 2); };
 
 // your legs/body: running into the ball nudges it (it never sticks to you)
 function bodyCollide() {
@@ -2491,8 +2521,9 @@ function rules(dt) {
     // did it go through one of the corner target rings?
     let hit = null;
     if (p.x > 0) for (const t of world.targets) if (Math.hypot(p.y - t.y, p.z - t.z) < t.r + ball.r * 0.5) hit = t;
-    if (hit) { hit.flash = 1.5; flash(`TARGET HIT! ${kmh} km/h`, '#fde047', 3); world.screen.show('TARGET!', `${kmh} KM/H`); }
+    if (hit) { hit.flash = 1.5; flash(`TARGET HIT! ${kmh} km/h`, '#fde047', 3); world.screen.show('TARGET!', `${kmh} KM/H`); ratings.add('shooting', 4, 'goal', 1.5); }
     else {
+      if (!own && G.time - (ball.lastTouch || -9) < 6) ratings.add('shooting', 3, 'goal', 1.5);   // (1.0) a free-play goal
       flash(own ? 'Conceded!' : `GOAL! ${kmh} km/h`, own ? '#fca5a5' : '#fde047', 3);
       world.screen.show(own ? 'CONCEDED' : 'GOAL!', `${kmh} KM/H`);
     }
@@ -2604,6 +2635,7 @@ function hudUpdate(dt, { carry, isKeeper, inBox }) {
   sound.update(dt);
   updateMirror();
   updateMenuMirror();   // (1.0)
+  ratings.tick(dt);     // (1.0) saves your rating every few seconds
   if (G.mode !== 'menu') nearStore();
   G.msgT = Math.max(0, G.msgT - dt);
   let message = '', color = '#fff';

@@ -10,7 +10,8 @@ export const NEWS = [
   {
     title: 'Version 1.0',
     items: [
-      'NEW MENU: a big picture of your pitch with Play · quick ways to play · Jump-in pitch cards · your player card on the left · a dock of shortcuts underneath',
+      'PLAYER RATINGS: everyone has a rating · Dribbling · Shooting · Passing · Defending · Goalkeeping go up as you play · other players see your overall online',
+      'NEW MENU: VRCM TV-style look · your pitch with Play · quick ways to play · pitch cards · your rating card on the left · a scoreboard bar of tabs on top',
       'MIRROR IN THE MENU: a mirror card with dressing-room lights on the right of the menu · see yourself (kit, boots and hat) · your boots stay on the floor while the menu is open',
       'ADD FRIENDS IN LOBBIES: tap + Add next to anyone in your lobby · they get a friend request and can Accept',
       'CHANGE LOBBY: switch to another public practice straight from your lobby (no going back to free play) · see how many people are online',

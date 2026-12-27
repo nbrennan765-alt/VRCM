@@ -228,9 +228,9 @@ export class Menu {
       new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, fog: false }));
     this.root = new THREE.Group();
     this.root.add(this.panel);
-    // (1.0) NEW MENU: side panels round the main one — your player card on the left and a dock of
-    // shortcuts underneath (the mirror on the right is built in main.js / menumirror.js)
-    this.side = { left: this.makeSide('left', 420, 704), dock: this.makeSide('dock', 1040, 132) };
+    // (1.0) NEW MENU: side panels round the main one — your player rating card on the left and a
+    // scoreboard bar of tabs on top (the mirror on the right is built in main.js / menumirror.js)
+    this.side = { left: this.makeSide('left', 420, 704), dock: this.makeSide('dock', 1040, 64) };   // (dock = the scoreboard bar on top)
     this.mapImgs = {};
     // a dark see-through backdrop all around you while the menu is open (you can still see the pitch)
     this.backdrop = new THREE.Mesh(new THREE.SphereGeometry(6, 24, 12),
@@ -263,7 +263,7 @@ export class Menu {
       // (1.0) the side panels curve round you: player card on the left, the dock underneath
       const place = (mesh, ang, dist, y, tilt = 0) => { const a = yaw + ang; mesh.position.set(-Math.sin(a) * dist, y, -Math.cos(a) * dist); mesh.rotation.set(tilt, a, 0, 'YXZ'); };
       place(this.side.left.mesh, 0.8, 1.27, headWorld.y - 0.05);
-      place(this.side.dock.mesh, 0, 1.2, headWorld.y - 0.05 - PH / 2 - 0.115, -0.38);
+      place(this.side.dock.mesh, 0, 1.285, headWorld.y - 0.05 + PH / 2 + 0.07, 0.16);   // (1.0) the scoreboard bar sits on top of the menu
       // the mirror card goes on the right, matching the player card on the left (main.js / menumirror.js)
       const ma = yaw - 0.8;
       this.mirrorSpot = { x: headWorld.x - Math.sin(ma) * 1.27, z: headWorld.z - Math.cos(ma) * 1.27, yaw: ma, headY: headWorld.y };
@@ -443,9 +443,10 @@ export class Menu {
       else { fill.addColorStop(0, hov ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.11)'); fill.addColorStop(1, hov ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.05)'); }
       if (hov) { g.shadowColor = opts.primary ? 'rgba(253,224,71,0.7)' : 'rgba(253,224,71,0.35)'; g.shadowBlur = 20; }
       const rr = opts.pill ? h / 2 : 18;   // (1.0) round "pill" buttons
-      g.fillStyle = fill; round(g, x, y, w, h, rr); g.fill(); g.shadowBlur = 0;
-      g.strokeStyle = opts.primary ? 'rgba(255,255,255,0.45)' : hov ? 'rgba(253,224,71,0.55)' : 'rgba(255,255,255,0.13)'; g.lineWidth = 1.5; round(g, x + 0.75, y + 0.75, w - 1.5, h - 1.5, rr - 0.5); g.stroke();
-      if (opts.selected) { g.strokeStyle = ACCENT; g.lineWidth = 6; round(g, x + 3, y + 3, w - 6, h - 6, Math.max(4, rr - 2)); g.stroke(); }
+      const shape = (sx, sy, sw, sh, sr) => opts.slant ? slant(g, sx, sy, sw, sh, opts.slant) : round(g, sx, sy, sw, sh, sr);   // (1.0) slanted "broadcast" buttons
+      g.fillStyle = fill; shape(x, y, w, h, rr); g.fill(); g.shadowBlur = 0;
+      g.strokeStyle = opts.primary ? 'rgba(255,255,255,0.45)' : hov ? 'rgba(253,224,71,0.55)' : 'rgba(255,255,255,0.13)'; g.lineWidth = 1.5; shape(x + 0.75, y + 0.75, w - 1.5, h - 1.5, rr - 0.5); g.stroke();
+      if (opts.selected) { g.strokeStyle = ACCENT; g.lineWidth = 6; shape(x + 3, y + 3, w - 6, h - 6, Math.max(4, rr - 2)); g.stroke(); }
       if (opts.icon && !opts.tile) {
         // icon on the left, words next to it
         const ink = opts.primary ? '#0a1f5c' : '#fff';
@@ -596,57 +597,68 @@ export class Menu {
       btn('Quit match', 56, 340, 440, 112, () => this.go('quitconfirm'), { sub: 'The result won\'t count' });
       text('A = call for the ball · Grip = sprint · Hold Y = this menu', CW / 2, CH - 60, 24, '#93c5fd', 'center', '400');
     } else if (this.screen === 'main') {
-      // (1.0) NEW HOME: a big picture of your pitch with Play, the ways to play, and pitches to jump into
+      // (1.0) NEW HOME, VRCM style: a TV-graphics banner (your pitch on the right, slanted), the ways to play,
+      // and a row of pitches. Slanted shapes + gold stripes = our own look.
       const O = st.online || {}, inOnline = O.phase && O.phase !== 'off';
-      const hx = 22, hy = 22, hw = CW - 44, hh = 300;
-      g.save(); round(g, hx, hy, hw, hh, 26); g.clip();
-      const img = this.mapImg(st.mapId);
+      const hx = 22, hy = 22, hw = CW - 44, hh = 300, cut = 380;
+      g.save(); round(g, hx, hy, hw, hh, 22); g.clip();
+      // the left half: dark with gold stripes
+      const lg = g.createLinearGradient(hx, hy, hx + 520, hy + hh); lg.addColorStop(0, '#1a2440'); lg.addColorStop(1, '#0a0f1e');
+      g.fillStyle = lg; g.fillRect(hx, hy, hw, hh);
+      g.globalAlpha = 0.07; g.fillStyle = '#facc15';
+      for (let x = hx - hh; x < hx + 560; x += 34) { g.beginPath(); g.moveTo(x, hy + hh); g.lineTo(x + hh, hy); g.lineTo(x + hh + 12, hy); g.lineTo(x + 12, hy + hh); g.closePath(); g.fill(); }
+      g.globalAlpha = 1;
+      // the right half: your pitch, cut with a slanted edge
+      const px0 = hx + cut, img = this.mapImg(st.mapId);
+      g.save(); g.beginPath(); g.moveTo(px0 + 90, hy); g.lineTo(hx + hw, hy); g.lineTo(hx + hw, hy + hh); g.lineTo(px0, hy + hh); g.closePath(); g.clip();
       if (img.complete && img.naturalWidth) {
-        const k = Math.max(hw / img.naturalWidth, hh / img.naturalHeight), dw = img.naturalWidth * k, dh = img.naturalHeight * k;
-        g.drawImage(img, hx + (hw - dw) * 0.6, hy + (hh - dh) / 2, dw, dh);
-      } else { const pg = g.createLinearGradient(0, hy, 0, hy + hh); pg.addColorStop(0, '#0f2a5c'); pg.addColorStop(1, '#14532d'); g.fillStyle = pg; g.fillRect(hx, hy, hw, hh); }
-      const sh = g.createLinearGradient(hx, 0, hx + hw * 0.78, 0);
-      sh.addColorStop(0, 'rgba(6,9,20,0.93)'); sh.addColorStop(0.5, 'rgba(6,9,20,0.5)'); sh.addColorStop(1, 'rgba(6,9,20,0)');
-      g.fillStyle = sh; g.fillRect(hx, hy, hw, hh);
-      const sb = g.createLinearGradient(0, hy + hh * 0.55, 0, hy + hh); sb.addColorStop(0, 'rgba(6,9,20,0)'); sb.addColorStop(1, 'rgba(6,9,20,0.75)');
-      g.fillStyle = sb; g.fillRect(hx, hy, hw, hh);
+        const aw = hx + hw - px0, k = Math.max(aw / img.naturalWidth, hh / img.naturalHeight), dw = img.naturalWidth * k, dh = img.naturalHeight * k;
+        g.drawImage(img, px0 + (aw - dw) * 0.5, hy + (hh - dh) / 2, dw, dh);
+      } else { g.fillStyle = '#14532d'; g.fillRect(px0, hy, hw, hh); }
+      const fade = g.createLinearGradient(px0, 0, px0 + 200, 0); fade.addColorStop(0, 'rgba(10,15,30,0.85)'); fade.addColorStop(1, 'rgba(10,15,30,0)');
+      g.fillStyle = fade; g.fillRect(px0, hy, 220, hh);
       g.restore();
-      g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 2; round(g, hx + 1, hy + 1, hw - 2, hh - 2, 25); g.stroke();
-      // "your pitch" tag, the map's name, and what you're playing
-      g.font = '900 15px sans-serif'; const tw0 = g.measureText('YOUR PITCH').width + 44;
-      g.fillStyle = 'rgba(250,204,21,0.16)'; round(g, hx + 30, hy + 28, tw0, 32, 16); g.fill();
-      g.strokeStyle = 'rgba(250,204,21,0.55)'; g.lineWidth = 1.5; round(g, hx + 30.75, hy + 28.75, tw0 - 1.5, 30.5, 15.25); g.stroke();
-      g.fillStyle = '#fde047'; g.beginPath(); g.arc(hx + 48, hy + 44, 5, 0, Math.PI * 2); g.fill();
-      text('YOUR PITCH', hx + 60, hy + 45, 15, '#fde047', 'left', '900');
-      text(`VRCM ${VERSION}`, hx + hw - 26, hy + 44, 16, 'rgba(255,255,255,0.75)', 'right', '800');
-      g.save(); g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 14;
-      textFit(String(st.mapName || 'Pitch').toUpperCase(), hx + 30, hy + 112, 620, 60, '#fff', 'left', 'italic 900');
+      // a gold slash between the two halves
+      g.fillStyle = '#facc15'; g.beginPath(); g.moveTo(px0 + 90, hy); g.lineTo(px0 + 100, hy); g.lineTo(px0 + 10, hy + hh); g.lineTo(px0, hy + hh); g.closePath(); g.fill();
       g.restore();
-      text(`Free play  ·  ${st.roleName}  ·  ${C ? C.clubName : 'No club yet'}`, hx + 32, hy + 158, 22, '#cbd5e1', 'left', '600');
-      btn('▶  Play', hx + 30, hy + 200, 186, 66, () => A.freePlay(), { primary: true, pill: true, size: 28 });
-      btn('Change map', hx + 230, hy + 200, 214, 66, () => this.go('maps'), { pill: true, icon: 'map', iconSize: 28, size: 24 });
-      btn('My player', hx + 458, hy + 200, 200, 66, () => this.go('custom'), { pill: true, icon: 'shirt', iconSize: 28, size: 24 });
+      g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 2; round(g, hx + 1, hy + 1, hw - 2, hh - 2, 21); g.stroke();
+      // "NOW ON" label, the pitch's name with a gold underline, and what you're playing
+      g.fillStyle = '#facc15'; slant(g, hx + 28, hy + 30, 118, 30, 10); g.fill();
+      text('NOW ON', hx + 85, hy + 46, 16, '#0b1120', 'center', '900');
+      text(`VRCM ${VERSION}`, hx + hw - 24, hy + 44, 16, 'rgba(255,255,255,0.85)', 'right', '800');
+      g.save(); g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 12;
+      textFit(String(st.mapName || 'Pitch').toUpperCase(), hx + 30, hy + 108, cut + 40, 54, '#fff', 'left', 'italic 900');
+      g.restore();
+      g.fillStyle = '#facc15'; g.fillRect(hx + 32, hy + 140, 70, 5);
+      textFit(`Free play · ${st.roleName} · ${C ? C.clubName : 'No club yet'}`, hx + 32, hy + 170, cut, 20, '#cbd5e1', 'left', '600');
+      btn('▶  PLAY', hx + 28, hy + 206, 170, 62, () => A.freePlay(), { primary: true, slant: 16, size: 26, italic: true });
+      btn('Map', hx + 206, hy + 206, 150, 62, () => this.go('maps'), { slant: 16, icon: 'map', iconSize: 26, size: 22 });
+      btn('Player', hx + 364, hy + 206, 160, 62, () => this.go('custom'), { slant: 16, icon: 'shirt', iconSize: 26, size: 22 });
       // the ways to play
       const my = 340, mh = 112, mw = (CW - 44 - 2 * 14) / 3;
       btn('PLAY ONLINE', 22, my, mw, mh, () => this.go('online'), { primary: true, icon: 'globe', iconSize: 44, size: 30, italic: true,
         sub: O.phase === 'searching' ? 'Searching…' : inOnline ? 'You\'re online · tap' : st.onlineCount ? `● ${st.onlineCount} online · voice chat` : '1v1 · 2v2 · 3v3 · voice' });
       btn('Career', 22 + mw + 14, my, mw, mh, () => A.openCareer(), { icon: 'trophy', iconSize: 40, size: 30, sub: C ? `${C.clubName} · S${C.season}` : 'Start at 60 · reach 99' });
       btn('Practice', 22 + 2 * (mw + 14), my, mw, mh, () => { A.browsePractice(); this.go('practice'); }, { icon: 'ball', iconSize: 40, size: 30, sub: 'Public · own ball each' });
-      // jump in: tap a pitch to play there
-      text('JUMP IN', 26, 482, 16, '#fde047', 'left', '900');
-      text('Tap a pitch to play there', 112, 482, 16, '#94a3b8', 'left', '600');
-      const cards = [...st.maps.map((m) => ({ id: m.id, name: m.name, sub: m.seasonal ? 'Until 5 Jan' : m.id === 'starter' ? 'Hub · Store · mirror' : 'Free play' })),
-        { id: 'home', name: 'Club stadiums', sub: '200 grounds · 5 countries', go: 'stadiums' }];
-      carousel('jump', 62, 500, CW - 124, 176, cards.length, 214, 14, (i, x, y, w, h, o) => {
-        const c = cards[i];
-        btn('', x, y, w, h, () => { if (c.go) this.go(c.go); else { A.setMap(c.id); A.freePlay(); } }, { ...o, size: 1, selected: c.go ? String(st.mapId).startsWith('home:') : st.mapId === c.id });
+      for (let i = 0; i < 3; i++) { const cx = 22 + i * (mw + 14) + mw - 46; g.fillStyle = i === 0 ? 'rgba(11,17,32,0.18)' : 'rgba(250,204,21,0.22)'; slant(g, cx, my, 14, mh, 10); g.fill(); slant(g, cx + 18, my, 6, mh, 10); g.fill(); }
+      // pitches
+      g.fillStyle = '#facc15'; slant(g, 24, 470, 112, 26, 8); g.fill();
+      text('PITCHES', 80, 484, 15, '#0b1120', 'center', '900');
+      text('Tap one to play there', 148, 484, 16, '#94a3b8', 'left', '600');
+      const cards = [...st.maps.map((m) => ({ id: m.id, name: m.name, sub: m.seasonal ? 'Until 5 Jan' : m.id === 'starter' ? 'Hub · Store' : 'Free play' })),
+        { id: 'home', name: 'Club stadiums', sub: '200 grounds', go: 'stadiums' }];
+      carousel('jump', 62, 506, CW - 124, 170, cards.length, 214, 14, (i, x, y, w, h, o) => {
+        const c = cards[i], sel = c.go ? String(st.mapId).startsWith('home:') : st.mapId === c.id;
+        btn('', x, y, w, h, () => { if (c.go) this.go(c.go); else { A.setMap(c.id); A.freePlay(); } }, { ...o, size: 1, slant: 18, selected: sel });
         const im = this.mapImg(c.id);
-        g.save(); round(g, x + 7, y + 7, w - 14, h - 62, 13); g.clip();
-        if (im.complete && im.naturalWidth) { const k = Math.max((w - 14) / im.naturalWidth, (h - 62) / im.naturalHeight); g.drawImage(im, x + 7 + (w - 14 - im.naturalWidth * k) * 0.6, y + 7 + (h - 62 - im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k); }
+        g.save(); slant(g, x + 6, y + 6, w - 12, h - 12, 16); g.clip();
+        if (im.complete && im.naturalWidth) { const k = Math.max(w / im.naturalWidth, h / im.naturalHeight); g.drawImage(im, x + (w - im.naturalWidth * k) * 0.6, y + (h - im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k); }
         else { g.fillStyle = '#14532d'; g.fillRect(x, y, w, h); }
+        const bg = g.createLinearGradient(0, y + h * 0.4, 0, y + h); bg.addColorStop(0, 'rgba(6,9,20,0)'); bg.addColorStop(1, 'rgba(6,9,20,0.92)');
+        g.fillStyle = bg; g.fillRect(x, y, w, h);
         g.restore();
-        textFit(c.name, x + 14, y + h - 36, w - 28, 20, '#fff', 'left', '800');
-        textFit(c.sub, x + 14, y + h - 15, w - 28, 14, '#94a3b8', 'left', '600');
+        textFit(c.name.toUpperCase(), x + 20, y + h - 42, w - 44, 19, '#fff', 'left', 'italic 900');
+        textFit(c.sub, x + 18, y + h - 20, w - 44, 14, sel ? '#fde047' : '#cbd5e1', 'left', '700');
       });
     }
 
@@ -707,14 +719,18 @@ export class Menu {
         // (1.0) each player: name (badge or ID) and an "Add" button to send them a friend request
         const row = (p, x, y, w) => {
           g.fillStyle = p.me ? 'rgba(253,224,71,0.16)' : 'rgba(255,255,255,0.08)'; round(g, x - 10, y, w, 42, 12); g.fill();
-          const bw = p.me ? 0 : 74, nameW = w - 30 - bw;
+          const bw = p.me ? 0 : 74;
+          // (1.0) their overall player rating in a little gold box
+          let nx = x + 4;
+          if (p.ovr > 0) { g.fillStyle = '#facc15'; slant(g, x, y + 8, 38, 26, 6); g.fill(); text(String(p.ovr), x + 19, y + 22, 16, '#0b1120', 'center', 'italic 900'); nx = x + 44; }
+          const nameW = w - 30 - bw - (nx - x - 4);
           if (p.badge) {   // (0.7) their badge instead of the ID
             const bdw = badgeWidth(g, p.badge, 20);
-            textFit(`${p.name}${p.me ? ' (you)' : ''}${p.host ? ' · host' : ''}`, x + 4, y + 21, nameW - bdw - 8, 21, '#fff', 'left', '800');
-            drawBadge(g, p.badge, x + nameW - 6, y + 21, 20, 'right');
+            textFit(`${p.name}${p.me ? ' (you)' : ''}${p.host ? ' · host' : ''}`, nx, y + 21, nameW - bdw - 8, 21, '#fff', 'left', '800');
+            drawBadge(g, p.badge, nx + nameW - 6, y + 21, 20, 'right');
           } else {
-            textFit(`${p.name}${p.me ? ' (you)' : ''}`, x + 4, y + 21, nameW - 70, 21, '#fff', 'left', '800');
-            text(`${p.pid || ''}${p.host ? ' · host' : ''}`, x + nameW - 6, y + 21, 15, '#93c5fd', 'right', '700');
+            textFit(`${p.name}${p.me ? ' (you)' : ''}`, nx, y + 21, nameW - 70, 21, '#fff', 'left', '800');
+            text(`${p.pid || ''}${p.host ? ' · host' : ''}`, nx + nameW - 6, y + 21, 15, '#93c5fd', 'right', '700');
           }
           if (!p.me) {
             const f = p.friend, lab = f === 'friends' ? '✓ Friends' : f === 'sent' ? 'Sent' : f === 'asked' ? 'Accept' : f === 'no' ? 'Ask again' : '+ Add';
@@ -1901,111 +1917,119 @@ export class Menu {
     S.tex.needsUpdate = true;
   }
 
-  // the player card, coins + Store, calibration and friends
+  // the player rating card, coins + Store, calibration and friends
   drawLeft(S, st, g, A, text, fit, card, sbtn) {
-    const W = S.W, C = st.career;
-    // 1) player card (tap it: Career)
-    card(0, 0, W, 322);
-    g.save(); round(g, 0, 0, W, 150, 26); g.clip();
-    const c1 = C ? C.club.c1 : '#1e293b', c2 = C ? C.club.c2 : '#facc15';
-    const tg = g.createLinearGradient(0, 0, W, 150); tg.addColorStop(0, c1); tg.addColorStop(1, '#0b1020');
-    g.fillStyle = tg; g.fillRect(0, 0, W, 150);
-    g.globalAlpha = 0.16; g.fillStyle = c2; for (let x = -150; x < W; x += 46) { g.beginPath(); g.moveTo(x, 150); g.lineTo(x + 150, 0); g.lineTo(x + 168, 0); g.lineTo(x + 18, 150); g.closePath(); g.fill(); }
+    const W = S.W, C = st.career, R = st.rating || { overall: 40, skills: [] };
+    // 1) PLAYER RATING: a gold hexagon with your overall, your name, and a bar for each skill
+    card(0, 0, W, 360);
+    g.save(); round(g, 0, 0, W, 132, 26); g.clip();
+    const tg = g.createLinearGradient(0, 0, W, 132); tg.addColorStop(0, C ? C.club.c1 : '#24304f'); tg.addColorStop(1, '#0b1020');
+    g.fillStyle = tg; g.fillRect(0, 0, W, 132);
+    g.globalAlpha = 0.12; g.fillStyle = C ? C.club.c2 : '#facc15';
+    for (let x = -132; x < W; x += 30) { g.beginPath(); g.moveTo(x, 132); g.lineTo(x + 132, 0); g.lineTo(x + 140, 0); g.lineTo(x + 8, 132); g.closePath(); g.fill(); }
     g.restore();
-    if (C) { g.drawImage(badgeCanvas(C.club, 128), 22, 20, 80, 80); text(C.posName.toUpperCase(), 24, 124, 15, '#fff', 'left', '900'); }
-    else { drawIcon(g, 'ball', 60, 60, 60, '#fde047'); text('VRCM PLAYER', 24, 124, 15, '#fff', 'left', '900'); }
-    g.save(); g.shadowColor = 'rgba(0,0,0,0.5)'; g.shadowBlur = 10;
-    text(C ? String(C.overall) : '–', W - 26, 66, 76, '#fff', 'right', 'italic 900');
-    g.restore();
-    text('OVERALL', W - 28, 120, 13, 'rgba(255,255,255,0.85)', 'right', '900');
-    fit(st.name || 'Player', 24, 184, W - 48, 34, '#fff', 'left', '900');
+    // the hexagon
+    const hxc = 76, hyc = 70, hr = 54;
+    g.beginPath(); for (let k = 0; k < 6; k++) { const an = Math.PI / 6 + k * Math.PI / 3; g.lineTo(hxc + Math.cos(an) * hr, hyc + Math.sin(an) * hr); } g.closePath();
+    const hg = g.createLinearGradient(0, hyc - hr, 0, hyc + hr); hg.addColorStop(0, '#fde68a'); hg.addColorStop(1, '#d4a017');
+    g.fillStyle = hg; g.fill(); g.strokeStyle = '#fff8d6'; g.lineWidth = 3; g.stroke();
+    text(String(R.overall), hxc, hyc - 6, 46, '#0b1120', 'center', 'italic 900');
+    text('OVERALL', hxc, hyc + 28, 12, '#3f2d05', 'center', '900');
+    fit(st.name || 'Player', 148, 50, W - 170, 32, '#fff', 'left', '900');
     const idTxt = `ID ${st.owner ? 'A-0' : st.playerId || 'pending'}`;
-    text(idTxt, 24, 218, 16, '#94a3b8', 'left', '800');
-    if (st.badge) { g.save(); if (!st.badgeOn) g.globalAlpha = 0.35; g.font = '800 16px sans-serif'; drawBadge(g, st.badge, 24 + g.measureText(idTxt).width + 12, 218, 20); g.restore(); }
-    if (C) {
-      const ab = ['PAC', 'SHO', 'PAS', 'DRI', 'STA', 'DEF'];
-      ATTRS.forEach((a, i) => { const x = 24 + (i % 3) * 130, y = 258 + Math.floor(i / 3) * 38; text(String(Math.round(C.attrs[a.id] || 0)), x, y, 26, '#fff', 'left', '900'); text(ab[i], x + 42, y + 1, 14, '#94a3b8', 'left', '800'); });
-    } else { text('Start Career mode to get', 24, 260, 18, '#cbd5e1', 'left', '600'); text('your rating and stats →', 24, 288, 18, '#cbd5e1', 'left', '600'); }
-    sbtn('', 0, 0, W, 322, () => A.openCareer(), { invisible: true, r: 26 });
+    text(idTxt, 148, 86, 16, '#cbd5e1', 'left', '800');
+    if (st.badge) { g.save(); if (!st.badgeOn) g.globalAlpha = 0.35; g.font = '800 16px sans-serif'; drawBadge(g, st.badge, 148 + g.measureText(idTxt).width + 12, 86, 20); g.restore(); }
+    text(C ? `${C.posName} · ${C.clubName}` : 'PLAYER RATING', 148, 112, 13, '#fde68a', 'left', '900');
+    // skill bars
+    (R.skills || []).forEach((sk, i) => {
+      const y = 158 + i * 38;
+      text(sk.name.toUpperCase(), 24, y, 14, '#94a3b8', 'left', '900');
+      g.fillStyle = 'rgba(255,255,255,0.08)'; slant(g, 150, y - 8, 190, 16, 6); g.fill();
+      const pct = Math.max(0.04, (sk.value - 20) / 79);
+      const bgr = g.createLinearGradient(150, 0, 340, 0); bgr.addColorStop(0, '#facc15'); bgr.addColorStop(1, sk.value >= 80 ? '#4ade80' : sk.value >= 60 ? '#fde047' : '#f59e0b');
+      g.fillStyle = bgr; slant(g, 150, y - 8, Math.max(14, 190 * pct), 16, 6); g.fill();
+      text(String(sk.value), W - 24, y, 22, '#fff', 'right', '900');
+    });
+    text('Goes up as you play · tap for Career', 24, 344, 13, '#64748b', 'left', '700');
+    sbtn('', 0, 0, W, 360, () => A.openCareer(), { invisible: true, r: 26 });
     // 2) coins + Store
-    card(0, 336, W, 142);
-    text('COINS', 24, 366, 14, '#94a3b8', 'left', '900');
-    g.fillStyle = '#facc15'; g.beginPath(); g.arc(38, 406, 15, 0, Math.PI * 2); g.fill(); g.fillStyle = '#a16207'; g.font = '900 16px sans-serif'; g.textAlign = 'center'; g.fillText('C', 38, 407);
-    fit(st.owner ? '∞' : String(st.coins), 62, 406, 150, 36, '#facc15', 'left', '900');
+    card(0, 372, W, 120);
+    text('COINS', 24, 398, 14, '#94a3b8', 'left', '900');
+    g.fillStyle = '#facc15'; g.beginPath(); g.arc(38, 432, 14, 0, Math.PI * 2); g.fill(); g.fillStyle = '#a16207'; g.font = '900 15px sans-serif'; g.textAlign = 'center'; g.fillText('C', 38, 433);
+    fit(st.owner ? '∞' : String(st.coins), 60, 432, 140, 32, '#facc15', 'left', '900');
     const bd = st.bootDesign && st.shopBoots.find((b) => b.id === st.bootDesign);
     const bootCol = (BOOT_COLOURS[st.boot] || BOOT_COLOURS[0])[1];
-    drawBootIcon(g, bd || { upper: bootCol, panel: 0x0f172a, accent: 0xffffff, plate: 0x111827 }, W - 150, 392, 130);
+    drawBootIcon(g, bd || { upper: bootCol, panel: 0x0f172a, accent: 0xffffff, plate: 0x111827 }, W - 150, 420, 116);
     const ballObj = (st.balls || []).find((b) => b.id === st.ball);
-    if (ballObj) drawBallIcon(g, ballObj, W - 44, 400, 24);
-    sbtn('Store', 24, 432, 170, 34, () => { this.shopTab = this.shopTab || 'bundles'; A.ensureId?.(); this.go('shop'); }, { primary: true, size: 18 });
-    sbtn('Locker', 206, 432, 170, 34, () => this.go('locker'), { size: 18 });
+    if (ballObj) drawBallIcon(g, ballObj, W - 44, 426, 22);
+    sbtn('Store', 24, 452, 170, 32, () => { this.shopTab = this.shopTab || 'bundles'; A.ensureId?.(); this.go('shop'); }, { primary: true, size: 17 });
+    sbtn('Locker', 206, 452, 170, 32, () => this.go('locker'), { size: 17 });
     // 3) calibration
-    card(0, 492, W, 104);
-    text('BOOTS IN THE WRONG PLACE?', 24, 522, 14, '#94a3b8', 'left', '900');
-    text('Stand up straight,', 24, 550, 17, '#e2e8f0', 'left', '600');
-    text('arms by your sides', 24, 574, 17, '#e2e8f0', 'left', '600');
-    sbtn('Recalibrate', W - 172, 530, 150, 50, () => A.recalibrate(), { primary: true, size: 18 });
+    card(0, 504, W, 96);
+    text('BOOTS IN THE WRONG PLACE?', 24, 530, 14, '#94a3b8', 'left', '900');
+    text('Stand up straight,', 24, 556, 16, '#e2e8f0', 'left', '600');
+    text('arms by your sides', 24, 578, 16, '#e2e8f0', 'left', '600');
+    sbtn('Recalibrate', W - 172, 534, 150, 48, () => A.recalibrate(), { primary: true, size: 18 });
     // 4) friends
     const fOn = (st.friends || []).filter((f) => f.live).length;
-    card(0, 610, W, 94);
-    drawIcon(g, 'people', 44, 657, 34, '#fde047');
-    text('Friends', 78, 642, 22, '#fff', 'left', '800');
-    fit(`${fOn} online${st.friendCode ? ` · your code ${st.friendCode}` : ''}`, 78, 672, 210, 15, '#94a3b8', 'left', '700');
-    sbtn('Open', W - 122, 632, 100, 50, () => this.go('friends'), { size: 18 });
+    card(0, 612, W, 92);
+    drawIcon(g, 'people', 44, 658, 34, '#fde047');
+    text('Friends', 78, 644, 22, '#fff', 'left', '800');
+    fit(`${fOn} online${st.friendCode ? ` · your code ${st.friendCode}` : ''}`, 78, 674, 210, 15, '#94a3b8', 'left', '700');
+    sbtn('Open', W - 122, 634, 100, 48, () => this.go('friends'), { size: 18 });
   }
 
-  // the dock: shortcuts, who's online, the time, Exit VR and close
+  // (1.0) the SCOREBOARD BAR on top of the menu: a VRCM block, tabs, who's online, the time, Exit VR and close
   drawDock(S, st, g, A, text, fit, card, sbtn) {
-    const W = S.W, y0 = 50, bh = 76, sc = this.screen;
-    g.fillStyle = 'rgba(11,16,31,0.96)'; round(g, 0, y0, W, bh, bh / 2); g.fill();
-    g.strokeStyle = 'rgba(255,255,255,0.1)'; g.lineWidth = 2; round(g, 1, y0 + 1, W - 2, bh - 2, bh / 2 - 1); g.stroke();
+    const W = S.W, H = S.H, sc = this.screen, k = 14;
+    g.fillStyle = 'rgba(9,13,26,0.97)'; slant(g, 0, 4, W, H - 8, k); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.1)'; g.lineWidth = 2; slant(g, 1, 5, W - 2, H - 10, k); g.stroke();
+    // the VRCM block (gold), like a TV score bug
+    g.fillStyle = '#facc15'; slant(g, 0, 4, 112, H - 8, k); g.fill();
+    text('VRCM', 56, H / 2 + 1, 24, '#0b1120', 'center', 'italic 900');
     const careerScreens = ['hub', 'cnews', 'table', 'fixtures', 'squad', 'transfers', 'upgrade', 'contract', 'awards', 'cup', 'elite', 'ground'];
-    const nav = [
-      ['home', 'Home', () => this.go('main'), ['main']],
-      ['trophy', 'Career', () => A.openCareer(), careerScreens],
-      ['globe', 'Online', () => this.go('online'), ['online', 'practice']],
-      ['people', 'Friends', () => this.go('friends'), ['friends']],
-      ['locker', 'Locker', () => this.go('locker'), ['locker', 'custom']],
-      ['bag', 'Store', () => { this.shopTab = this.shopTab || 'bundles'; A.ensureId?.(); this.go('shop'); }, ['shop']],
-      ['map', 'Maps', () => this.go('maps'), ['maps', 'stadiums']],
-      ['star', "What's new", () => this.go('news'), ['news']],
-      ['gear', 'Settings', () => this.go('settings'), ['settings']],
+    const tabs = [
+      ['HOME', () => this.go('main'), ['main']],
+      ['CAREER', () => A.openCareer(), careerScreens],
+      ['ONLINE', () => this.go('online'), ['online', 'practice', 'friends']],
+      ['LOCKER', () => this.go('locker'), ['locker', 'custom']],
+      ['STORE', () => { this.shopTab = this.shopTab || 'bundles'; A.ensureId?.(); this.go('shop'); }, ['shop']],
+      ['MAPS', () => this.go('maps'), ['maps', 'stadiums']],
+      ['NEWS', () => this.go('news'), ['news']],
+      ['@gear', () => this.go('settings'), ['settings']],   // (Settings: a gear, to fit)
     ];
-    let x = 12; const cy = y0 + bh / 2, bs = 56, by = cy - bs / 2;
-    let tip = null;
-    for (const [ic, label, fn, scr] of nav) {
+    let x = 122; const ty = 10, th = H - 20;
+    for (const [label, fn, scr] of tabs) {
       const active = scr.includes(sc);
-      if (active) {
-        g.font = '800 20px sans-serif'; const w = 66 + g.measureText(label).width;
-        sbtn(label, x, by, w, bs, fn, { white: true, icon: ic, iconSize: 26, size: 20 }); x += w + 8;
-      } else {
-        const hov = sbtn('', x, by, bs, bs, fn, { icon: ic, iconSize: 26 });
-        if (hov) tip = { label, x: x + bs / 2 };
-        x += bs + 8;
-      }
+      const isIcon = label[0] === '@';
+      g.font = '900 15px sans-serif'; const w = isIcon ? 46 : g.measureText(label).width + 20;
+      const i = S.items.length, hov = i === S.hover; S.items.push({ x, y: ty, w, h: th, do: fn });
+      if (active) { g.fillStyle = 'rgba(250,204,21,0.92)'; slant(g, x, ty, w, th, 10); g.fill(); }
+      else if (hov) { g.fillStyle = 'rgba(255,255,255,0.16)'; slant(g, x, ty, w, th, 10); g.fill(); }
+      if (isIcon) drawIcon(g, label.slice(1), x + w / 2, H / 2, 22, active ? '#0b1120' : hov ? '#fff' : '#cbd5e1');
+      else text(label, x + w / 2, H / 2 + 1, 15, active ? '#0b1120' : hov ? '#fff' : '#cbd5e1', 'center', '900');
+      if (hov && !active) { g.fillStyle = '#facc15'; g.fillRect(x + 12, ty + th - 4, w - 24, 3); }
+      x += w + 4;
     }
-    g.fillStyle = 'rgba(255,255,255,0.14)'; g.fillRect(x + 2, cy - 22, 2, 44); x += 14;
-    // who's online (tap: Play online)
-    const off = typeof navigator !== 'undefined' && navigator.onLine === false;
-    const ol = off ? 'Offline' : st.onlineCount ? `${st.onlineCount} online` : 'Online';
-    g.font = '800 18px sans-serif'; const ow = g.measureText(ol).width + 48;
-    sbtn('', x, by + 6, ow, bs - 12, () => this.go('online'), { fill: 'rgba(255,255,255,0.07)' });
-    g.fillStyle = off ? '#f87171' : '#4ade80'; g.beginPath(); g.arc(x + 20, cy, 6, 0, Math.PI * 2); g.fill();
-    text(ol, x + 34, cy + 1, 18, '#fff', 'left', '800'); x += ow + 10;
-    // the time
+    // right side: close, Exit VR, the time, who's online
+    let r = W - 10;
+    const sq = (label, w, fn, o = {}) => {
+      const i = S.items.length, hov = i === S.hover; r -= w; S.items.push({ x: r, y: ty, w, h: th, do: fn });
+      g.fillStyle = o.fill ? (hov ? o.hot : o.fill) : hov ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.07)'; slant(g, r, ty, w, th, 10); g.fill();
+      if (o.icon) drawIcon(g, o.icon, r + w / 2, H / 2, 22, '#fff'); else text(label, r + w / 2, H / 2 + 1, 15, '#fff', 'center', '900');
+      r -= 6;
+    };
+    sq('', 48, () => this.close(), { icon: 'x', fill: '#b91c1c', hot: '#ef4444' });
+    sq('', 48, () => A.exit(), { icon: 'exit' });
     const d = new Date(), tm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    text(tm, x + 6, cy + 1, 20, '#e2e8f0', 'left', '800'); x += 76;
-    // Discord, Exit VR, close
-    const r = W - 12;
-    if (sbtn('', r - bs, by, bs, bs, () => this.close(), { fill: S.hover === S.items.length ? '#ef4444' : '#b91c1c', icon: 'x', iconSize: 26, ink: '#fff' })) tip = { label: 'Close menu', x: r - bs / 2 };
-    if (sbtn('', r - 2 * bs - 8, by, bs, bs, () => A.exit(), { icon: 'exit', iconSize: 26 })) tip = { label: st.inVR ? 'Exit VR' : 'Exit test mode', x: r - 1.5 * bs - 8 };
-    if (sbtn('', r - 3 * bs - 16, by, bs, bs, () => this.go('discord'), { icon: 'chat', iconSize: 26 })) tip = { label: 'Discord', x: r - 2.5 * bs - 16 };
-    // a little label over the shortcut you point at
-    if (tip) {
-      g.font = '800 17px sans-serif'; const tw = g.measureText(tip.label).width + 28, tx = Math.max(4, Math.min(W - tw - 4, tip.x - tw / 2));
-      g.fillStyle = 'rgba(11,16,31,0.95)'; round(g, tx, 4, tw, 34, 17); g.fill(); g.strokeStyle = 'rgba(253,224,71,0.5)'; g.lineWidth = 1.5; round(g, tx + 0.75, 4.75, tw - 1.5, 32.5, 16.25); g.stroke();
-      text(tip.label, tx + tw / 2, 22, 17, '#fff', 'center', '800');
-    }
+    r -= 58; text(tm, r + 29, H / 2 + 1, 18, '#fde047', 'center', '900'); r -= 6;
+    const off = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const ol = off ? 'OFFLINE' : st.onlineCount ? `${st.onlineCount} ONLINE` : 'ONLINE';
+    g.font = '900 15px sans-serif'; const ow = g.measureText(ol).width + 44;
+    const oi = S.items.length, ohov = oi === S.hover; r -= ow; S.items.push({ x: r, y: ty, w: ow, h: th, do: () => this.go('online') });
+    g.fillStyle = ohov ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.07)'; slant(g, r, ty, ow, th, 10); g.fill();
+    g.fillStyle = off ? '#f87171' : '#4ade80'; g.beginPath(); g.arc(r + 20, H / 2, 6, 0, Math.PI * 2); g.fill();
+    text(ol, r + 32, H / 2 + 1, 15, '#fff', 'left', '900');
   }
 }
 
@@ -2015,6 +2039,10 @@ function makeLaser(geo) {
   return l;
 }
 
+// a parallelogram leaning right by k pixels (VRCM's sporty "TV graphics" shape)
+function slant(g, x, y, w, h, k = 14) {
+  g.beginPath(); g.moveTo(x + k, y); g.lineTo(x + w, y); g.lineTo(x + w - k, y + h); g.lineTo(x, y + h); g.closePath();
+}
 function round(g, x, y, w, h, r) {
   g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();

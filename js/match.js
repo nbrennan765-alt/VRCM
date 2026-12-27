@@ -1372,14 +1372,17 @@ export class Match {
     }
     // ENCOURAGEMENT: you win the ball back (or save it, if you're in goal)
     if (team === 0 && user && before.team === 1 && before.p && t - before.t < 3 && !this.restart) {
+      this.o.onStat?.(this.o.userSlot === 0 ? 'gksave' : 'tackle');   // (1.0) your player rating
       if (this.o.userSlot === 0) this.mateGood('clap', ['Great save!', 'What a save!', 'Brilliant!'], 0.7);
       else this.mateGood(Math.random() < 0.5 ? 'clap' : 'thumbs', ['Well won!', 'Great tackle!', 'Good work!', 'Yes!'], 0.45);
     }
+    // (1.0) your pass reached a team-mate: player rating (how far it went)
+    if (team === 0 && !user && p && before.user && t - before.t < 3.5 && !this.restart && this.lastUser) this.o.onStat?.('pass', Math.hypot(p.pos.x - this.lastUser.pos.x, p.pos.z - this.lastUser.pos.z));
     // a good pass from you: the team-mate who gets it says thanks
     if (team === 0 && !user && p && before.user && t - before.t < 3.5 && !this.restart && this.lastUser && Math.hypot(p.pos.x - this.lastUser.pos.x, p.pos.z - this.lastUser.pos.z) > 12)
       this.mateGood('thumbs', ['Nice pass!', 'Great ball!', 'Lovely!', 'Good ball!'], 0.35, 1.6, 0.3, p);
     // your shot is saved: unlucky!
-    if (team === 1 && p && p.gk && before.user && t - before.t < 2 && !this.restart) this.mateGood('clap', ['Unlucky!', 'Keep shooting!', 'So close!'], 0.6, 1.8, 0.5);
+    if (team === 1 && p && p.gk && before.user && t - before.t < 2 && !this.restart) { this.mateGood('clap', ['Unlucky!', 'Keep shooting!', 'So close!'], 0.6, 1.8, 0.5); this.o.onStat?.('onTarget'); }
     this.lastTouch = { team, user, p, t };
     const prev = this.touches[this.touches.length - 1];
     if (!prev || prev.user !== user || prev.p !== p) this.touches.push({ team, user, p, t });

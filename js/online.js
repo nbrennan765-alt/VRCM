@@ -236,14 +236,16 @@ export class Online {
 
   hello() {
     const me = this.h.me();
-    return { name: me.name, pid: me.pid, nb: me.nb ? 1 : 0, since: this.since, lobbyId: this.go && this.go.lobbyId || null, look: me.look,
+    return { name: me.name, pid: me.pid, nb: me.nb ? 1 : 0, ovr: me.ovr || 0, since: this.since, lobbyId: this.go && this.go.lobbyId || null, look: me.look,
       map: this.phase === 'practice' ? this.mapNow() : undefined };
   }
 
   onHi(d, from) {
     if (!d || typeof d !== 'object') return;
     const known = this.info.has(from);
-    this.info.set(from, { name: String(d.name || 'Player').slice(0, 16), pid: String(d.pid || '').slice(0, 8), nb: !!d.nb, since: +d.since || 0, lobbyId: d.lobbyId || null, look: d.look || {} });
+    const prevFc = this.info.get(from) && this.info.get(from).fc;
+    this.info.set(from, { name: String(d.name || 'Player').slice(0, 16), pid: String(d.pid || '').slice(0, 8), nb: !!d.nb, since: +d.since || 0, lobbyId: d.lobbyId || null, look: d.look || {},
+      ovr: Math.max(0, Math.min(99, Math.round(+d.ovr) || 0)), fc: prevFc });   // (1.0) their overall rating
     if (!this.remotes.has(from)) this.remotes.set(from, new RemotePlayer(this.h.scene, from));
     this.refreshLook(from);
     if (this.voice) this.voice.setKey(from, this.info.get(from).pid || from);
@@ -267,7 +269,7 @@ export class Online {
     const i = this.info.get(id), r = this.remotes.get(id);
     if (!i || !r) return;
     const team = this.teamOf(id);
-    r.setLook({ ...i.look, name: i.name, pid: i.pid, nb: i.nb }, team >= 0 ? ONLINE_KITS[team] : PRACTICE_KIT);
+    r.setLook({ ...i.look, name: i.name, pid: i.pid, nb: i.nb, ovr: i.ovr }, team >= 0 ? ONLINE_KITS[team] : PRACTICE_KIT);
   }
 
   teamOf(id) { return this.gs && this.gs.teams && id in this.gs.teams ? this.gs.teams[id] : -1; }
@@ -458,6 +460,7 @@ export class Online {
 
   onPracticeGoal(d, from) {
     const name = from === this.self ? this.h.me().name : this.info.get(from)?.name || 'Someone';
+    if (from === this.self && (!d || !d.xb || (this.xb.get(this.self) && this.xb.get(this.self).lastToucher === this.self))) this.h.myGoal?.(true);   // (1.0) rating
     this.h.flash(`GOAL! ${name}`, '#fde047', 2.5);
     this.h.sound.cheer();
     if (this.h.goalFx && !(d && d.xb)) this.h.goalFx(name, d && d.side);   // (1.0) a goal with someone's own ball: no big show
@@ -653,6 +656,7 @@ export class Online {
           if (this.phase === 'match' || (this.phase === 'private' && g && g.phase === 'play')) {
             if (g && g.phase === 'play') {
               const d = { side, by: this.ball.lastToucher || this.self };
+              if (d.by === this.self && this.teamOf(this.self) === (side < 0 ? 1 : 0)) this.h.myGoal?.();   // (1.0) your goal: rating
               if (this.isHost()) this.onGoalReport(d, this.self); else this.room.send('goal', d, this.hostId());
             }
           } else if (!g || g.phase === 'lobby') {
@@ -739,7 +743,7 @@ export class Online {
   }
   roster() {
     const V = this.voice;
-    const list = [{ id: this.self, name: this.h.me().name, pid: this.h.me().pid, nb: this.h.me().nb, me: true }, ...[...this.info].map(([id, i]) => ({ id, name: i.name, pid: i.pid, nb: i.nb }))];
+    const list = [{ id: this.self, name: this.h.me().name, pid: this.h.me().pid, nb: this.h.me().nb, ovr: this.h.me().ovr || 0, me: true }, ...[...this.info].map(([id, i]) => ({ id, name: i.name, pid: i.pid, nb: i.nb, ovr: i.ovr || 0 }))];
     return list.map((p) => ({ ...p, team: this.teamOf(p.id), host: p.id === this.hostId(), badge: p.nb ? null : badgeOf(p.pid), rank: p.nb ? 0 : badgeRank(badgeOf(p.pid)),
       key: p.pid || p.id, muted: !!(V && !p.me && V.isMuted(p.pid || p.id)), talking: !!(V && !p.me && V.talking(p.id)), hasVoice: !!(V && V.peers.has(p.id)),
       friend: p.me ? '' : this.friendState(p.id) }))
