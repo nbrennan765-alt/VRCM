@@ -259,7 +259,7 @@ function applyPrefs() {
   if (![30, 45, 60, 90, 'smooth', 'fast'].includes(prefs.snap)) prefs.snap = 45;
   CONFIG.move.snapTurnDegrees = typeof prefs.snap === 'number' ? prefs.snap : 45;
   CONFIG.move.smoothTurn = prefs.snap === 'smooth' ? 140 : prefs.snap === 'fast' ? 230 : 0;
-  CONFIG.move.speedScale = prefs.speed;
+  CONFIG.move.speedScale = 1;   // (2.0) run speed is the same for everyone now (13 / 28 km/h) — the old setting is ignored
   // 0.4: leg settings removed — everyone gets the same VRFS / Kickoff-style legs (old saved values are ignored)
   prefs.reach = CONFIG.feet.heightScale;
   sound.enabled = prefs.sound;
@@ -1845,7 +1845,9 @@ function beginMatch(keepWorld = false) {
   // FITNESS (0.8): tired legs = a bit slower and a shorter sprint (the injury chances are below)
   const fit = career.fitness, lvl = D.difficulty || 'expert';
   savedRatings.sprintSecs = CONFIG.move.ballSprintSeconds;
-  CONFIG.move.fitScale = speedScale(fit); CONFIG.move.ballSprintSeconds = savedRatings.sprintSecs * sprintScale(fit);
+  // (2.0) PACE = how long your sprint lasts (everyone sprints at the same speed): 60 pace = 10 s, 99 = 13 s
+  const paceLen = 0.85 + 0.45 * r01(D.player.attrs.pace ?? 60);
+  CONFIG.move.fitScale = speedScale(fit); CONFIG.move.ballSprintSeconds = savedRatings.sprintSecs * sprintScale(fit) * paceLen;
   G.body = { fit, lvl, dist: 0, injury: null, playOn: false, muscle: Math.random() < muscleChance(fit, lvl) ? { at: 12 + Math.random() * 72 } : null };
   G.hurt = null;
   replay.reset(); G.replayAt = 0;   // (0.9)

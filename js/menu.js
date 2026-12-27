@@ -1966,7 +1966,10 @@ export class Menu {
       };
       // (1.0) Turning: Smooth · Smooth fast · Snap 30° … 90°
       row('Turning', st.snap === 'smooth' ? 'Smooth' : st.snap === 'fast' ? 'Smooth fast' : `Snap ${st.snap}°`, 170, () => A.adjust('snap', -1), () => A.adjust('snap', 1));
-      row('Run speed', `${Math.round(st.speed * 100)}%`, 250, () => A.adjust('speed', -1), () => A.adjust('speed', 1));
+      // (2.0) run speed is the same for everyone now — shown, not changed
+      label('Run speed', 58, 284);
+      text('Jog 13 km/h · Sprint 28 km/h', 640, 286, 30, '#fff', 'center', '800');
+      text('the same for everyone', 640, 312, 18, '#93c5fd', 'center', '700');
       // (0.9) how far your boots swing when you turn your hand: Exact (default) · Medium · Calm
       row('Leg swing', st.legSwing || 'Exact', 330, () => A.adjust('legSwing', -1), () => A.adjust('legSwing', 1));
       label('Sound', 58, 444);

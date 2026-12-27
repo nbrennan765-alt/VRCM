@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'SAME SPEED FOR EVERYONE: jog 13 km/h, sprint 28 km/h — nobody is faster than anyone else (the Run speed setting is gone) · in Career, Pace now makes your sprint last longer (10 s at 60 pace, up to 13 s at 99)',
       'FULL GAME REPLAYS: your whole match (career) or online game is recorded · open the menu (hold Y) and tap WATCH REPLAY — also on the full-time screen and in your online room · you are a flying camera: left stick to fly, right stick to turn and go up or down, hold Grip to fly fast · A = pause · B = 2× speed (tap again for normal) · X = back 10 seconds · hold Y for the timeline (tap it to jump anywhere) · you can see yourself and everyone else · great for getting your clips!',
       'TOP SPEEDS: off the inside of your boot the ball goes 100 km/h at most · off your laces 150 km/h at most',
       'FLICKS WHEN YOU SPRINT: a flick goes up and stays with you now, even at full sprint (it doesn\'t fly off any more)',

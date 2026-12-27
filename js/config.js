@@ -66,9 +66,9 @@ export const CONFIG = {
 
   // ---- Movement (VRFS-style: left stick to run, controllers are your feet) ----
   move: {
-    jogSpeed: 3.6,        // m/s with the stick pushed fully
-    baseSprint: 4.4,      // m/s sprint at 0 pace; pace adds on top (60 pace = 5.9 m/s, 99 = 6.9)
-    paceBonus: 0.025,     // m/s per pace point
+    // (2.0) THE SAME FOR EVERYONE: jog 13 km/h, sprint 28 km/h (no player — or setting — is faster than another)
+    jogSpeed: 13 / 3.6,   // m/s with the stick pushed fully (13 km/h)
+    sprintSpeed: 28 / 3.6,// m/s holding Grip (28 km/h)
     accel: 30,            // m/s² speeding up (instant feel, like VRFS)
     decel: 40,            // m/s² slowing down
     ballSprintSeconds: 10,// sprinting lasts this long at most (with or without the ball)
@@ -92,8 +92,7 @@ export const CONFIG = {
 // Derived helpers -------------------------------------------------
 export const r01 = (v) => Math.min(1, Math.max(0, (v - 40) / 59)); // rating → 0..1
 export function topSpeed() {
-  const m = CONFIG.move;
-  return m.baseSprint + CONFIG.ratings.pace * m.paceBonus;
+  return CONFIG.move.sprintSpeed;   // (2.0) everyone sprints at 28 km/h (career Pace = how LONG your sprint lasts)
 }
 
 // Is a point inside the goalkeeper's own penalty box (west end)?

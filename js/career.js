@@ -117,7 +117,7 @@ export const POSITIONS = [
   { id: 'RW', name: 'Right wing', slot: 10, line: 'FWD' },
 ];
 export const ATTRS = [
-  { id: 'pace', name: 'Pace', what: 'Top sprint speed' },
+  { id: 'pace', name: 'Pace', what: 'How long your sprint lasts' },   // (2.0) everyone sprints at 28 km/h
   { id: 'shooting', name: 'Shooting', what: 'Power + accuracy of power kicks' },
   { id: 'passing', name: 'Passing', what: 'Crisper, stronger normal touches' },
   { id: 'dribbling', name: 'Dribbling', what: 'Softer first touch, ball stays close' },
