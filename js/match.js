@@ -1242,6 +1242,7 @@ export class Match {
     p.yellows = (p.yellows || 0) + (card === 'yellow' ? 1 : 0);
     const kind = card === 'red' ? 'red' : p.yellows >= 2 ? 'second' : 'yellow';
     this.cards.push({ team: p.team, slot: p.slot, kind, minute: this.minute || 0 }); this.halfEvents.cards++;
+    this.o.onCard?.(p.team, kind);   // (0.9)
     if (this.restart) this.restart.t = Math.max(this.restart.t, 5.2);   // the kick waits for the card
     const who = `${(this.o.names && this.o.names[p.team]) || (p.team === 0 ? 'Your' : 'Their')} #${p.num ?? NUMBERS[p.slot]}`;
     this.ref.showCard(p, kind,
@@ -1964,8 +1965,10 @@ export class Match {
       if (save) {
         // (0.8) diving at a hard shot he usually can't hold it — he pushes it away instead
         const hold = !tips && along > 0.5 && (D ? (sp < (GK ? 16 : 14) || (sp < (GK ? 21 : 19) && Math.random() < (GK ? 0.45 : 0.4))) : sp < (GK ? 23 : 21));
-        if (hold) { this.held = p; p.holdT = 1.3; this.say(sp > 10 ? 'Great save!' : ''); }
+        const slip = this.o.wet && sp > 12 && Math.random() < 0.3;   // (0.9) rain: a wet ball squirms out of his gloves
+        if (hold && !slip) { this.held = p; p.holdT = 1.3; this.say(sp > 10 ? 'Great save!' : ''); }
         else this.parry(p, ball, d, sp);
+        if (sp > 10) this.o.onSave?.(p.team);   // (0.9) for the commentator
         this.shot = null; p.cool = 0.8;
         this.registerTouch(p.team, false, p, time);
       }
@@ -2331,7 +2334,7 @@ export class Match {
       }
       const late = (this.minute || 0) >= 75;
       this.say((late && team === 0 ? 'LATE ' : '') + (team === 0 ? (scorer === 'you' ? 'GOAL! You scored!' : assist ? 'GOAL! Your assist!' : 'GOAL!') : 'Goal conceded'));
-      this.o.onGoal?.(team, this.score, late);
+      this.o.onGoal?.(team, this.score, late, { you: scorer === 'you', assist });   // (0.9: + who scored, for the commentator)
       this.ref.onGoal();
       const aiScorer = last && last.team === team && !last.user && last.p && !last.p.gk ? last.p : null;
       this.startCelebration(team, aiScorer, scorer === 'you', late, side, this.lastUser);
@@ -2355,6 +2358,7 @@ export class Match {
       } else {
         // a shot that missed the target (near the goal): someone is not happy
         const LT = this.lastTouch, near = Math.abs(p.z) < 16;
+        if (near) this.o.onMiss?.(LT.team, !!LT.user, p.y > GH ? 'over' : 'wide');   // (0.9) for the commentator
         if (near && LT.user && defending === 1) {
           if (Math.random() < 0.5) this.mateGood('clap', ['Unlucky!', 'So close!', 'Next one!', 'Keep going!'], 0.8, 2);
           else this.mateMad(Math.random() < 0.5 ? 'head' : 'arms', ['I was open!', 'Pass it!', 'Hit the target!', 'Square it!'], 0.7, 2);

@@ -41,6 +41,9 @@ export const CONFIG = {
     maxSpeed: 36,            // hard cap (≈130 km/h)
   },
 
+  // (0.9) the wind in a match (m/s, x and z); 0 = still air. Set by the match weather.
+  wind: { x: 0, z: 0 },
+
   // ---- Virtual feet ----
   feet: {
     radius: 0.06,          // thickness of the boot collider

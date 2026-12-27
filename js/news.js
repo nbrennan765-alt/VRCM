@@ -10,6 +10,10 @@ export const NEWS = [
   {
     title: 'Version 0.9',
     items: [
+      'COMMENTATOR: a voice reacts to goals, saves, near misses, cards and more (Settings › Commentary)',
+      'GOAL REPLAYS: after a goal, watch it again in slow motion right there on the pitch (press A to skip)',
+      'MATCH WEATHER: some matches are in the rain (the wet ball skids, keepers spill it) or the wind (long balls drift)',
+      'CONTRACT TALKS: play well and your club offers a better contract · ask for more, or sign it for a coins bonus',
       'NEW BALL SOUNDS: every touch, kick and bounce makes a sound now · far-away kicks are quieter and you hear which side the ball is on',
       'SMOOTHER LEG MOVEMENT · new Leg swing setting in Settings (Exact · Medium · Calm)',
       'PLAYERS ONLINE: see how many people are playing right now (Play online)',

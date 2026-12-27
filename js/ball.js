@@ -104,14 +104,19 @@ export class Ball {
 
     // --- forces in the air ---
     v.y -= B.gravity * dt;
-    if (speed > 0.01) {
+    // (0.9) WIND (match weather): the air itself moves, so drag pushes a ball in the air along with it
+    const airborne = this.pos.y > r + 0.05, WD = CONFIG.wind;
+    const wx = airborne && WD ? WD.x : 0, wz = airborne && WD ? WD.z : 0;
+    if (speed > 0.01 || wx || wz) {
       // drag: a football's drag drops sharply above ~12 m/s ("drag crisis"), so slow lobs
       // and floated passes die in the air while hard shots keep their pace
-      const cd = B.cdFast + (B.cdSlow - B.cdFast) / (1 + Math.exp((speed - 11) / 1.5));
-      v.addScaledVector(v, -B.airK * cd * speed * dt);
+      const rx = v.x - wx, rz = v.z - wz, rs = Math.hypot(rx, v.y, rz);   // speed through the air
+      const cd = B.cdFast + (B.cdSlow - B.cdFast) / (1 + Math.exp((rs - 11) / 1.5));
+      const kd = B.airK * cd * rs * dt;
+      v.x -= rx * kd; v.y -= v.y * kd; v.z -= rz * kd;
       // Magnus: lift coefficient grows with spin rate / speed, then levels off
       tmp.crossVectors(w, v);
-      const wp = tmp.length() / speed;                         // spin across the flight path
+      const wp = speed > 0.01 ? tmp.length() / speed : 0;      // spin across the flight path
       if (wp > 1e-3) {
         const S = (r * wp) / speed, cl = Math.min(B.liftMax, B.liftSlope * S);
         tmp.multiplyScalar((B.airK * cl * speed * speed) / (wp * speed) * dt);

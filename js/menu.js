@@ -866,15 +866,19 @@ export class Menu {
         g.fillStyle = 'rgba(0,0,0,0.3)'; round(g, 420, 440, 184, 8, 4); g.fill();
         g.fillStyle = B.injured ? '#ef4444' : fc; round(g, 420, 440, Math.max(8, 184 * B.fit / 100), 8, 4); g.fill();
       }
-      btn('Upgrade', 56, 470, 212, 100, () => this.go('upgrade'), { sub: `${C.points} point${C.points === 1 ? '' : 's'}`, size: 30 });
+      btn('Upgrade', 56, 470, 172, 100, () => this.go('upgrade'), { sub: `${C.points} point${C.points === 1 ? '' : 's'}`, size: 26 });
       // FC NEWS: star players, upsets, the title race
-      btn(C.news && !C.news.seen ? 'FC News ●' : 'FC News', 284, 470, 212, 100, () => { A.readNews?.(); this.go('cnews'); },
-        { sub: C.news ? (C.news.stories.some((x) => x.kind === 'title') ? 'Title race' : `${C.news.stories.length} stories`) : 'After a match', selected: !!(C.news && !C.news.seen), size: 30 });
+      btn(C.news && !C.news.seen ? 'FC News ●' : 'FC News', 240, 470, 172, 100, () => { A.readNews?.(); this.go('cnews'); },
+        { sub: C.news ? (C.news.stories.some((x) => x.kind === 'title') ? 'Title race' : `${C.news.stories.length} stories`) : 'After a match', selected: !!(C.news && !C.news.seen), size: 26 });
+      // (0.9) CONTRACT: your deal, and offers from your club
+      const CO = C.contractOffer, CT = C.contract;
+      btn(CO ? 'Contract ●' : 'Contract', 424, 470, 172, 100, () => { this.cMsg = ''; this.go('contract'); },
+        { sub: CO ? 'New offer!' : CT ? `${CT.years} season${CT.years === 1 ? '' : 's'} left` : '', selected: !!CO, size: 26 });
       // TRANSFER MARKET (0.5)
       const M = C.market, mOpen = !!(M && !M.signed && !M.closed);
-      btn(mOpen ? 'Transfers ●' : 'Transfers', 512, 470, 212, 100, () => this.go('transfers'),
-        { sub: C.joining ? `Joining ${C.joining.short}` : mOpen ? `${M.offers.length} offers!` : C.window ? 'Window open' : C.week < 19 ? 'Opens GW 19' : 'Opens in summer', selected: mOpen, size: 30 });
-      btn('Fixtures', 740, 470, 228, 100, () => { this.page = Math.floor(Math.min(37, C.week) / 10); this.go('fixtures'); }, { sub: `${C.stats.goals} goals · ${C.stats.assists} ast`, size: 30 });
+      btn(mOpen ? 'Transfers ●' : 'Transfers', 608, 470, 172, 100, () => this.go('transfers'),
+        { sub: C.joining ? `Joining ${C.joining.short}` : mOpen ? `${M.offers.length} offers!` : C.window ? 'Window open' : C.week < 19 ? 'Opens GW 19' : 'Opens in summer', selected: mOpen, size: 26 });
+      btn('Fixtures', 792, 470, 176, 100, () => { this.page = Math.floor(Math.min(37, C.week) / 10); this.go('fixtures'); }, { sub: `${C.stats.goals} goals · ${C.stats.assists} ast`, size: 26 });
       backTo('main');
       btn(`Level: ${C.levels[C.difficulty].name}`, 272, CH - 104, 220, 72, () => {
         const order = ['beginner', 'intermediate', 'expert'];
@@ -1002,8 +1006,8 @@ export class Menu {
       const N = C.news;
       text('FC NEWS', 56, 52, 40, '#fff', 'left', '900');
       text(N ? `Gameweek ${N.gw} · Season ${C.season}` : 'No news yet', 250, 52, 24, '#93c5fd', 'left', '600');
-      const COL = { title: '#facc15', you: '#93c5fd', star: '#86efac', upset: '#fca5a5', boot: '#fdba74', transfer: '#c4b5fd', rumour: '#f9a8d4', injury: '#f87171', back: '#4ade80' };
-      const BG = { title: 'rgba(250,204,21,0.16)', upset: 'rgba(239,68,68,0.13)', star: 'rgba(34,197,94,0.11)', transfer: 'rgba(139,92,246,0.18)', rumour: 'rgba(236,72,153,0.13)', injury: 'rgba(239,68,68,0.22)', back: 'rgba(34,197,94,0.2)' };
+      const COL = { title: '#facc15', you: '#93c5fd', star: '#86efac', upset: '#fca5a5', boot: '#fdba74', transfer: '#c4b5fd', rumour: '#f9a8d4', injury: '#f87171', back: '#4ade80', contract: '#fde047' };
+      const BG = { contract: 'rgba(250,204,21,0.2)', title: 'rgba(250,204,21,0.16)', upset: 'rgba(239,68,68,0.13)', star: 'rgba(34,197,94,0.11)', transfer: 'rgba(139,92,246,0.18)', rumour: 'rgba(236,72,153,0.13)', injury: 'rgba(239,68,68,0.22)', back: 'rgba(34,197,94,0.2)' };
       if (!N) text('Play a match and the news will tell you about the star players, shock results and the title race.', 56, 140, 24, '#cbd5e1');
       (N ? N.stories : []).forEach((st, i) => {
         const y = 80 + i * 86, h = 80;
@@ -1187,6 +1191,42 @@ export class Menu {
       }
       backTo('hub');
     }
+    // ---------- (0.9) CONTRACT: your deal + offers (sign / ask for more / no thanks) ----------
+    if (this.screen === 'contract' && C) {
+      const CT = C.contract, O = C.contractOffer, money = (w) => '£' + Number(w).toLocaleString('en-GB');
+      title('Contract', C.clubName);
+      badge(C.club, CW - 56 - 120, 26, 110);
+      g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 166, CW - 112, 124, 18); g.fill();
+      text('YOUR CONTRACT', 80, 196, 18, '#93c5fd', 'left', '800');
+      if (CT) {
+        text(`${money(CT.wage)} a week`, 80, 240, 40, '#fff', 'left', '900');
+        text(`${CT.years} season${CT.years === 1 ? '' : 's'} left · signed in season ${CT.season}`, 80, 274, 21, '#cbd5e1', 'left', '600');
+      }
+      text(C.form != null ? `Form: ${C.form.toFixed(1)}` : 'Form: –', CW - 80, 232, 30, C.form >= 7.3 ? '#4ade80' : C.form != null && C.form < 6.3 ? '#fca5a5' : '#fff', 'right', '900');
+      text('average rating, last 5 games', CW - 80, 262, 17, '#93c5fd', 'right', '600');
+      if (C.contractNote) text(C.contractNote, CW / 2, 314, 19, '#fde047', 'center', '700');
+      if (O) {
+        g.fillStyle = 'rgba(250,204,21,0.16)'; round(g, 56, 322, CW - 112, 136, 18); g.fill();
+        text(`NEW OFFER from ${C.club.name}`, 80, 350, 20, '#facc15', 'left', '900');
+        text(`${O.years} seasons · ${money(O.wage)} a week`, 80, 396, 38, '#fff', 'left', '900');
+        text(`+${O.bonus} coins signing bonus · ${O.why}`, 80, 434, 20, '#fde68a', 'left', '700');
+        if (this.cMsg) text(this.cMsg, CW / 2, 480, 21, this.cMsgOk ? '#86efac' : '#fca5a5', 'center', '800');
+        btn('No thanks', 56, 502, 230, 76, () => { A.contractDecline(); this.cMsg = ''; this.go('hub'); }, { size: 26 });
+        btn(O.asked ? 'Asked already' : 'Ask for more', CW / 2 - 150, 502, 300, 76, () => {
+          if (O.asked) return;
+          const r = A.contractAsk();
+          this.cMsg = r === 'better' ? 'They said YES! A better offer is on the table.' : r === 'firm' ? '"That\'s our best offer." Take it or leave it.' : r === 'walked' ? 'They said no and walked away. Play well and they\'ll come back.' : '';
+          this.cMsgOk = r === 'better'; this.draw();
+        }, { size: 26, sub: O.asked ? '' : 'Good form = better chance' });
+        btn('Sign it!', CW - 56 - 260, 502, 260, 76, () => { A.contractSign(); this.cMsg = ''; this.go('hub'); }, { primary: true, size: 30 });
+      } else {
+        if (this.cMsg) text(this.cMsg, CW / 2, 360, 22, this.cMsgOk ? '#86efac' : '#fca5a5', 'center', '800');
+        text('Play well and your club will offer you a better contract.', CW / 2, 410, 24, '#fff', 'center', '800');
+        text('Good form (match ratings), goals and upgrades all help.', CW / 2, 446, 20, '#93c5fd', 'center', '600');
+        text('Bigger clubs make offers in the transfer windows (Transfers).', CW / 2, 476, 20, '#93c5fd', 'center', '600');
+      }
+      backTo('hub');
+    }
     if (this.screen === 'signconfirm' && C) {
       const t = teamById(this.offerPick), M = C.market;
       if (!t || !M) { this.go('transfers'); return; }
@@ -1194,6 +1234,7 @@ export class Menu {
       badge(C.club, 200, 200, 170); badge(t, CW - 370, 200, 170);
       text('➜', CW / 2, 290, 90, '#facc15', 'center', '900');
       text(C.club.name, 285, 400, 22, '#cbd5e1', 'center', '700'); text(t.name, CW - 285, 400, 22, '#fff', 'center', '800');
+      { const of = M.offers.find((o) => o.id === t.id); if (of && of.wage) text(`Contract: ${of.years} seasons · £${of.wage.toLocaleString('en-GB')} a week · +${of.bonus} coins`, CW / 2, 436, 21, '#fde68a', 'center', '800'); }   // (0.9)
       btn('Yes, sign!', CW - 56 - 400, 460, 400, 100, () => { A.signFor(t.id); this.go('transfers'); }, { primary: true, size: 34 });
       btn('No', 56, 460, 300, 100, () => this.go('transfers'), { size: 32 });
     }
@@ -1679,11 +1720,14 @@ export class Menu {
       btn(st.crowd ? 'On' : 'Off', 500, 410, 130, 68, () => A.adjust('crowd', 0), { selected: st.crowd, size: 28 });
       label('Graphics', 660, 444);
       btn(st.quality === '2k' ? '2K' : 'Normal', 790, 410, 180, 68, () => A.adjust('quality', 0), { selected: st.quality === '2k', size: 28 });
-      g.fillStyle = '#93c5fd'; g.font = '19px sans-serif'; g.textAlign = 'left';
-      g.fillText('Leg swing: Exact = your boot follows your controller exactly · Medium / Calm = it swings less', 110, 502);
-      g.fillText('2K = sharpest picture · Normal = smoother if it ever lags (next time you enter VR)', 110, 528);
-      g.fillText('Boots wrong? Stand up straight, arms by your sides, and press Recalibrate (or hold A + X).', 110, 554);
-      g.fillText('Play inverted (controllers upside down)? Hold them that way when you calibrate.', 110, 580);
+      // (0.9) the match commentator and goal replays
+      label('Commentary', 58, 518);
+      btn(st.commentary ? 'On' : 'Off', 252, 488, 120, 58, () => A.adjust('commentary', 0), { selected: st.commentary, size: 26 });
+      label('Goal replays', 410, 518);
+      btn(st.replays ? 'On' : 'Off', 600, 488, 120, 58, () => A.adjust('replays', 0), { selected: st.replays, size: 26 });
+      g.fillStyle = '#93c5fd'; g.font = '17px sans-serif'; g.textAlign = 'left';
+      g.fillText('Leg swing: Exact = your boot follows your controller exactly · 2K = sharpest picture, Normal = smoother', 70, 568);
+      g.fillText('Boots wrong? Stand up straight, arms by your sides, and press Recalibrate (or hold A + X).', 70, 590);
       btn(st.voiceOn ? 'Voice chat: On' : 'Voice chat: Off', 276, CH - 104, 372, 72, () => A.adjust('voice', 0), { selected: st.voiceOn, size: 26 });
       btn('Recalibrate', CW - 56 - 300, CH - 104, 300, 72, () => A.recalibrate(), { primary: true, size: 30 });
       back();

@@ -32,6 +32,9 @@ import { badgeOf } from './badges.js';
 import { GIFTS } from './gifts.js';
 import { fetchMyGifts } from './giftnet.js';
 import { Presence, MAX_FRIENDS, FRIEND_LEN } from './presence.js';
+import { Commentator } from './commentary.js';
+import { Replay } from './replay.js';
+import { Rain, weatherFor, WET } from './weather.js';
 import { Ceremony } from './ceremony.js';
 import { buildTunnel, TUNNEL } from './tunnel.js';
 import { pickRefKit } from './referee.js';
@@ -137,7 +140,7 @@ const legs = new Legs(scene);
 const gloves = new Gloves(scene); // goalkeeper hands (Y to switch)
 
 // ---------- saved player choices + settings ----------
-const prefs = { name: '', owner: false, playerId: null, coins: START_COINS, owned: { boots: [], balls: [], hats: [] }, bootDesign: null, hat: null, boot: 0, sock: 0, ball: 'classic', crowd: true, role: 'outfield', snap: 45, speed: 1, legMode: 'exact', reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
+const prefs = { name: '', owner: false, playerId: null, coins: START_COINS, owned: { boots: [], balls: [], hats: [] }, bootDesign: null, hat: null, boot: 0, sock: 0, ball: 'classic', crowd: true, role: 'outfield', snap: 45, speed: 1, legMode: 'exact', commentary: true, replays: true, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('vrcm.prefs')) || {}); } catch (e) { /* ignore */ }
 if (prefs.quality !== 'normal') prefs.quality = '2k'; // older saves said 'sharp'
 if (prefs.name && !checkName(prefs.name).ok) prefs.name = '';
@@ -277,7 +280,7 @@ const menu = new Menu(scene, {
     loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
     maps: MAPS.filter((m) => mapAvailable(m.id)),
     role: prefs.role, roleName: prefs.role === 'keeper' ? 'Goalkeeper' : 'Outfield',
-    boot: prefs.boot, sock: prefs.sock, snap: prefs.snap, speed: prefs.speed, legSwing: LEG_SWING_NAMES[legSwingIdx()],
+    boot: prefs.boot, sock: prefs.sock, snap: prefs.snap, speed: prefs.speed, legSwing: LEG_SWING_NAMES[legSwingIdx()], commentary: prefs.commentary !== false, replays: prefs.replays !== false,
     bootHeight: calib.data.heightTrim, reach: prefs.reach, sound: prefs.sound, crowd: prefs.crowd, quality: prefs.quality,
     online: typeof online === 'object' ? { phase: online.phase, mode: online.mode, region: online.region, regionName: REGIONS[online.region], msg: online.msg, code: online.code,
       host: online.active && online.isHost(), roster: online.active ? online.roster() : [], result: online.result, line: online.hudLine(), gsPhase: online.gs ? online.gs.phase : null,
@@ -381,6 +384,8 @@ const menu = new Menu(scene, {
 
     if (key === 'sound') prefs.sound = !prefs.sound;
     if (key === 'crowd') prefs.crowd = !prefs.crowd;
+    if (key === 'commentary') { prefs.commentary = prefs.commentary === false; if (!prefs.commentary) commentary.stop(); }   // (0.9)
+    if (key === 'replays') prefs.replays = prefs.replays === false;
     if (key === 'voice') { prefs.voice = prefs.voice === false; voice.setEnabled(prefs.voice); if (prefs.voice && online.active) online.startVoice(); }
     if (key === 'quality') prefs.quality = prefs.quality === '2k' ? 'normal' : '2k';
 
@@ -417,7 +422,7 @@ const menu = new Menu(scene, {
   resume: () => menu.close(),
   quitMatch: () => { stopMatch(); menu.go('hub'); },
   upgrade: (a) => { career.upgrade(a); },
-  newSeason: () => { G.seasonEnd = career.newSeason(); menu.draw(); },
+  newSeason: () => { G.seasonEnd = career.newSeason(); payBonus(); menu.draw(); },
   // (0.8) PRESS CONFERENCE
   pressAnswer: (k) => { const a = career.pressAnswer(k); return a ? { ...a, reaction: pressReaction(a) } : null; },
   pressDone: () => { menu.close(); leavePress(); },
@@ -432,7 +437,11 @@ const menu = new Menu(scene, {
     aw.seen = true; career.save();
   },
   // transfer market (0.5)
-  signFor: (id) => career.signFor(id),
+  signFor: (id) => { const ok = career.signFor(id); payBonus(); return ok; },
+  // (0.9) contracts
+  contractSign: () => { const b = career.acceptContract(); career.data.contractNote = ''; if (b > 0) { prefs.coins += b; savePrefs(); flash(`New contract signed! +${b} coins signing bonus`, '#facc15', 4); sound.roar?.(); } },
+  contractAsk: () => career.askMore(),
+  contractDecline: () => { career.declineContract(); career.data.contractNote = ''; career.save(); },
   stayPut: () => career.stayPut(),
   // title celebrations (0.5)
   liftTrophy: () => { if (G.fulltime && G.fulltime.trophy) startCeremony(G.fulltime.trophy); },
@@ -479,6 +488,55 @@ var presence = new Presence({
   redraw: () => { if (menu.isOpen) menu.draw(); },
 });
 presence.start();
+// (0.9) the match COMMENTATOR (js/commentary.js) — the headset's own voice; a caption if it has none
+const NUM_WORDS = ['nil', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const commentary = new Commentator({
+  enabled: () => prefs.commentary !== false && prefs.sound !== false && !online.active,
+  vars: () => {
+    const m = G.match || G.lastMatch, us = career.exists ? career.club : null, sc = m ? m.score : [0, 0];
+    return { you: prefs.name || 'you', us: (us && us.name) || 'the home side', them: (m && m.opponent && m.opponent.name) || 'the visitors',
+      score: `${NUM_WORDS[sc[0]] || sc[0]}, ${NUM_WORDS[sc[1]] || sc[1]}` };
+  },
+  caption: (t) => flash('🎙 ' + t, '#e2e8f0', 3),
+});
+// (0.9) a signing bonus from a new club (paid when you move)
+function payBonus() {
+  const D = career.data; if (!D || !(D.pendingBonus > 0)) return;
+  prefs.coins += D.pendingBonus; savePrefs(); flash(`+${D.pendingBonus} coins signing bonus!`, '#facc15', 4);
+  D.pendingBonus = 0; career.save();
+}
+// (0.9) GOAL REPLAYS (js/replay.js): the last few seconds again, in slow motion, after the celebration starts
+const replay = new Replay();
+function replayGoal() {
+  if (prefs.replays === false || online.active || !G.match || G.match.so) return;
+  replay.mark(); G.replayAt = G.time + 2.4;
+}
+function replayStart() {
+  world.screen.show('REPLAY', 'GOAL'); G.screenHoldT = 99;
+  flash('▶ REPLAY · slow motion · press A to skip', '#e2e8f0', 30);
+}
+function replayDone() {
+  G.screenHoldT = 0; if (G.msg && G.msg.startsWith('▶ REPLAY')) G.msgT = 0;
+}
+// (0.9) MATCH WEATHER (js/weather.js): rain (skiddy ball, keepers spill it) or wind (long balls drift)
+const rain = new Rain();
+function applyWeather() {
+  const W = G.weather; if (!W || W.kind === 'clear') return;
+  if (W.kind === 'rain') {
+    for (const k in WET) CONFIG.ball[k] = (BALL_DEFAULTS[k] * WET[k]);
+    renderer.toneMappingExposure = world.exposure * 0.8;
+    rain.show(scene, true); sound.rain(true);
+  }
+}
+function clearWeather() {
+  rain.show(scene, false); sound.rain(false); CONFIG.wind.x = 0; CONFIG.wind.z = 0;
+  Object.assign(CONFIG.ball, BALL_DEFAULTS, world.ballFeel || {}); renderer.toneMappingExposure = world.exposure;
+}
+// which way the wind blows, for you
+function windWords(W, m) {
+  const along = (W.x * m.dir(0)) / W.speed;
+  return along > 0.6 ? 'behind you, toward their goal' : along < -0.6 ? 'in your face, toward your goal' : 'across the pitch';
+}
 // what your friends see (only people with your friend code can read it)
 function presenceStatus() {
   const base = { pid: prefs.owner ? OWNER_ID : (prefs.playerId || ''), name: prefs.name || 'Player' };
@@ -904,6 +962,7 @@ function careerSummary() {
     posName: positionById(D.player.pos).name, overall: overall(D.player), points: D.player.points, attrs: D.player.attrs, stats: D.seasonStats,
     news: D.news && D.news.season === D.season ? D.news : null, big: bigGame(),
     window: career.transferWindow, market: marketView(), joining: career.joining, transfers: D.transfers || [],
+    contract: career.contract, contractOffer: career.contractOffer, form: career.form, contractNote: D.contractNote || '',   // (0.9)
     squad: { ...mySquad(), manager: managerOf(club).name },
     oppSquad: (() => { const o = (career.specialTie() || next || {}).opponent; return o ? { team: o, players: career.squad(o.id, career.oppShape(o)), strength: D.strengths[o.id], shape: formationName(career.oppShape(o)), manager: managerOf(o).name } : null; })(),
     oppShape: (() => { const o = (career.specialTie() || next || {}).opponent; return o ? career.oppShape(o) : null; })(),
@@ -1551,6 +1610,8 @@ function beginMatch(keepWorld = false) {
   CONFIG.move.fitScale = speedScale(fit); CONFIG.move.ballSprintSeconds = savedRatings.sprintSecs * sprintScale(fit);
   G.body = { fit, lvl, dist: 0, injury: null, playOn: false, muscle: Math.random() < muscleChance(fit, lvl) ? { at: 12 + Math.random() * 72 } : null };
   G.hurt = null;
+  replay.reset(); G.replayAt = 0;   // (0.9)
+  G.weather = weatherFor(`${D.season}-${D.week}-${fx.home}-${fx.away}-${cupTie ? cupTie.comp : 'lg'}`, !!world.ballFeel);   // (0.9) (no rain on the snow pitch)
   G.match = new Match({
     scene, kits, userSlot: career.mySlot, minutes: 6, formations: [career.myShape, career.oppShape(opp)], ai: DIFFICULTY[D.difficulty || 'expert'], names: [club.short, opp.short],
     teams: [club, opp],   // (0.6: each club's manager + dugout)
@@ -1562,13 +1623,16 @@ function beginMatch(keepWorld = false) {
     // PLAYER RATINGS (0.5): every player is his own rating (the team strength above ± how much better/worse he is)
     offsets: [club, opp].map((t) => career.squad(t.id).map((p) => p.rating - D.strengths[t.id])),
     ratings: [club, opp].map((t) => career.squad(t.id).map((p) => p.rating)),
-    onGoal: (team, sc, late) => {
+    onGoal: (team, sc, late, info = {}) => {
+      commentary.say(team === 0 ? (info.you ? 'goalYou' : info.assist ? 'goalAssist' : 'goalUs') : 'goalThem', 3);   // (0.9)
+      if (sc[0] === sc[1]) setTimeout(() => commentary.say('equaliser', 2), 4200); else if (late) setTimeout(() => commentary.say('late', 2), 4200);
+      replayGoal();   // (0.9) the slow-motion replay, after the celebration
       goalFx(team === 0 ? 1 : -1, late, (team === 0) === G.weAreHome ? 'home' : 'away');
       world.screen.show('GOAL!', (team === 0 ? career.club : G.match.opponent).name.toUpperCase().slice(0, 16)); G.screenHoldT = 5;
     },
     onWhistle: (k) => sound.whistle(k === 'half' || k === 'full' ? true : k === 'kickoff' || k === 'pen' ? 'one' : false),   // half/full time: long · kick-off/penalty: one blast · fouls/offside: two short
     // your penalty: you're put behind the ball, facing the goal
-    onPenalty: (team, spot, youTake) => { if (youTake) { setPlayer(spot.x - 2.2, spot.z, -Math.PI / 2); loco.stop(); flash('Your penalty! Walk up and shoot', '#fde047', 3); } },
+    onPenalty: (team, spot, youTake) => { commentary.say('penalty', 3); if (youTake) { setPlayer(spot.x - 2.2, spot.z, -Math.PI / 2); loco.stop(); flash('Your penalty! Walk up and shoot', '#fde047', 3); } },
     // PENALTY SHOOTOUT: you take our kicks (and save theirs if you're our keeper)
     onShootout: (ev, S, team) => {
       const half = CONFIG.pitch.length / 2;
@@ -1589,7 +1653,22 @@ function beginMatch(keepWorld = false) {
       flash('You were fouled · your free kick!', '#fde047', 3);
     },
     // every kick-off (start, after a goal, second half): you go back to your position
-    onKickoff: (team) => { if (G.match) userToKickoff(team); },
+    onKickoff: (team) => {
+      if (!G.match) return;
+      userToKickoff(team);
+      // (0.9) the commentator: the start of each half (and the weather, if there is some)
+      const m = G.match, key = `${m.half}`;
+      if (G.saidKO !== key && (m.gameMin || 0) < (m.half === 1 ? 1 : 46)) {
+        G.saidKO = key; commentary.say(m.half === 1 ? 'kickoff' : 'secondHalf', 3);
+        if (m.half === 1 && G.weather && G.weather.kind !== 'clear') setTimeout(() => commentary.say(G.weather.kind, 2), 5500);
+      }
+    },
+    onSave: (team) => commentary.say(team === 1 ? 'saveThem' : 'saveUs', 2),
+    onMiss: (team, user, kind) => commentary.say(team === 0 ? (kind === 'over' ? 'overUs' : 'wideUs') : 'missThem', 2),
+    onCard: (team, kind) => commentary.say(kind === 'yellow' ? 'yellow' : 'red', kind === 'yellow' ? 2 : 3),
+    onFoul: (team, inBox, victimIsUser) => { if (!inBox) commentary.say(victimIsUser ? 'fouledYou' : 'foul', victimIsUser ? 2 : 1); },
+    onSkill: () => commentary.say('skill', 2),
+    wet: !!(G.weather && G.weather.kind === 'rain'),   // (0.9) rain: keepers spill more
     onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7, ball.pos),
     fight: fightThisMatch,
     injRate: AI_HURT,                     // (0.8) players can get hurt
@@ -1600,12 +1679,14 @@ function beginMatch(keepWorld = false) {
     onHalfTime: () => {
       if (online.active) return false;
       G.htT = 3.5; const m = G.match;
+      commentary.say('halftime', 3);
       flash(`HALF-TIME · ${career.club.short} ${m.score[0]} – ${m.score[1]} ${m.opponent.short}`, '#fde047', 3.5);
       world.screen.show('HALF-TIME', `${career.club.short} ${m.score[0]} – ${m.score[1]} ${m.opponent.short}`); G.screenHoldT = 99;
       return true;
     },
   });
   G.match.opponent = opp; G.match.isHome = fx.isHome; G.match.fx = fx;
+  applyWeather();   // (0.9)
   G.match.venue = { team: homeTeam, tier: career.groundTier(homeTeam.id), away: awayTeam, awayEnd: fx.isHome ? 1 : -1 };   // (to come back after half-time)
   G.match.cup = cupTie && cupTie.knockout ? cupTie.round : null;   // knockout: a draw goes to penalties (Elite Cup group games can be draws)
   G.match.comp = cupTie ? cupTie.comp : null; G.match.compName = cupTie ? cupTie.compName : null;
@@ -1619,6 +1700,8 @@ function beginMatch(keepWorld = false) {
   sound.crowd(1);
   { const os = teamStyle({ style: opp.style, trait: opp.trait, id: opp.id });
     flash(fit < 70 ? `Fitness ${fit}%: you're tired · slower, a shorter sprint and more injuries` : `${fx.isHome ? 'Home' : 'Away'} v ${opp.name} · they play: ${os.styleName}${os.traitName ? ' · ' + os.traitName : ''}`, fit < 70 ? '#fdba74' : '#fde047', 5); }
+  // (0.9) the weather, after that
+  { const W = G.weather; if (W && W.kind !== 'clear') setTimeout(() => { if (G.match) flash(W.kind === 'rain' ? '🌧 RAIN: the wet ball skids and keepers can spill it' : `💨 WINDY: the wind blows ${windWords(W, G.match)} · long balls drift`, '#93c5fd', 5); }, 5200); }
 }
 // back to your formation position for a kick-off (your own half). If you're the striker and
 // it's our kick-off, you stand at the ball to take it.
@@ -1648,6 +1731,8 @@ function goalFx(side, late = false, who = null) {
 }
 function stopMatch() {
   G.htT = 0; G.hurt = null; G.body = null; CONFIG.move.fitScale = 1;
+  replay.reset(); G.replayAt = 0;   // (0.9)
+  clearWeather(); G.weather = null;
   if (G.halfMatch) { if (G.match) G.halfMatch.dispose(); else G.match = G.halfMatch; G.halfMatch = null; }   // quit at half-time
   if (!G.match) return;
   G.match.dispose(); G.match = null;
@@ -1681,6 +1766,7 @@ function endMatch() {
     days: career.body.inj ? Math.max(1, career.body.inj.until - career.body.day) : 0, mates: perf.mates.length };
   G.fulltime.trophy = trophyWon(res);   // won something? the full-time screen offers the celebration
   G.fulltime.press = press;
+  G.lastMatch = m; commentary.say(mine > theirs ? 'winFull' : mine < theirs ? 'loseFull' : 'drawFull', 3);   // (0.9)
   stopMatch();
   openMenu('fulltime');
 }
@@ -1700,6 +1786,7 @@ function matchStep(dt) {
     }
   }
   if (bodyStep(dt)) return;   // (0.8) fitness + injuries (true = you came off: the match is over)
+  commentary.tick(dt, !G.match.restart && !G.match.celeb && !G.match.so);   // (0.9) a little chatter when it's quiet
   // added time (0.6): the big screens show it too, then LAST ATTACK!
   const ST = G.match.stoppage, LA = G.match.lastAttack;
   if (ST && G.shownStoppage !== ST) { G.shownStoppage = ST; world.screen.show(`+${ST.added}`, 'MINUTES ADDED TIME'); G.screenHoldT = 6; }
@@ -1722,6 +1809,7 @@ function startHalfTime() {
   if (m.celeb) { m.celeb = null; m.resetPoses?.(); }
   m.group.visible = false;
   G.match = null; G.htT = 0; G.screenHoldT = 0;
+  clearWeather();   // (0.9) (no rain in the locker room)
   if (gloves.held) gloves.release(ball);
   startLockerRoom(m);
   G.halfMatch = m;   // (after the room loads: loading a map would throw an unfinished match away)
@@ -1731,6 +1819,7 @@ function secondHalf() {
   G.halfMatch = null;
   loadMap('stadium', false, m.venue);
   G.match = m; m.group.visible = true; m.htBreak = false;
+  applyWeather();   // (0.9)
   CONFIG.role = positionById(career.data.player.pos).id === 'GK' ? 'keeper' : 'outfield';
   m.kickoff(1); m.restart.t = 2.5;            // they kick off the second half (puts you back in position)
   ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);
@@ -1962,7 +2051,8 @@ function stepVR(dt) {
   const inBox = inOwnBox(headWorld.x, headWorld.z);
   const carry = carrying();
 
-  if (G.hurt && G.match && !menu.isOpen && (Rh.pressed(BTN.A) || Rh.pressed(BTN.B))) hurtChoice(Rh.pressed(BTN.A));   // (0.8) hurt: A = come off, B = play on
+  if (replay.playing && !menu.isOpen && (Rh.pressed(BTN.A) || Lh.pressed(BTN.A))) { replay.stop(); replayDone(); }   // (0.9) skip the replay
+  else if (G.hurt && G.match && !menu.isOpen && (Rh.pressed(BTN.A) || Rh.pressed(BTN.B))) hurtChoice(Rh.pressed(BTN.A));   // (0.8) hurt: A = come off, B = play on
   else if (G.match && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) G.match.callForBall();
   else if ((G.room || G.ceremony || G.tunnel || G.medical) && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) sceneAction();
   if (nearStore() && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) openMenu('shop');
@@ -2207,7 +2297,16 @@ function desktopKick(charge) {
 
 // ===================== shared =====================
 function physics(dt, withFeet) {
+  // (0.9) weather: the wind only blows in a match; rain falls around your head
+  { const W = G.weather, on = !!(G.match && W && W.kind === 'wind'); CONFIG.wind.x = on ? W.x : 0; CONFIG.wind.z = on ? W.z : 0;
+    if (rain.on) rain.update(dt, headWorld, on ? W : null); }
   if (G.match && menu.isOpen) return; // match paused
+  // (0.9) a goal replay is playing: the match waits (everything moves from the recording instead)
+  if (replay.playing) { if (!replay.step(dt)) replayDone(); return; }
+  if (G.replayAt && G.time >= G.replayAt) {
+    G.replayAt = 0;
+    if (G.match && G.match.pendingKickoff && !G.match.so && replay.start(G.match, ball, feet, scene)) { replayStart(); return; }
+  }
   if (G.noKickT > 0) { G.noKickT -= dt; withFeet = false; }   // just moved: boots ignore the ball for a moment
   if (G.match) matchStep(dt);
   if (!G.match && G.mode !== 'menu' && false) return;
@@ -2227,12 +2326,12 @@ function physics(dt, withFeet) {
       }
       if (gloves.on) {
         const sp = gloves.collide(ball, rigVel, inOwnBox(headWorld.x, headWorld.z));
-        if (sp > 0) { onTouch(sp, false); if (sp > 4) flash('Save!', '#b9f6ca', 0.8); }
+        if (sp > 0) { onTouch(sp, false); if (sp > 4) { flash('Save!', '#b9f6ca', 0.8); if (G.match && sp > 8) commentary.say('saveYou', 2); } }
       }
       bodyCollide();
       headCollide();
     }
-    for (const c of world.colliders) if (ball.collideCapsule(c, c.bounce ?? 0.6) && !c.soft) sound.post(ball.pos);
+    for (const c of world.colliders) if (ball.collideCapsule(c, c.bounce ?? 0.6) && !c.soft) { sound.post(ball.pos); if (G.match && ball.vel.length() > 7 && !(G.postSaidT > G.time)) { G.postSaidT = G.time + 3; commentary.say('post', 2); } }
     if (G.match) for (const c of G.match.colliders) if (c.p.cool <= 0) ball.collideCapsule(c, c.bounce);
     if (world.arena) { if (arenaCollide(ball, world.arena)) sound.post(ball.pos); }
     else { ball.collideNets(); boards(); }
@@ -2240,6 +2339,7 @@ function physics(dt, withFeet) {
   // (0.8) the ball thuds when it lands on the grass (harder landing = louder)
   if (ball.thud) { if (ball.thud > 0.9 && G.time - (G.bounceSndT || -9) > 0.06) { G.bounceSndT = G.time; sound.bounce(ball.thud, ball.pos); } ball.thud = 0; }
   if (gloves.held) gloves.carry(ball);
+  if (G.match && !G.match.so && prefs.replays !== false) replay.record(dt, G.match, ball, feet);   // (0.9) for goal replays
   if (G.training) trainingStep(dt);
   else if (!G.match && !world.arena && !online.active && !G.ceremony && !G.tunnel) rules(dt);   // online practice on a big map: the ball's owner handles goals
 }
@@ -2485,9 +2585,27 @@ function makeSound() {
     },
     boo() { /* no boos any more */ },
     tick() { if (!ac || !api.enabled) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1400; g.gain.setValueAtTime(0.08, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.06); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.07); },
-    unlock() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) { ac = null; } },
+    unlock() { try { const fresh = !ac; ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); if (fresh && api.rainWanted) api.rain(true); } catch (e) { ac = null; } },
     get ctx() { return ac; },
     ear: null,   // { pos, right } — where your head is (main.js), so ball sounds come from the ball
+    // (0.9) rain: a soft steady hiss (filtered noise on a loop), faded in and out
+    rain(on) {
+      if (!ac) { api.rainWanted = on; return; }
+      const t = ac.currentTime;
+      if (on && !api.rainNode) {
+        const src = ac.createBufferSource(); src.buffer = getNoise(); src.loop = true;
+        const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
+        const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 6500;
+        const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(api.enabled ? 0.045 : 0.0001, t + 2);
+        src.connect(hp).connect(lp).connect(g).connect(ac.destination); src.start();
+        api.rainNode = { src, g };
+      } else if (!on && api.rainNode) {
+        const { src, g } = api.rainNode; api.rainNode = null;
+        g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), t); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+        src.stop(t + 1.3);
+      }
+      api.rainWanted = on;
+    },
     // (0.8) the boot on the ball: a short deep "thud" plus a leather "slap" that gets sharper the harder you hit
     kick(p, at) { const s = Math.max(0, Math.min(1, p)); thud(0.045 + 0.5 * s, at, 210 + 90 * s, 95, 0.08 + 0.06 * s, 0.5 + 0.9 * s, 1600 + 1200 * s); },
     // the ball landing on grass: softer and deeper, hardly any slap
@@ -2545,3 +2663,5 @@ window.__med = { start: () => startMedical(), action: () => medAction(), near: (
 window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, menu, camera, renderer, scene, flares };
 Object.defineProperty(window.VRCM, 'world', { get: () => world });   // (tests)
 window.VRCM.presence = presence; window.VRCM.online = online; window.VRCM.joinFriend = joinFriend;   // (tests)
+window.VRCM.replay = replay; window.VRCM.commentary = commentary;   // (tests)
+window.__weather = (w) => { clearWeather(); G.weather = w; applyWeather(); };   // (tests)

@@ -615,7 +615,8 @@ export class Career {
     try { rumours = this.makeRumours(perf); } catch (e) { console.warn('rumours', e); }
     // INJURY NEWS (0.8): you hurt, you back, team-mates hurt — at the top
     const B = this.body, inj = (B.newsQ || []).slice(0, 2); B.newsQ = [];
-    D.news = { season: D.season, gw, stories: [...inj, ...stories.slice(0, Math.max(1, 6 - rumours.length - inj.length)), ...rumours].slice(0, 6), seen: false };
+    const deal = D.contractStory ? [D.contractStory] : []; D.contractStory = null;   // (0.9) a contract offer leads the news
+    D.news = { season: D.season, gw, stories: [...deal, ...inj, ...stories.slice(0, Math.max(1, 6 - rumours.length - inj.length - deal.length)), ...rumours].slice(0, 6), seen: false };
   }
 
   // ---------- TRANSFER RUMOURS (0.6) ----------
@@ -792,6 +793,7 @@ export class Career {
   }
   // after each of your matches (played or missed). perf: { cost, injury: {name, kind, days}, mates: [slots], skipped }
   bodyAfter(kind, perf = {}, opp = null) {
+    if (!perf.skipped && perf.rating) { const D = this.data; D.recentRatings = [...(D.recentRatings || []), +perf.rating].slice(-5); this.checkContract(); }   // (0.9) form → contract offers
     const B = this.body, D = this.data, day = this.matchDay(kind);
     if (!perf.skipped) B.back = false;   // (the manager's "welcome back" is only for your first game back)
     else if (B.inj) B.inj.missed = (B.inj.missed || 0) + 1;
@@ -924,7 +926,7 @@ export class Career {
       const s = D.strengths[p.id], cn = countryOfDiv(p.div).name;
       const why = s >= ovr + 8 ? (isTopDiv(p.div) ? `A big club in ${cn}. They think you can be a star.` : 'They think you can become a star here.')
         : s <= ovr - 4 ? 'You would be their best player.' : 'They want you in their starting XI.';
-      return { id: p.id, div: p.div, why: linked.includes(p.id) ? `The rumours were true! ${why}` : why };
+      return { id: p.id, div: p.div, why: linked.includes(p.id) ? `The rumours were true! ${why}` : why, ...this.transferTerms(p.id) };   // (0.9) + contract
     });
   }
   // sign for one of the clubs that made an offer
@@ -936,6 +938,7 @@ export class Career {
       const from = D.club;
       D.club = id;
       this.body.mates = { club: id, list: {} };   // (0.8) new team-mates
+      this.joinContract(id, T.offers.find((o) => o.id === id));   // (0.9)
       (D.transfers = D.transfers || []).push({ season: D.season, week: D.week, from, to: id });
       this.transferNews(from, id);
     }
@@ -950,6 +953,82 @@ export class Career {
       text: `YOU have signed for ${t.name} from ${f.name}${fc.id !== tc.id ? ` — now playing in the ${divById(div).name} in ${tc.name}!` : D.divs[from] !== div ? (isTopDiv(div) ? ` and moved up to the ${divById(div).name}!` : ` and dropped into the ${divById(div).name}.`) : '.'}` };
     if (D.news && D.news.season === D.season) { D.news.stories = [story, ...D.news.stories].slice(0, 6); D.news.seen = false; }
     else D.news = { season: D.season, gw: D.week, stories: [story], seen: false };
+  }
+
+  // ---------- CONTRACTS (0.9) ----------
+  // You're on a contract with your club: how many seasons are left, and your wage (a weekly wage,
+  // just for fun — VRCM's own money). PLAY WELL and the club offers you a better deal (a pay rise, more
+  // seasons and a coins signing bonus). You can sign it, ASK FOR MORE (good form = a better chance — but
+  // they might say no, or walk away) or say no thanks. Contracts run down each season. Bigger clubs still
+  // come in for you in the transfer windows — their offers come with contract terms too.
+  wageFor(clubId, ovr = overall(this.data.player)) {
+    const s = this.data.strengths[clubId] || 75;
+    const w = 2000 * Math.exp((ovr - 60) * 0.128) * Math.pow(s / 80, 1.5);
+    return w < 10000 ? Math.round(w / 100) * 100 : Math.round(w / 1000) * 1000;
+  }
+  get form() { const r = this.data.recentRatings || []; return r.length ? Math.round((r.reduce((a, b) => a + b, 0) / r.length) * 10) / 10 : null; }
+  get contract() {
+    const D = this.data;
+    if (!D.contract || D.contract.club !== D.club) { D.contract = { club: D.club, years: 2, wage: this.wageFor(D.club), season: D.season, apps: D.careerStats.apps, ovr: overall(D.player) }; this.save(); }
+    return D.contract;
+  }
+  get contractOffer() { const O = this.data.contractOffer; return O && O.club === this.data.club ? O : null; }
+  // after each match: is it time for a better offer?
+  checkContract() {
+    const D = this.data, C = this.contract, form = this.form ?? 6.5, ovr = overall(D.player);
+    if (this.contractOffer) return;
+    if (D.contractCool > 0) { D.contractCool--; return; }
+    const since = D.careerStats.apps - (C.apps || 0);
+    const hot = since >= 8 && form >= 7.3 && (D.recentRatings || []).length >= 4;
+    const ending = since >= 5 && C.years <= 1 && D.week >= 20 && D.week < 38;
+    const grown = since >= 6 && ovr >= (C.ovr || ovr) + 6;
+    if (!hot && !ending && !grown) return;
+    const base = this.wageFor(D.club, ovr), boost = 1 + Math.max(0, form - 7) * 0.15;
+    const wage = Math.max(Math.round(C.wage * 1.2), Math.round(base * boost)), round = (w) => (w < 10000 ? Math.round(w / 100) * 100 : Math.round(w / 1000) * 1000);
+    const bonus = Math.round(Math.max(80, Math.min(300, (form - 6) * 70 + (ovr - 50) * 2)) / 10) * 10;
+    D.contractOffer = { club: D.club, years: ending ? 2 : 3, wage: round(wage), bonus, asked: false, why: hot ? 'You\'ve been brilliant lately.' : ending ? 'Your contract is nearly up.' : 'You\'ve got so much better.' };
+    D.contractStory = { kind: 'contract', head: 'NEW CONTRACT OFFER', teams: [D.club], text: `${this.club.name} want to give YOU a new ${D.contractOffer.years}-season contract. ${D.contractOffer.why} Check Contract!` };
+  }
+  // sign the offer: new contract now (returns the coins signing bonus)
+  acceptContract() {
+    const D = this.data, O = this.contractOffer; if (!O) return 0;
+    D.contract = { club: D.club, years: O.years, wage: O.wage, season: D.season, apps: D.careerStats.apps, ovr: overall(D.player) };
+    D.contractOffer = null; D.contractCool = 10; this.save();
+    return O.bonus;
+  }
+  // ask for more: good form + happy fans = a better chance. 'better' | 'firm' (take it or leave it) | 'walked'
+  askMore() {
+    const D = this.data, O = this.contractOffer; if (!O || O.asked) return null;
+    O.asked = true;
+    const p = Math.max(0.12, Math.min(0.85, 0.3 + ((this.form ?? 6.5) - 6.8) * 0.35 + (this.fans - 50) / 250));
+    let res;
+    if (Math.random() < p) { O.wage = O.wage < 10000 ? Math.round(O.wage * 1.2 / 100) * 100 : Math.round(O.wage * 1.2 / 1000) * 1000; O.bonus = Math.round(O.bonus * 1.5 / 10) * 10; res = 'better'; }
+    else if (Math.random() < 0.3) { D.contractOffer = null; D.contractCool = 6; res = 'walked'; }
+    else res = 'firm';
+    this.save();
+    return res;
+  }
+  declineContract() { const D = this.data; if (!this.contractOffer) return; D.contractOffer = null; D.contractCool = 6; this.save(); }
+  // a club that wants to sign you: what they'd pay
+  transferTerms(id) {
+    const ovr = overall(this.data.player), now = this.data.contract ? this.data.contract.wage : 0;
+    const wage = Math.round(Math.max(this.wageFor(id, ovr) * 1.15, now * 1.1));   // (they want you: never less than you earn now)
+    return { years: 3, wage: wage < 10000 ? Math.round(wage / 100) * 100 : Math.round(wage / 1000) * 1000, bonus: 150 };
+  }
+  // you moved: a new contract with your new club (the signing bonus is paid by the game: pendingBonus)
+  joinContract(id, offer, season = this.data.season) {
+    const D = this.data, T = offer && offer.wage ? offer : this.transferTerms(id);
+    D.contract = { club: id, years: T.years, wage: T.wage, season, apps: D.careerStats.apps, ovr: overall(D.player) };
+    D.contractOffer = null; D.contractCool = 6; D.pendingBonus = (D.pendingBonus || 0) + (T.bonus || 0);
+  }
+  // a new season: one season less (ran out? the club keeps you on a 1-season deal, same wage)
+  contractYear() {
+    const D = this.data, C = this.contract;
+    C.years--;
+    if (C.years <= 0) {
+      C.years = 1; C.apps = D.careerStats.apps;
+      D.contractNote = `Your contract ran out, so ${this.club.name} kept you on a 1-season deal. Play well for a better one!`;
+    }
   }
 
   // ---------- PRESS CONFERENCES (0.8, see press.js) ----------
@@ -1124,7 +1203,8 @@ export class Career {
     }
     // signed for a new club in the summer window: you join them now
     const join = this.joining;
-    if (join) { (D.transfers = D.transfers || []).push({ season: D.season + 1, week: 0, from: D.club, to: join.id }); D.club = join.id; }
+    if (join) { const offer = D.transfer && D.transfer.offers.find((o) => o.id === join.id); (D.transfers = D.transfers || []).push({ season: D.season + 1, week: 0, from: D.club, to: join.id }); D.club = join.id; this.joinContract(join.id, offer, D.season + 1); }
+    else this.contractYear();   // (0.9) one season less on your contract (runs out: the club keeps you on a 1-season deal)
     D.transfer = null;
     const ids = (d) => TEAMS.filter((t) => D.divs[t.id] === d).map((t) => t.id);
     D.season++; D.week = 0;
