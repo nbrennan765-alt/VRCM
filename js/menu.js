@@ -1706,11 +1706,14 @@ export class Menu {
       } });
       const row = (name, value, y, minus, plus) => {
         label(name, 58, y + 34);
-        g.fillStyle = '#fff'; g.font = 'bold 32px sans-serif'; g.textAlign = 'center'; g.fillText(value, 640, y + 36);
+        let fs = 32; g.font = `bold ${fs}px sans-serif`;
+        while (g.measureText(value).width > 176 && fs > 22) { fs -= 2; g.font = `bold ${fs}px sans-serif`; }   // (1.0) long values ("Smooth fast") fit between the buttons
+        g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(value, 640, y + 36);
         btn('−', 460, y, 80, 68, minus, { size: 44 });
         btn('+', 740, y, 80, 68, plus, { size: 44 });
       };
-      row('Snap turn', `${st.snap}°`, 170, () => A.adjust('snap', -1), () => A.adjust('snap', 1));
+      // (1.0) Turning: Smooth · Smooth fast · Snap 30° … 90°
+      row('Turning', st.snap === 'smooth' ? 'Smooth' : st.snap === 'fast' ? 'Smooth fast' : `Snap ${st.snap}°`, 170, () => A.adjust('snap', -1), () => A.adjust('snap', 1));
       row('Run speed', `${Math.round(st.speed * 100)}%`, 250, () => A.adjust('speed', -1), () => A.adjust('speed', 1));
       // (0.9) how far your boots swing when you turn your hand: Exact (default) · Medium · Calm
       row('Leg swing', st.legSwing || 'Exact', 330, () => A.adjust('legSwing', -1), () => A.adjust('legSwing', 1));

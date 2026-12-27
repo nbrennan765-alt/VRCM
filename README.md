@@ -67,7 +67,7 @@ Edit a file on GitHub (open it, then tap the pencil icon), then commit. Reload t
 | Menu | Hold Y (left controller) (point with a controller, pull trigger) |
 | Call for the ball (career matches) | A |
 | Ball to your feet | Tap B |
-| Snap turn | Right stick left/right |
+| Turn (smooth or snap — Settings → Turning) | Right stick left/right |
 | Reset position | Click the right stick |
 | Boot height / spacing | Hold X + left stick up/down, or X + right stick left/right |
 

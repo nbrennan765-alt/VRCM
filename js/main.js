@@ -242,7 +242,10 @@ function ensurePlayerId() {
 }
 function applyPrefs() {
   CONFIG.role = prefs.role;
-  CONFIG.move.snapTurnDegrees = prefs.snap;
+  // (1.0) turning: 'smooth' / 'fast' = smooth turn (degrees per second), a number = snap turn
+  if (![30, 45, 60, 90, 'smooth', 'fast'].includes(prefs.snap)) prefs.snap = 45;
+  CONFIG.move.snapTurnDegrees = typeof prefs.snap === 'number' ? prefs.snap : 45;
+  CONFIG.move.smoothTurn = prefs.snap === 'smooth' ? 140 : prefs.snap === 'fast' ? 230 : 0;
   CONFIG.move.speedScale = prefs.speed;
   // 0.4: leg settings removed — everyone gets the same VRFS / Kickoff-style legs (old saved values are ignored)
   prefs.reach = CONFIG.feet.heightScale;
@@ -262,7 +265,8 @@ function applyPrefs() {
 applyPrefs();
 
 // ---------- the VR menu ----------
-const SNAPS = [30, 45, 60, 90];
+// (1.0) turning: Smooth · Smooth fast (hold the right stick) or Snap 30° · 45° · 60° · 90° (flick it)
+const SNAPS = ['smooth', 'fast', 30, 45, 60, 90];   // (smooth speeds are set in applyPrefs)
 const career = new Career();
 avatarReady = true;
 buildAvatar();
@@ -2081,11 +2085,17 @@ function stepVR(dt) {
     G.powerLatch.left = G.powerLatch.right = false;
   } else {
 
-  // --- snap turn (right stick) ---
+  // --- turning (right stick): snap turn, or (1.0) SMOOTH TURN (Settings → Turning) ---
   {
-    const sx = Rh.stick.x;
-    if (Math.abs(sx) > 0.7 && G.snapReady) { snapTurn(-Math.sign(sx) * THREE.MathUtils.degToRad(CONFIG.move.snapTurnDegrees)); G.snapReady = false; }
-    if (Math.abs(sx) < 0.3) G.snapReady = true;
+    const sx = Rh.stick.x, m = Math.abs(sx);
+    if (CONFIG.move.smoothTurn) {
+      // push further = turn faster (gentle near the middle so small turns are easy)
+      if (m > 0.15) { const k = Math.pow((m - 0.15) / 0.85, 1.6); snapTurn(-Math.sign(sx) * THREE.MathUtils.degToRad(CONFIG.move.smoothTurn) * k * Math.min(dt, 0.05)); }
+      G.snapReady = m < 0.3;
+    } else {
+      if (m > 0.7 && G.snapReady) { snapTurn(-Math.sign(sx) * THREE.MathUtils.degToRad(CONFIG.move.snapTurnDegrees)); G.snapReady = false; }
+      if (m < 0.3) G.snapReady = true;
+    }
   }
 
   // --- left-stick click = keeper practice shot ---
