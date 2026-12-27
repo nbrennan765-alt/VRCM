@@ -133,10 +133,14 @@ const WEIGHTS = {
 
 export function positionById(id) { return POSITIONS.find((p) => p.id === id); }
 
-// (1.0) each +1 costs MORE points the higher the stat already is, so getting to 99 takes a few seasons
-// (before, every +1 cost 1 point and players hit 99 overall halfway through their first season)
-//   60-69: 2 · 70-79: 3 · 80-84: 5 · 85-89: 7 · 90-94: 10 · 95-98: 15
-export function upgradeCost(v) { return v < 70 ? 2 : v < 80 ? 3 : v < 85 ? 5 : v < 90 ? 7 : v < 95 ? 10 : 15; }
+// (1.0) UPGRADE POINTS from a match (made much harder — before, players hit 99 overall by gameweek 19):
+//   +1 a goal · +1 an assist · a clean sheet: +3 for a defender, +5 for a goalkeeper · nothing else
+// (keeping press-conference promises and lifting a cup still give their bonus)
+export function matchPoints(perf, line, clean) {
+  if (perf.skipped) return 0;
+  return perf.goals + perf.assists + (clean ? (line === 'GK' ? 5 : line === 'DEF' ? 3 : 0) : 0);
+}
+export const upgradeCost = () => 1;   // every +1 costs 1 point
 
 export function overall(player) {
   const w = WEIGHTS[positionById(player.pos).line];
@@ -412,7 +416,7 @@ export class Career {
     const D = this.data, line = positionById(D.player.pos).line;
     const clean = theirs === 0 && (line === 'GK' || line === 'DEF');
     const outcome = tie.knockout ? (you.won ? 'W' : 'L') : mine > theirs ? 'W' : mine < theirs ? 'L' : 'D';
-    const earned = perf.skipped ? 0 : 2 + perf.goals * 3 + perf.assists * 2 + (outcome === 'W' ? 3 : outcome === 'D' ? 1 : 0) + (you.won && tie.final ? 12 : 0) + (clean ? 2 : 0);
+    const earned = perf.skipped ? 0 : matchPoints(perf, line, clean) + (you.won && tie.final ? 12 : 0);
     D.player.points += earned;
     if (!perf.skipped) { D.careerStats.goals += perf.goals; D.careerStats.assists += perf.assists; D.careerStats.apps++; }
     this.bodyAfter('elite', perf, tie.opponent); this.tidyBody();   // (0.8)
@@ -505,8 +509,8 @@ export class Career {
     const outcome = mine > theirs ? 'W' : mine < theirs ? 'L' : 'D';
     const line = positionById(D.player.pos).line;
     const clean = theirs === 0 && (line === 'GK' || line === 'DEF') && !perf.skipped;
-    // upgrade points: playing, goals, assists, result, clean sheet (none if you missed it: injured)
-    const earned = perf.skipped ? 0 : 2 + perf.goals * 3 + perf.assists * 2 + (outcome === 'W' ? 2 : outcome === 'D' ? 1 : 0) + (clean ? 2 : 0);
+    // upgrade points (1.0): +1 a goal, +1 an assist, clean sheet +3 defender / +5 keeper (none if you missed it: injured)
+    const earned = matchPoints(perf, line, clean);
     D.player.points += earned;
     const S = D.seasonStats;
     if (!perf.skipped) {
@@ -755,7 +759,7 @@ export class Career {
     const mine = tie.isHome ? hg : ag, theirs = tie.isHome ? ag : hg;
     const D = this.data, line = positionById(D.player.pos).line;
     const clean = theirs === 0 && (line === 'GK' || line === 'DEF');
-    const earned = perf.skipped ? 0 : 2 + perf.goals * 3 + perf.assists * 2 + (you.won ? 3 : 0) + (you.won && tie.final ? 10 : 0) + (clean ? 2 : 0);
+    const earned = perf.skipped ? 0 : matchPoints(perf, line, clean) + (you.won && tie.final ? 10 : 0);
     D.player.points += earned;
     if (!perf.skipped) { D.careerStats.goals += perf.goals; D.careerStats.assists += perf.assists; D.careerStats.apps++; }
     this.bodyAfter('cup', perf, tie.opponent); this.tidyBody();   // (0.8)
@@ -871,9 +875,9 @@ export class Career {
   }
 
   upgrade(attr) {
-    const P = this.data.player, cost = upgradeCost(P.attrs[attr]);
-    if (P.attrs[attr] >= 99 || P.points < cost) return false;
-    P.attrs[attr]++; P.points -= cost; this.save(); return true;
+    const P = this.data.player;
+    if (P.points <= 0 || P.attrs[attr] >= 99) return false;
+    P.attrs[attr]++; P.points--; this.save(); return true;
   }
 
   // who goes up / down this season (while the season is on, it's who WOULD)

@@ -14,7 +14,7 @@ import { drawHatIcon, drawCrownPatch } from './hats.js';
 import { VERSION, NEWS } from './news.js';
 const teamObj = (id) => teamById(id);
 const teamName = (id) => (teamById(id) || { name: id }).name;
-import { POSITIONS, ATTRS, upgradeCost } from './career.js';
+import { POSITIONS, ATTRS } from './career.js';
 import { formationOf, formationName } from './formations.js';
 import { TEAM_STYLES, TEAM_TRAITS } from './match.js';
 import { drawBadge, badgeWidth } from './badges.js';
@@ -1448,11 +1448,9 @@ export class Menu {
         g.fillStyle = 'rgba(255,255,255,0.12)'; round(g, 380, y + 14, 420, 22, 11); g.fill();
         g.fillStyle = v >= 85 ? '#22c55e' : v >= 70 ? '#facc15' : '#60a5fa'; round(g, 380, y + 14, Math.max(22, 420 * v / 99), 22, 11); g.fill();
         text(String(v), 840, y + 26, 30, '#fff', 'right', '900');
-        const cost = upgradeCost(v);   // (1.0) higher stats cost more
-        if (v < 99) text(`next +1: ${cost} points`, 800, y + 54, 16, C.points >= cost ? '#fde68a' : '#94a3b8', 'right', '700');
-        btn('+', 870, y + 2, 96, 56, () => A.upgrade(a.id), { size: 40, primary: C.points >= cost && v < 99 });
+        btn('+', 870, y + 2, 96, 56, () => A.upgrade(a.id), { size: 40, primary: C.points > 0 && v < 99 });
       });
-      textFit('Earn: +2 a game · +3 a goal · +2 an assist · +2 a win · +2 a clean sheet · higher stats cost more', 280, CH - 68, CW - 300, 17, '#93c5fd', 'left', '400');
+      textFit('Earn: +1 a goal · +1 an assist · clean sheet: +3 defenders, +5 goalkeepers', 280, CH - 68, CW - 300, 17, '#93c5fd', 'left', '400');
       backTo('hub');
     }
 
