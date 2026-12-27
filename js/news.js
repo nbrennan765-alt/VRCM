@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 1.0',
     items: [
+      'FIXED: online players\' shorts now join their shirt properly from every side',
       'YOUR OWN BALL (public practice): tap B to spawn your own ball in front of you (in your Locker ball design) · tap B again to bring it back · hold B to put it away · everyone in the practice can have one each, and the balls bump into each other',
       'NEW BOOT SHAPE: every boot now has a tall knitted sock collar with a coloured rim and pull loops at the front and back · same size, same laces, same designs',
       'CURVED INSIDE OF THE BOOT: the inside of your boot curves round the ball a tiny bit · more whip when you curl it with the inside of your foot, and the ball doesn\'t ping off the wrong way as much',

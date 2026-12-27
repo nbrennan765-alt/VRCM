@@ -329,18 +329,22 @@ export class Foot {
 
 // 0.6 — the boot is FIXED TO ITS CONTROLLER, like VRFS (nothing is tied to your head or body).
 // Think of the controller as your knee and the boot hanging off it on a stiff leg: when you
-// calibrate (stand straight, arms down, A + X) the boot is flat on the floor straight under the
-// controller. From then on the boot keeps exactly that same distance AND angle to the controller,
+// calibrate (stand straight, arms down, A + X) the boot is flat on the floor with your ankle straight
+// under the controller. From then on the boot keeps exactly that same distance AND angle to the controller,
 // whatever you do: swing your arm forward and the boot swings out in front of you, raise your
 // arm up and the boot goes up over your head, tilt the controller and the boot tilts with it.
 // It works however you hold the controllers (the right way up or upside down / inverted):
 // just calibrate holding them the way you play.
 //   legQ = the boot's rotation (controller rotation × calibrated rest rotation, see main.js)
-const LEG = new THREE.Vector3();
+// (1.0) The controller tracks your LEG inside the boot: the stiff leg runs from the controller down to
+// your ANKLE (where the sock goes into the boot), and the boot hangs off the ankle. So when you twist
+// or tilt the controller the boot turns round your ankle, like a real foot — not round the middle of the boot.
+const LEG = new THREE.Vector3(), ANK = new THREE.Vector3();
 export function footTarget(out, ctrlWorld, legQ, calib, side) {
   const len = Math.max(0.2, calib.restY[side] - F.radius + (calib.heightTrim || 0));   // controller → boot, set by calibration
-  LEG.set(0, -len, 0).applyQuaternion(legQ);   // "down the leg", turned with the controller
-  out.copy(ctrlWorld).add(LEG);
+  LEG.set(0, -(len - ANKLE.y), 0).applyQuaternion(legQ);   // "down the leg" to the ankle, turned with the controller
+  ANK.copy(ANKLE).applyQuaternion(legQ);
+  out.copy(ctrlWorld).add(LEG).sub(ANK);                    // the boot hangs off the ankle
   if (out.y < -0.35) out.y = -0.35;   // (it can go under the floor, like VRFS — but not so far it gets lost)
   return out;
 }

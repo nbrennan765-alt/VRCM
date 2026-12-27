@@ -28,7 +28,10 @@ const TORSO_GEO = new THREE.LatheGeometry([
   V2(0.198, 1.48), V2(0.19, 1.53), V2(0.168, 1.565), V2(0.13, 1.592), V2(0.085, 1.61), V2(0.058, 1.618),
 ], 44);
 // shorts: round the hips (the legs of the shorts come with the legs)
-const SHORTS_GEO = new THREE.LatheGeometry([V2(0.152, 1.0), V2(0.16, 0.95), V2(0.168, 0.88), V2(0.172, 0.82), V2(0.165, 0.79)], 36);
+// (1.0) the outline goes bottom → top so the outside of the shorts faces OUT (it was inside out, so from
+// the side or when you walked round a player the shorts looked like they weren't joined to the body)
+const SHORTS_GEO = new THREE.LatheGeometry([V2(0.166, 0.78), V2(0.172, 0.82), V2(0.166, 0.872), V2(0.14, 0.893), V2(0.128, 0.93), V2(0.12, 1.0)], 36);   // (the top tucks inside the shirt)
+const SHORTS_CAP_GEO = new THREE.CircleGeometry(0.166, 36); SHORTS_CAP_GEO.rotateX(Math.PI / 2); SHORTS_CAP_GEO.translate(0, 0.78, 0);   // closes the bottom (seen from below)
 // the two legs of the shorts (the legs themselves float under them, like VRFS)
 const SHORTS_LEG_GEO = new THREE.CylinderGeometry(0.082, 0.09, 0.17, 20);
 const LEG_HOLE_GEO = new THREE.CircleGeometry(0.084, 20); LEG_HOLE_GEO.rotateX(Math.PI / 2); LEG_HOLE_GEO.translate(0, -0.084, 0);
@@ -138,7 +141,8 @@ export function buildOnlineAvatar(kit, opts = {}) {
   const own = [shirtTex, shirtMat, sleeveMat, trimMat, shortsMat];
 
   const torso = new THREE.Mesh(TORSO_GEO, shirtMat); torso.scale.z = 0.62; root.add(torso);
-  const shorts = new THREE.Mesh(SHORTS_GEO, shortsMat); shorts.scale.z = 0.7; root.add(shorts);
+  const shorts = new THREE.Mesh(SHORTS_GEO, shortsMat); shorts.scale.z = 0.64; root.add(shorts);
+  const cap = new THREE.Mesh(SHORTS_CAP_GEO, shortsMat); cap.scale.z = 0.64; root.add(cap);
   for (const s of [1, -1]) {
     const leg = new THREE.Mesh(SHORTS_LEG_GEO, shortsMat); leg.position.set(s * 0.092, 0.75, 0); leg.rotation.z = s * 0.06; root.add(leg);
     const hole = new THREE.Mesh(LEG_HOLE_GEO, DARK_MAT); hole.position.copy(leg.position); hole.rotation.z = leg.rotation.z; root.add(hole);
