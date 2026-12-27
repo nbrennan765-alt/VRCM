@@ -25,6 +25,9 @@ const POWER_Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 
 const ankleW = new THREE.Vector3(), cTmp = new THREE.Vector3();
 export const yawQuat = (yaw, out = new THREE.Quaternion()) => out.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
 const bootQ = new THREE.Quaternion(), cpTmp = new THREE.Vector3(), segD = new THREE.Vector3();
+// (1.0) CURVED INSIDE of the boot: a tiny cup, like a real curler's foot wrapping round the ball
+const CUP_BEND = 0.16, CUP_Z = 0.01, CUP_FOLLOW = 0.3, CUP_WHIP = 0.5, CUP_WRONG = 0.7;
+const invQ = new THREE.Quaternion(), nl = new THREE.Vector3(), upB = new THREE.Vector3();
 // closest point on segment a-b to p (into out); returns how far along (0..1)
 function closestParam(a, b, p, out) {
   segD.subVectors(b, a);
@@ -181,6 +184,26 @@ export class Foot {
     if (!this.power) effV.y *= THREE.MathUtils.lerp(0.3, 0.75, rise);
     effV.add(rigVel);
 
+    // (1.0) CURVED INSIDE: on the inside of the boot (the side you curl it with) the surface is cupped a
+    // tiny bit, so the ball is pushed a little toward the middle of the foot instead of pinging off the
+    // toe or heel, and it follows your swing a bit more (the cup holds it for a moment)
+    let cupW = 0;
+    if (!shin) {
+      invQ.copy(bootQ).invert();
+      nl.copy(n).applyQuaternion(invQ);
+      cupW = THREE.MathUtils.smoothstep(nl.x * (this.side === 'right' ? -1 : 1), 0.45, 0.8) * (1 - THREE.MathUtils.smoothstep(Math.abs(nl.y), 0.55, 0.85));
+      if (cupW > 0) {
+        const lz = v2.subVectors(cp, c).applyQuaternion(invQ).z;
+        nl.z += CUP_BEND * cupW * THREE.MathUtils.clamp((CUP_Z - lz) / 0.15, -1, 1);
+        n.copy(nl.normalize()).applyQuaternion(bootQ);
+        const sh = Math.hypot(rawX, rawZ), nh = Math.hypot(n.x, n.z);
+        if (sh > 1 && nh > 0.3 && (n.x * rawX + n.z * rawZ) / (sh * nh) > 0.3) {
+          const k = CUP_FOLLOW * cupW, hx = n.x / nh + k * rawX / sh, hz = n.z / nh + k * rawZ / sh, hl = Math.hypot(hx, hz);
+          n.x = hx / hl * nh; n.z = hz / hl * nh;
+        }
+      }
+    }
+
     vrel.subVectors(ball.vel, effV);
     const vn = vrel.dot(n);
     if (vn >= 0 || this.cool > 0) return 0; // already separating
@@ -227,6 +250,13 @@ export class Foot {
     //  simple contact can't — curlWrap puts that back, so a good inside-foot curler spins ~5 turns/s)
     v1.copy(n).multiplyScalar(-ball.r).cross(J).multiplyScalar(1.5 / (ball.r * ball.r));
     if (!shin) v1.y *= F.curlWrap ?? 2;   // (only the sideways curl — not backspin, so strikes don't float up)
+    if (cupW > 0) {
+      // (1.0) the cupped inside WHIPS it: curl the natural way (right foot = right to left) gets stronger,
+      // and curl the wrong way (the ball sliding off toward your heel) is mostly cancelled
+      upB.set(0, 1, 0).applyQuaternion(bootQ);
+      const nat = this.side === 'right' ? 1 : -1, sU = v1.dot(upB);
+      v1.addScaledVector(upB, sU * nat >= 0 ? sU * CUP_WHIP * cupW : -sU * CUP_WRONG * cupW);
+    }
     if (!this.power) ball.spin.multiplyScalar(THREE.MathUtils.lerp(0.85, 0.4, firm));   // a new strike mostly replaces old spin
     else ball.spin.multiplyScalar(0.4);
     ball.spin.add(v1);
@@ -497,8 +527,12 @@ function bootHeight(t) {
   if (t > 0.93) h *= 0.6 + 0.4 * Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2)));
   return Math.max(h, 0.001);
 }
+// (1.0) the INSIDE of the boot (the side you curl it with) curves in a tiny bit round the ball
+const INSIDE_CURL = 0.0026;
+const insideCurl = (t) => INSIDE_CURL * sstep(0.3, 0.5, t) * (1 - sstep(0.66, 0.86, t));
 function bootSurf(t, a, off, mirror) {
-  const w = bootHalfW(t) + off, h = bootHeight(t) + off, c = Math.cos(a), sn = Math.max(0, Math.sin(a));
+  const c = Math.cos(a), sn = Math.max(0, Math.sin(a)), ins = c * mirror < 0 ? insideCurl(t) * Math.pow(Math.abs(c), 0.5) : 0;
+  const w = bootHalfW(t) - ins + off, h = bootHeight(t) + off;
   const tz = 0.004 * Math.sin(t * Math.PI) * mirror; // slight curve toward the big toe
   return [w * Math.sign(c) * Math.pow(Math.abs(c), 0.55) + tz, h * Math.pow(sn, 0.75), -BOOT_LEN / 2 + t * BOOT_LEN];
 }
@@ -542,8 +576,8 @@ function bootUpperGeometry(mirror) {
   // flat sole underneath
   const base = pos.length / 3;
   for (let i = 0; i <= ST; i++) {
-    const t = i / ST, z = -LEN / 2 + t * LEN, w = halfW(t);
-    pos.push(w, 0, z, -w, 0, z); uv.push(0, 0, 0, 0);
+    const t = i / ST, z = -LEN / 2 + t * LEN, w = halfW(t), wi = w - insideCurl(t);
+    pos.push(mirror > 0 ? w : wi, 0, z, mirror > 0 ? -wi : -w, 0, z); uv.push(0, 0, 0, 0);
   }
   for (let i = 0; i < ST; i++) { const a = base + i * 2, b = a + 2; idx.push(a, b, a + 1, b, b + 1, a + 1); }
   const geo = new THREE.BufferGeometry();
@@ -596,8 +630,8 @@ export function bootModel(design) {
 }
 
 export function makeBoot(side) {
-  // VRFS-style speed boot (original VRCM design): chunky rounded upper, knitted ankle collar
-  // the sock goes into, dark soleplate with gold studs.
+  // (1.0) original VRCM speed boot: rounded upper with laces, a tall knitted sock collar the sock goes
+  // into (coloured rim + front and back pull loops), the inside curved in a tiny bit, dark soleplate + gold studs.
   const grp = new THREE.Group();
   const body = new THREE.Group();
   const upperMat = new THREE.MeshStandardMaterial({ map: bootTexture(0x19c6d0), vertexColors: true, roughness: 0.55, metalness: 0.0, envMapIntensity: 0.3 });
@@ -656,22 +690,27 @@ export function makeBoot(side) {
   }
   // firm heel counter round the back
   det.add(new THREE.Mesh(bootPatch(0.84, 1.0, (t, k) => 0.05 + (Math.PI - 0.1) * k, 0.0018, mirror, 10, 18), darkMat));
-  // heel pull tab
-  const tab = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.035, 0.006), accentMat);
-  tab.position.set(0, 0.088, 0.121); tab.rotation.x = 0.2; det.add(tab);
   // toe stitching line
   det.add(new THREE.Mesh(bootPatch(0.155, 0.165, (t, k) => 0.25 + (Math.PI - 0.5) * k, 0.0014, mirror, 1, 12), darkMat));
 
-  // knitted ankle collar (same material) — the sock goes into this
-  const colG = new THREE.CylinderGeometry(0.04, 0.045, 0.06, 20, 1);
-  { // (0.8) the round ends get one plain colour from the picture (no squashed pattern on top)
-    const uvA = colG.attributes.uv, ix = colG.index;
-    for (const gr of colG.groups.slice(1)) for (let i = gr.start; i < gr.start + gr.count; i++) uvA.setXY(ix.getX(i), 0.5, 0.5);
-  }
+  // (1.0) TALL KNITTED SOCK COLLAR (same material as the upper) with an open top — the sock goes in here.
+  // A coloured rim round the opening, and pull tabs at the front and the back.
+  const CH = 0.074, CR = 0.0365, CB = 0.046;
+  const colG = new THREE.CylinderGeometry(CR, CB, CH, 24, 1, true);
+  colG.scale(0.9, 1, 1.1);                                     // an oval opening, like a real sock collar
   shadeBoot(colG);
-  const collarMat = new THREE.MeshStandardMaterial({ map: upperMat.map, vertexColors: true, roughness: 0.55, metalness: 0.0, envMapIntensity: 0.3 });
-  const collar = new THREE.Mesh(colG, collarMat);
-  collar.position.set(0, y0 + 0.011 + 0.07, 0.085); collar.rotation.x = 0.22; body.add(collar);
+  const collarMat = new THREE.MeshStandardMaterial({ map: upperMat.map, vertexColors: true, roughness: 0.55, metalness: 0.0, envMapIntensity: 0.3, side: THREE.DoubleSide });
+  const cg = new THREE.Group(); cg.position.set(0, y0 + 0.011 + 0.077, 0.082); cg.rotation.x = 0.2; body.add(cg);
+  cg.add(new THREE.Mesh(colG, collarMat));
+  const inside = new THREE.Mesh(new THREE.CircleGeometry(CR * 0.97, 24).rotateX(-Math.PI / 2).scale(0.9, 1, 1.1), plateMat);   // dark inside the opening
+  inside.position.y = CH / 2 - 0.012; cg.add(inside);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(CR, 0.0032, 6, 32).rotateX(Math.PI / 2).scale(0.9, 1, 1.1), accentMat);
+  rim.position.y = CH / 2; cg.add(rim);
+  const loopG = new THREE.TorusGeometry(0.0075, 0.0024, 4, 10, Math.PI);   // small fabric pull loops
+  for (const [z, tilt] of [[-CR * 1.08, -0.45], [CR * 1.08, 0.45]]) {    // front + back, leaning out a little
+    const tab = new THREE.Mesh(loopG, accentMat);
+    tab.position.set(0, CH / 2 - 0.002, z); tab.rotation.x = tilt; cg.add(tab);
+  }
 
 
   // gold studs

@@ -2,14 +2,16 @@
 // news.js — the version number and "What's new" for players.
 // Add the newest update at the TOP. Plain words, no code.
 // ============================================================
-export const VERSION = '0.9';
+export const VERSION = '1.0';
 
 const AWARDS_AT = Date.UTC(2026, 11, 23, 13, 0, 0);   // (awards night switches on at 1 pm Irish / UK time, 23 Dec 2026)
 
 export const NEWS = [
   {
-    title: 'Version 0.9',
+    title: 'Version 1.0',
     items: [
+      'NEW BOOT SHAPE: every boot now has a tall knitted sock collar with a coloured rim and pull loops at the front and back · same size, same laces, same designs',
+      'CURVED INSIDE OF THE BOOT: the inside of your boot curves round the ball a tiny bit · more whip when you curl it with the inside of your foot, and the ball doesn\'t ping off the wrong way as much',
       'COMMENTATOR: a voice reacts to goals, saves, near misses, cards and more (Settings › Commentary)',
       'GOAL REPLAYS: after a goal, watch it again in slow motion right there on the pitch (press A to skip)',
       'MATCH WEATHER: some matches are in the rain (the wet ball skids, keepers spill it) or the wind (long balls drift)',
