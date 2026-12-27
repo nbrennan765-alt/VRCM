@@ -20,6 +20,7 @@ import { Legs } from './legs.js';
 import { arenaCollide } from './arena.js';
 import { Online, REGIONS, MODES, defaultRegion } from './online.js';
 import { RemotePlayer } from './remote.js';
+import { MenuMirror, inMenuMirror, MENU_MIRROR_ORDER } from './menumirror.js';
 import { Gloves } from './gloves.js';
 import { checkName } from './names.js';
 import { billing, initBilling, buyCoins } from './billing.js';
@@ -270,6 +271,7 @@ const SNAPS = ['smooth', 'fast', 30, 45, 60, 90];   // (smooth speeds are set in
 const career = new Career();
 avatarReady = true;
 buildAvatar();
+const menuMirror = new MenuMirror(scene);   // (1.0) the dressing-room mirror next to the menu
 const menu = new Menu(scene, {
   state: () => ({
     inMatch: G.match || G.halfMatch ? (G.halfMatch ? 'HALF-TIME · ' : '') + matchLine() : null,
@@ -598,6 +600,51 @@ function buildAvatar() {
   });
   avatar.mirrorMats = [...done.values()];
 }
+// (1.0) the DRESSING-ROOM MIRROR next to the menu: the same model as the Hub mirror, in its own mirror world
+var menuAvatar = null;
+function menuKit() { return career.exists && career.club ? homeKit(career.club) : { shirt: '#1e3a8a', shorts: '#ffffff', socks: '#1e3a8a' }; }
+function buildMenuAvatar() {
+  const kit = menuKit(), key = JSON.stringify([myLook(), kit]);
+  if (menuAvatar && menuAvatar.lookStamp === key) return;
+  if (menuAvatar) { menuAvatar.dispose(); (menuAvatar.mirrorMats || []).forEach((m) => m.dispose()); menuAvatar = null; }
+  menuAvatar = new RemotePlayer(menuMirror.world, 'menumirror');
+  menuAvatar.setLook(myLook(), { name: 'Mirror', shirt: kit.shirt, shorts: kit.shorts, socks: kit.socks ?? kit.shirt, trim: kit.trim, css: '#ffffff' });
+  const done = new Map();
+  menuAvatar.group.traverse((o) => {
+    if (o.isSprite) { o.visible = false; return; }
+    if (!o.material) return;
+    o.renderOrder = MENU_MIRROR_ORDER;
+    const one = (m) => { if (!done.has(m)) done.set(m, inMenuMirror(m)); return done.get(m); };
+    o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material);
+  });
+  menuAvatar.mirrorMats = [...done.values()];
+  menuAvatar.lookStamp = key;
+}
+function placeMenuMirror() {
+  const sp = menu.mirrorSpot;
+  if (!sp || menu.screen === 'loading' || !avatarReady) { menuMirror.show(false); return; }
+  try {
+    buildMenuAvatar();
+    menuMirror.setName(prefs.name || 'Player', career.exists && career.club ? career.club.name.toUpperCase() : 'LOOKING GOOD');
+    menuMirror.place(sp.x, sp.z, sp.yaw, sp.headY, headWorld);
+    menuMirror.show(true);
+    updateMenuMirror();
+  } catch (e) { console.warn('menu mirror', e); menuMirror.show(false); }
+}
+function updateMenuMirror() {
+  if (!menuMirror.on) return;
+  if (!menu.isOpen || menu.screen === 'loading') { menuMirror.show(false); return; }
+  if (!menuAvatar) return;
+  const P = menuAvatar.pose;
+  P.h.copy(headWorld); camera.getWorldQuaternion(P.q); P.y = G.bodyYaw;
+  P.s = G.mode === 'vr' ? (calib.data.headY || 1.6) : 1.7;
+  P.l.p.copy(feet.left.center); P.l.q.copy(feet.left.bootQ);
+  P.r.p.copy(feet.right.center); P.r.q.copy(feet.right.bootQ);
+  menuAvatar.apply();
+}
+menu.onOpen = () => placeMenuMirror();
+menu.onClose = () => { menuMirror.show(false); G.noKickT = Math.max(G.noKickT || 0, 0.3); };   // (boots jump back to your controllers: no kick for a moment)
+
 function updateMirror() {
   if (!world || !world.mirror) return;
   const near = Math.hypot(headWorld.x - world.mirror.pos.x, headWorld.z - world.mirror.pos.z) < 14;
@@ -2153,12 +2200,15 @@ function stepVR(dt) {
     f.visible = h.connected;
     if (!h.connected) continue;
     h.grip.getWorldPosition(v);
-    if (gloves.on) {
+    if (gloves.on || menu.isOpen) {
       // gloves follow the controllers; boots stand still under you
-      gloves[side].update(v, h.quat, dt);
+      // (1.0) the same while the menu is open: your boots never fly up in front of the menu when you
+      // point at it, and the mirror shows you standing (no swing speed, so they can't kick the ball)
+      if (gloves.on) gloves[side].update(v, h.quat, dt);
       const sg = side === 'left' ? -1 : 1, rx = Math.cos(G.bodyYaw), rz = -Math.sin(G.bodyYaw);
       tgt.set(headWorld.x + rx * 0.12 * sg, CONFIG.feet.radius, headWorld.z + rz * 0.12 * sg);
-      f.setTarget(tgt, yawQuat(G.bodyYaw, qTmp), dt, false);
+      if (menu.isOpen) f.teleport(tgt, yawQuat(G.bodyYaw, qTmp), dt, false);
+      else f.setTarget(tgt, yawQuat(G.bodyYaw, qTmp), dt, false);
       continue;
     }
     const power = G.powerLatch[side];
@@ -2546,6 +2596,7 @@ function practiceShot() {
 function hudUpdate(dt, { carry, isKeeper, inBox }) {
   sound.update(dt);
   updateMirror();
+  updateMenuMirror();   // (1.0)
   if (G.mode !== 'menu') nearStore();
   G.msgT = Math.max(0, G.msgT - dt);
   let message = '', color = '#fff';
