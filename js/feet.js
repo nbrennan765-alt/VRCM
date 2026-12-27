@@ -57,6 +57,10 @@ export class Foot {
     this.pos = new THREE.Vector3(side === 'left' ? -0.15 : 0.15, F.radius, 0);
     this.prev = this.pos.clone();
     this.vel = new THREE.Vector3();
+    // (1.0) the speed the KICK uses: a flick of just your wrist (the boot swinging round your hand while your
+    // hand hardly moves) only counts about a third — so it pops the ball up and a little forward, like VRFS,
+    // instead of firing it away. A real swing of your arm counts fully, so shots are as strong as before.
+    this.kvel = new THREE.Vector3(); this.ctrlPrev = new THREE.Vector3(); this.ctrlVel = new THREE.Vector3(); this.hasCtrl = false;
     this.boost = 1;   // (0.8) calmer boots swing less, so their kicks get a little top-up (main.js sets it; 1 = none)
     // LEG orientation = your controller's full rotation (turn, tilt AND roll), like VRFS:
     // the boot and sock are one piece that copies the controller exactly.
@@ -81,7 +85,7 @@ export class Foot {
   get yaw() { v1.set(0, 0, -1).applyQuaternion(this.q); return Math.atan2(-v1.x, -v1.z); }
 
   // Move the boot to a new target for this frame. q = leg rotation (THREE.Quaternion).
-  setTarget(target, q, dt, power) {
+  setTarget(target, q, dt, power, ctrl = null) {
     if (!Number.isFinite(target.x) || !Number.isFinite(target.y) || !Number.isFinite(target.z)) return; // keep last good spot
     if (!q || !Number.isFinite(q.w)) q = this.q;
     this.prev.copy(this.pos);
@@ -95,6 +99,10 @@ export class Foot {
     // (boots are allowed to go under the floor, like VRFS — no floor clamp here)
     v1.subVectors(this.pos, this.prev).divideScalar(Math.max(dt, 1e-4));
     this.vel.lerp(v1, 0.7); // light smoothing — keeps fast swings fast
+    if (ctrl) {
+      if (this.hasCtrl) { v1.subVectors(ctrl, this.ctrlPrev).divideScalar(Math.max(dt, 1e-4)); this.ctrlVel.lerp(v1, 0.7); }
+      this.ctrlPrev.copy(ctrl); this.hasCtrl = true;
+    } else { this.hasCtrl = false; this.ctrlVel.copy(this.vel); }
     this.cool = Math.max(0, this.cool - dt);
   }
 
@@ -115,7 +123,7 @@ export class Foot {
   // and ignore the ball for a moment so a glitch never kicks it or slips under it.
   teleport(target, q, dt, power) {
     this.setTarget(target, q, dt, power);
-    this.prev.copy(this.pos); this.prevCenter.copy(this.center); this.vel.set(0, 0, 0);
+    this.prev.copy(this.pos); this.prevCenter.copy(this.center); this.vel.set(0, 0, 0); this.ctrlVel.set(0, 0, 0);
   }
 
   // One physics substep against the ball. Returns contact speed (m/s) or 0.
@@ -170,7 +178,12 @@ export class Foot {
     // Holding the trigger (power stance) only adds a little more.
     // the boot you see moves 1:1 with your hand, but a leg swings faster than an arm:
     // the kick uses your swing × swingGain (your body's own running speed counts 1:1)
-    const rawRel = v1.subVectors(this.vel, rigVel), rawSp = rawRel.length();
+    // (1.0) wrist flicks count less (see kvel above): hand moving slowly → only ~35 % of the boot's swing round it
+    const cv = this.hasCtrl ? this.ctrlVel : this.vel;   // (no hand known — desktop, tests — the boot's own speed counts fully)
+    const handSp = Math.hypot(cv.x - rigVel.x, cv.y - rigVel.y, cv.z - rigVel.z);
+    const rotK = 0.35 + 0.65 * THREE.MathUtils.smoothstep(handSp, 0.8, 2.2);
+    this.kvel.subVectors(this.vel, cv).multiplyScalar(rotK).add(cv);
+    const rawRel = v1.subVectors(this.kvel, rigVel), rawSp = rawRel.length();
     const SG = F.swingGain * this.boost;
     const swing = rawSp * SG;
     const hard = THREE.MathUtils.smoothstep(swing, 3.0, 11.0);
@@ -191,7 +204,7 @@ export class Foot {
     const legM = shin ? 1.5 : THREE.MathUtils.lerp(air ? 2.6 : 1.6, 3.0, this.power ? 1 : hard), massK = legM / (legM + 0.43);
     const full = F.powerGain * (0.8 + 0.45 * shoot) / 0.875;
     const gain = shin ? 1.0 : this.power ? full * 1.1 : THREE.MathUtils.lerp(F.touchGain / 0.80, full * 0.88, hard);
-    effV.subVectors(this.vel, rigVel).multiplyScalar(gain * SG);
+    effV.subVectors(this.kvel, rigVel).multiplyScalar(gain * SG);
     // lifting your hand on its own doesn't launch the ball (but a rising SWING lifts it — see 'rise')
     if (!this.power) effV.y *= THREE.MathUtils.lerp(0.3, 0.75, rise);
     effV.add(rigVel);

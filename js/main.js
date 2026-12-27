@@ -2262,7 +2262,7 @@ function stepVR(dt) {
     last.copy(h.grip.position);
     if (h.grip.visible === false || jump > 0.35) f.ghostT = 0.25;
     if (f.ghostT > 0 || G.noKickT > 0) { if (f.ghostT > 0) f.ghostT -= dt; f.teleport(tgt, lq, dt, power); }
-    else f.setTarget(tgt, lq, dt, power);
+    else f.setTarget(tgt, lq, dt, power, v);   // (1.0) + where your hand is (wrist flicks count less in kicks)
   }
 
   physics(dt, true);
