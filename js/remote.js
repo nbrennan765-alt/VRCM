@@ -29,7 +29,7 @@ const SOCK_COLS = [0x17181c, 0x5b2bb5, 0x2d2f34, 0xf1f5f9, 0xb91c1c, 0x1d4ed8, 0
 const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 const FLIP = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI);
 const t1 = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
-const SHORTS_BOTTOM = 0.6;   // (1.0) a standing player's floating leg stops here (just under their shorts)
+const SHORTS_BOTTOM = 0.5;   // (1.0) a standing player's floating leg stops here (just under their shorts)
 const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 
 // name over their head, their player ID under it, and their BADGE (0.7: owner / content creator) in between

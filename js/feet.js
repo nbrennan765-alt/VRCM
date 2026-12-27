@@ -7,6 +7,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { mergeByMaterial } from './merge.js';
+import { bootUpperMesh, upperMaterial } from './bootmesh.js';
 import { camoCanvas } from './hats.js';
 import { CONFIG, r01 } from './config.js';
 import { closestOnSegment } from './ball.js';
@@ -490,9 +491,14 @@ function crownStormCollar() {
 
 // Boot texture: the main colour with flowing white streaks and tiny pink/white flecks
 // (like the turquoise speed boots in VRFS). Re-made whenever you change boot colour.
-function bootTexture(baseHex, pattern) {
-  if (pattern === 'ogcamo') return ogCamoTexture();
-  if (pattern === 'crownstorm') return crownStormTexture();
+function bootTexture(baseHex, pattern, shape) {
+  // (1.0) the picture is projected (it tiles), so it must repeat smoothly
+  const rep = (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; };
+  if (pattern === 'ogcamo') return rep(ogCamoTexture());
+  if (pattern === 'crownstorm') return rep(crownStormTexture());
+  return rep(plainBootTexture(baseHex, shape));
+}
+function plainBootTexture(baseHex, shape) {
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   const base = new THREE.Color(baseHex);
@@ -518,8 +524,8 @@ function bootTexture(baseHex, pattern) {
     }
   };
   streak(dark, 40, 4, 0.35);
-  streak(light, 45, 2.5, 0.4);
-  streak('#ffffff', 55, 1.3, 0.75);
+  streak(light, 30, 3, 0.4);
+  streak('#ffffff', 28, 1.6, 0.7);
   const dot = (col, n, rMin, rMax, a) => {
     g.fillStyle = col; g.globalAlpha = a;
     for (let i = 0; i < n; i++) {
@@ -529,6 +535,14 @@ function bootTexture(baseHex, pattern) {
   };
   dot('#ffffff', 260, 1, 2.4, 0.9);   // white flecks
   dot('#f472b6', 260, 1, 2.6, 0.95);  // pink flecks
+  if (shape === 'knit') {
+    // (1.0) Knit: fine diagonal knit ribs all over
+    g.lineWidth = 2;
+    for (let i = -S; i < S * 2; i += 8) {
+      g.globalAlpha = 0.16; g.strokeStyle = '#000000'; g.beginPath(); g.moveTo(i, 0); g.lineTo(i + S, S); g.stroke();
+      g.globalAlpha = 0.12; g.strokeStyle = '#ffffff'; g.beginPath(); g.moveTo(i + 4, 0); g.lineTo(i + 4 + S, S); g.stroke();
+    }
+  }
   g.globalAlpha = 1;
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -576,7 +590,7 @@ function knitHalfW(t) {
   return Math.max(w, 0.0005);
 }
 function knitHeight(t) {
-  let h = 0.021 + 0.029 * sstep(0.12, 0.55, t) + 0.028 * sstep(0.55, 0.88, t) + 0.016 * sstep(0.58, 0.86, t);   // low toe, up to a high ankle (meets the collar)
+  let h = 0.021 + 0.029 * sstep(0.12, 0.55, t) + 0.028 * sstep(0.55, 0.88, t) + 0.006 * sstep(0.58, 0.86, t);   // low toe, up to a high ankle (meets the collar)
   if (t < 0.17) h *= 0.3 + 0.7 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.17, 2)));
   if (t > 0.93) h *= 0.6 + 0.4 * Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2)));
   return Math.max(h, 0.001);
@@ -594,6 +608,13 @@ function flowHeight(t) {
   return Math.max(h, 0.001);
 }
 const PROFILES = { classic: { w: bootHalfW, h: bootHeight }, knit: { w: knitHalfW, h: knitHeight }, flow: { w: flowHalfW, h: flowHeight } };
+// (1.0 smooth boots) each shape's sock collar: a tube from inside the boot (y0) up to its top (y1), blended
+// smoothly into the upper (k), with an opening for the leg. rb/rt = radius at the bottom/top, sx/sz = oval.
+const COLLARS = {
+  classic: { y0: 0.03, y1: 0.106, z: 0.078, rb: 0.041, rt: 0.0345, sx: 0.9, sz: 1.08, tilt: 0.22, wall: 0.0045, depth: 0.05, k: 0.014 },
+  knit: { y0: 0.03, y1: 0.128, z: 0.076, rb: 0.039, rt: 0.032, sx: 0.88, sz: 1.08, tilt: 0.14, wall: 0.0045, depth: 0.055, k: 0.018 },
+  flow: { y0: 0.03, y1: 0.09, z: 0.078, rb: 0.043, rt: 0.037, sx: 0.92, sz: 1.08, tilt: 0.24, wall: 0.0045, depth: 0.045, k: 0.014 },
+};
 let PROF = PROFILES.classic;   // the shape being built right now (makeBoot sets it)
 
 // (1.0) the INSIDE of the boot (the side you curl it with) curves in a tiny bit round the ball
@@ -670,20 +691,20 @@ function paintExtras(u, design) {
     u.collarMat.map = design.pattern === 'crownstorm' ? crownStormCollar() : u.upperMat.map;
     u.collarMat.roughness = design.pattern === 'crownstorm' ? 0.75 : 0.55; u.collarMat.needsUpdate = true;
   }
-  u.upperMat.roughness = design.gloss ? 0.28 : 0.55;
+  u.upperMat.roughness = design.gloss ? 0.26 : 0.42;
   u.upperMat.metalness = design.gloss ? 0.12 : 0;
-  u.upperMat.envMapIntensity = design.gloss ? 0.8 : 0.3;
+  u.upperMat.envMapIntensity = design.gloss ? 0.9 : 0.5;
 }
 // Paint a boot (from makeBoot) in a colour or a Store design
 export function paintBoot(mesh, hex, design = {}) {
   const u = mesh.userData, m = u.upperMat;
   if (m.map) m.map.dispose();
-  m.map = bootTexture(hex, design.pattern); m.needsUpdate = true;
+  m.map = bootTexture(hex, design.pattern, u.shape); m.needsUpdate = true;
   const base = new THREE.Color(hex), light = base.r * 0.3 + base.g * 0.59 + base.b * 0.11 > 0.7;
   u.accentMat.color.set(design.accent ?? (light ? 0x111827 : 0xffffff));
   u.darkMat.color.set(design.panel ?? base.clone().multiplyScalar(light ? 0.75 : 0.55));
   u.plateMat.color.set(design.plate ?? 0x0f172a);
-  if (u.frostMat) u.frostMat.color.set(0xffffff).lerp(base, 0.1);   // (1.0) Flow: a frosted heel with a hint of the colour
+  if (u.upperMat.userData.u) u.upperMat.userData.u.uFrost.value.set(0xffffff).lerp(base, 0.08);   // (1.0) Flow: a frosted heel with a hint of the colour
   paintExtras(u, design);
 }
 
@@ -692,7 +713,7 @@ export function bootModel(design) {
   const grp = makeBoot('right');
   const u = grp.userData;
   if (u.upperMat.map) u.upperMat.map.dispose();
-  u.upperMat.map = bootTexture(design.upper, design.pattern);
+  u.upperMat.map = bootTexture(design.upper, design.pattern, u.shape);
   u.accentMat.color.set(design.accent); u.darkMat.color.set(design.panel); u.plateMat.color.set(design.plate);
   paintExtras(u, design);
   grp.userData.body.position.y = 0;
@@ -709,7 +730,9 @@ function buildBoot(side, shape) {
   // into (coloured rim + front and back pull loops), the inside curved in a tiny bit, dark soleplate + gold studs.
   const grp = new THREE.Group();
   const body = new THREE.Group();
-  const upperMat = new THREE.MeshStandardMaterial({ map: bootTexture(0x19c6d0), vertexColors: true, roughness: 0.55, metalness: 0.0, envMapIntensity: 0.3 });
+  // (1.0) the picture is projected onto the smooth boot from 3 sides; Flow fades to a frosted heel
+  const upperMat = upperMaterial(shape === 'flow' ? { frost: true, f0: 0.015, f1: 0.07, slope: 0.5 } : {});
+  upperMat.map = bootTexture(0x19c6d0, null, shape);
   const plateMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
   const studMat = new THREE.MeshStandardMaterial({ color: 0xf2b705, roughness: 0.35, metalness: 0.5, envMapIntensity: 0.6 });
 
@@ -736,10 +759,15 @@ function buildBoot(side, shape) {
 
   // upper: a real football-boot shape, built from cross-sections heel → toe
   // (low rounded toe box, rising over the laces/instep to a firm heel counter)
-  const ug = bootUpperGeometry(mirror);
-  shadeBoot(ug);
+  // (1.0) ONE smooth shape: the upper flowing up into its sock collar (made once per shape + side)
+  const C = COLLARS[shape];
+  const ug = bootUpperMesh(shape + ':' + side, { w: PROF.w, h: PROF.h, len: BOOT_LEN, mirror, curl: (t) => insideCurl(t) * 0.7, collar: C });
   const upper = new THREE.Mesh(ug, upperMat);
   upper.position.y = y0 + 0.011; body.add(upper);
+  // the collar's own frame (for its rim and tabs)
+  const cg = new THREE.Group(); cg.position.set(0, y0 + 0.011 + C.y0, C.z); cg.rotation.x = C.tilt; body.add(cg);
+  const CHT = C.y1 - C.y0, CR = C.rt;
+  const ringG = (w) => new THREE.TorusGeometry(CR - C.wall * 0.5, w, 6, 40).rotateX(Math.PI / 2).scale(C.sx, 1, C.sz);
 
   // ---- real-boot details (all original VRCM design, no real brand marks) ----
   const uy = y0 + 0.011;
@@ -766,72 +794,36 @@ function buildBoot(side, shape) {
       return side === 0 ? a : Math.PI - a;
     }, 0.0012, mirror, 30, 2), accentMat));
   }
-  // firm heel counter round the back
-  det.add(new THREE.Mesh(bootPatch(0.84, 1.0, (t, k) => 0.05 + (Math.PI - 0.1) * k, 0.0018, mirror, 10, 18), darkMat));
   // toe stitching line
   det.add(new THREE.Mesh(bootPatch(0.155, 0.165, (t, k) => 0.25 + (Math.PI - 0.5) * k, 0.0014, mirror, 1, 12), darkMat));
 
-  // (1.0) TALL KNITTED SOCK COLLAR (same material as the upper) with an open top — the sock goes in here.
-  // A coloured rim round the opening, and pull tabs at the front and the back.
-  const CH = 0.074, CR = 0.0365, CB = 0.046;
-  const colG = new THREE.CylinderGeometry(CR, CB, CH, 24, 1, true);
-  colG.scale(0.9, 1, 1.1);                                     // an oval opening, like a real sock collar
-  shadeBoot(colG);
-  collarMat = new THREE.MeshStandardMaterial({ map: upperMat.map, vertexColors: true, roughness: 0.55, metalness: 0.0, envMapIntensity: 0.3, side: THREE.DoubleSide });
-  const cg = new THREE.Group(); cg.position.set(0, y0 + 0.011 + 0.077, 0.082); cg.rotation.x = 0.2; body.add(cg);
-  cg.add(new THREE.Mesh(colG, collarMat));
-  const inside = new THREE.Mesh(new THREE.CircleGeometry(CR * 0.97, 24).rotateX(-Math.PI / 2).scale(0.9, 1, 1.1), plateMat);   // dark inside the opening
-  inside.position.y = CH / 2 - 0.012; cg.add(inside);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(CR, 0.0032, 6, 32).rotateX(Math.PI / 2).scale(0.9, 1, 1.1), accentMat);
-  rim.position.y = CH / 2; cg.add(rim);
+  // (1.0) the tall knitted sock collar is part of the smooth upper now: a coloured rim round the opening,
+  // and pull loops at the front and back
+  const rim = new THREE.Mesh(ringG(0.0032), accentMat); rim.position.y = CHT; cg.add(rim);
   const loopG = new THREE.TorusGeometry(0.0075, 0.0024, 4, 10, Math.PI);   // small fabric pull loops
-  for (const [z, tilt] of [[-CR * 1.08, -0.45], [CR * 1.08, 0.45]]) {    // front + back, leaning out a little
+  for (const [z, tilt] of [[-CR * 1.08 * C.sz, -0.45], [CR * 1.08 * C.sz, 0.45]]) {   // front + back, leaning out a little
     const tab = new THREE.Mesh(loopG, accentMat);
-    tab.position.set(0, CH / 2 - 0.002, z); tab.rotation.x = tilt; cg.add(tab);
+    tab.position.set(0, CHT - 0.002, z); tab.rotation.x = tilt; cg.add(tab);
   }
   } else if (shape === 'knit') {
     // (1.0) KNIT SPEED BOOT: laceless knit upper (fine diagonal ribs), one sweeping speed line on each
     // side, and a TALL knit sock collar made of the same knit, flowing up out of the boot
-    upperMat.bumpMap = knitBump(); upperMat.bumpScale = 1.2;
     for (const sd of [0, 1]) {
       det.add(new THREE.Mesh(bootPatch(0.2, 0.86, (t, k) => {
         const a = 0.16 + 0.5 * sstep(0.2, 0.86, t) + 0.05 * k;           // rises from the toe toward the collar
         return sd === 0 ? a : Math.PI - a;
       }, 0.0012, mirror, 30, 2), accentMat));
     }
-    const CH = 0.096, CR = 0.0335, CB = 0.047;
-    const colG = new THREE.CylinderGeometry(CR, CB, CH, 26, 3, true);
-    colG.scale(0.9, 1, 1.12); shadeBoot(colG);
-    collarMat = new THREE.MeshStandardMaterial({ map: upperMat.map, vertexColors: true, roughness: 0.6, metalness: 0.0, envMapIntensity: 0.3, side: THREE.DoubleSide, bumpMap: upperMat.bumpMap, bumpScale: 1.2 });
-    const cg = new THREE.Group(); cg.position.set(0, y0 + 0.011 + 0.09, 0.078); cg.rotation.x = 0.1; body.add(cg);
-    cg.add(new THREE.Mesh(colG, collarMat));
-    const inside = new THREE.Mesh(new THREE.CircleGeometry(CR * 0.97, 24).rotateX(-Math.PI / 2).scale(0.9, 1, 1.12), plateMat);
-    inside.position.y = CH / 2 - 0.012; cg.add(inside);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(CR, 0.0024, 6, 32).rotateX(Math.PI / 2).scale(0.9, 1, 1.12), darkMat);   // a thin, quiet rim
-    rim.position.y = CH / 2; cg.add(rim);
+    const rim = new THREE.Mesh(ringG(0.0024), darkMat); rim.position.y = CHT; cg.add(rim);   // a thin, quiet rim
     const tab = new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.0024, 4, 10, Math.PI), accentMat);   // one pull tab at the back
-    tab.position.set(0, CH / 2 - 0.002, CR * 1.06); tab.rotation.x = 0.4; cg.add(tab);
+    tab.position.set(0, CHT - 0.002, CR * 1.06 * C.sz); tab.rotation.x = 0.4; cg.add(tab);
   } else {
     // (1.0) FLOW BOOT: rounder and fuller, laceless — the front in the boot's colour, a FROSTED (light) heel
     // and collar with a slanted edge, a wide band over the midfoot, and a short knit collar
-    frostMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, vertexColors: true, roughness: 0.5, envMapIntensity: 0.4, side: THREE.DoubleSide });
-    det.add(new THREE.Mesh(bootPatchSlant((a) => 0.5 + 0.15 * Math.sin(a), 0.0014, mirror), frostMat));     // the frosted back half
-    det.add(new THREE.Mesh(bootPatch(0.34, 0.47, (t, k) => {
-      const a0 = 0.32 + 0.06 * (t - 0.34) / 0.13;
-      return a0 + (Math.PI - 2 * a0) * k;
-    }, 0.0024, mirror, 8, 18), darkMat));                                                                 // midfoot band
-    for (const sd of [0, 1]) det.add(new THREE.Mesh(bootPatch(0.345, 0.465, (t, k) => (sd === 0 ? 0.3 : Math.PI - 0.34) + 0.04 * k, 0.003, mirror, 6, 2), accentMat));   // band edges
-    const CH = 0.05, CR = 0.039, CB = 0.046;
-    const colG = new THREE.CylinderGeometry(CR, CB, CH, 26, 1, true);
-    colG.scale(0.92, 1, 1.1); shadeBoot(colG);
-    const cg = new THREE.Group(); cg.position.set(0, y0 + 0.011 + 0.068, 0.084); cg.rotation.x = 0.22; body.add(cg);
-    cg.add(new THREE.Mesh(colG, frostMat));
-    const inside = new THREE.Mesh(new THREE.CircleGeometry(CR * 0.97, 24).rotateX(-Math.PI / 2).scale(0.92, 1, 1.1), plateMat);
-    inside.position.y = CH / 2 - 0.01; cg.add(inside);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(CR, 0.0034, 6, 32).rotateX(Math.PI / 2).scale(0.92, 1, 1.1), accentMat);
-    rim.position.y = CH / 2; cg.add(rim);
+    frostMat = upperMat;   // (the frosted heel is a fade in the upper's own material now)
+    const rim = new THREE.Mesh(ringG(0.0034), accentMat); rim.position.y = CHT; cg.add(rim);
     const tab = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.022, 0.004), accentMat);   // a flat heel tab
-    tab.position.set(0, CH / 2 + 0.006, CR * 1.1 + 0.002); tab.rotation.x = 0.2; cg.add(tab);
+    tab.position.set(0, CHT + 0.006, CR * 1.1 * C.sz + 0.002); tab.rotation.x = 0.2; cg.add(tab);
   }
 
   // gold studs (1.0: Knit = more, angled blades · Flow = round studs)
@@ -867,7 +859,7 @@ function buildBoot(side, shape) {
 export function disposeBoot(grp) {
   const seen = new Set();
   grp.traverse((o) => {
-    if (o.geometry) o.geometry.dispose();
+    if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();   // (the smooth upper is shared by every boot of that shape)
     for (const m of [].concat(o.material || [])) { if (!seen.has(m)) { seen.add(m); if (m.map && m.map !== grp.userData.upperMat.map) m.map.dispose(); m.dispose(); } }
   });
   const u = grp.userData;

@@ -167,7 +167,7 @@ export class LegRig {
       if (this.firstPerson) {
         // your view (like VRFS / Kickoff): the WHOLE lower leg, ankle to knee (~45 cm, from your
         // height), a bit thicker, ending in a solid round top
-        const SL = reach ? THREE.MathUtils.clamp(reach[side] * 0.94, 0.42, 0.82) : Math.max(0.42, L2 * 1.08);   // (1.0) up to the hand
+        const SL = reach ? THREE.MathUtils.clamp(reach[side] * 0.94, 0.3, 0.82) : Math.max(0.42, L2 * 1.08);   // (1.0) up to the hand
         P.sock.scale.set(1.12, SL / L2, 1.12);   // (rounds off at the top — no lid, nothing see-through)
         continue;
       }
