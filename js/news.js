@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'LEGS a little shorter: they look more natural, and your boots are still in exactly the same place',
       'GENTLER FLICKS: a small flick now pops the ball up and a little forward, like it should, instead of sending it flying · proper kicks and shots are just as strong as before',
       'FLOW BOOT made better: a fuller, rounder shape · a glossy galaxy pattern with tiny sparkles · a white heel cup and collar · a light soleplate with grippy dots · a heel strap',
       'BETTER CORNERS: one player takes it and two go into the box (or one team-mate and YOU) · everyone else waits outside the box · if you walk to the flag, the team-mate who was going to take it runs into the box instead · the AI crosses it to the players in the box · the other team marks them, with a player on the near post',

@@ -14,6 +14,8 @@
 import * as THREE from 'three';
 
 const Y = new THREE.Vector3(0, 1, 0);
+// (2.0) how much of the way up to the hand the floating leg is drawn (was 0.94 — a little shorter now)
+export const LEG_DRAW = 0.84;
 const t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), t3 = new THREE.Vector3(), t4 = new THREE.Vector3();
 const axisT = new THREE.Vector3();
 
@@ -167,7 +169,8 @@ export class LegRig {
       if (this.firstPerson) {
         // your view (like VRFS / Kickoff): the WHOLE lower leg, ankle to knee (~45 cm, from your
         // height), a bit thicker, ending in a solid round top
-        const SL = reach ? THREE.MathUtils.clamp(reach[side] * 0.94, 0.3, 0.82) : Math.max(0.42, L2 * 1.08);   // (1.0) up to the hand
+        // (2.0) a little shorter: the leg stops a bit below your hand (the boot is still exactly where your controller is)
+        const SL = reach ? THREE.MathUtils.clamp(reach[side] * LEG_DRAW, 0.3, 0.76) : Math.max(0.42, L2 * 1.08);
         P.sock.scale.set(1.12, SL / L2, 1.12);   // (rounds off at the top — no lid, nothing see-through)
         continue;
       }

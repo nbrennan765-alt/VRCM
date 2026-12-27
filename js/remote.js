@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { buildOnlineAvatar, disposeAvatar, SKIN_DARK } from './avatar.js';
 import { makeBoot, paintBoot, ANKLE } from './feet.js';
-import { LegRig, legSizes } from './legrig.js';
+import { LegRig, legSizes, LEG_DRAW } from './legrig.js';
 import { makeHat } from './hats.js';
 import { bootDesignById } from './shop.js';
 import { badgeOf, badgeFor, drawBadge } from './badges.js';
@@ -178,10 +178,10 @@ export class RemotePlayer {
     // …but a leg that would poke up into their shorts/shirt (standing still) stops at the bottom of the shorts
     for (const side of ['left', 'right']) {
       const a = ankles[side], u = ups[side];
-      let L = rc;
+      let L = rc * LEG_DRAW / 0.94;   // (2.0) a little shorter, like your own legs
       const tx = a.x + u.x * L, ty = a.y + u.y * L, tz = a.z + u.z * L;
       if (ty > SHORTS_BOTTOM && u.y > 0.3 && Math.hypot(tx - P.h.x, tz - P.h.z) < 0.26) L = Math.max(0.2, (SHORTS_BOTTOM - a.y) / u.y);
-      this.reachLR[side] = L / 0.94;   // (legrig draws 94 % of this)
+      this.reachLR[side] = L / LEG_DRAW;   // (legrig draws LEG_DRAW of this)
     }
     this.legs.update(hips, ankles, ups, new THREE.Vector3(fx, 0, fz), S, this.reachLR);
     const lift = this.tag.userData.lift || 0;
