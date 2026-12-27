@@ -10,10 +10,13 @@ export const NEWS = [
   {
     title: 'Version 1.0',
     items: [
+      'SMOOTHER ONLINE: when someone shoots, the ball now leaves their boot when you see them kick it (no more jumping ball) · other players move more smoothly · you hear their kicks at the right time',
+      'RATINGS ARE HARDER NOW and each skill can go up to 100,000 · Shooting: 2 goals past a keeper = +1 · Dribbling: beat 2 players = +1 · Passing: 5 good passes = +1 · Defending: stop 2 attacks = +1 · Goalkeeping: 1 save = +1 · the bars show how close you are to the next +1 · you keep the rating you had',
+      'REPORTS GO TO THE VRCM TEAM: when you report a player it is now sent (locked, only VRCM helpers can read it) so the team can check it',
       'BETTER GRAPHICS: sharper, real-looking grass that catches the light as you walk round · night clouds lit by the floodlights · fluffy day clouds · steel roofs in the big stadiums · and the pitch is quicker to draw',
       'Player IDs now show next to badges in lobbies and voice chat',
       'FIXED: the line in the sky (and the line on the grass) in the smaller stadiums',
-      'PLAYER RATINGS: everyone has a rating · Dribbling · Shooting · Passing · Defending · Goalkeeping go up as you play · other players see your overall online',
+      'PLAYER RATINGS: everyone has a rating · Dribbling · Shooting · Passing · Defending · Goalkeeping · other players see your overall online',
       'NEW MENU: VRCM TV-style look · your pitch with Play · quick ways to play · pitch cards · your rating card on the left · a scoreboard bar of tabs on top',
       'MIRROR IN THE MENU: a mirror card with dressing-room lights on the right of the menu · see yourself (kit, boots and hat) · your boots stay on the floor while the menu is open',
       'ADD FRIENDS IN LOBBIES: tap + Add next to anyone in your lobby · they get a friend request and can Accept',

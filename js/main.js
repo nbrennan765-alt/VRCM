@@ -22,6 +22,8 @@ import { Online, REGIONS, MODES, defaultRegion } from './online.js';
 import { RemotePlayer } from './remote.js';
 import { MenuMirror, inMenuMirror, MENU_MIRROR_ORDER } from './menumirror.js';
 import { Ratings } from './rating.js';
+import { sendReport, sendPending } from './reportnet.js';   // (1.0) reports reach the helper dashboard
+import { VERSION } from './news.js';
 import { Gloves } from './gloves.js';
 import { checkName } from './names.js';
 import { billing, initBilling, buyCoins } from './billing.js';
@@ -211,6 +213,7 @@ function checkGifts() {
   for (const gf of GIFTS) if (String(gf.to).toUpperCase() === me && giveGift(gf)) got = true;
   giftNews(got);
   checkNetGifts();
+  if (typeof WebSocket !== 'undefined') sendPending(window.__giftRelays ? { relays: window.__giftRelays, ms: 3000 } : {}).catch(() => {});   // (1.0) reports that couldn't go before (no internet)
 }
 let netGiftBusy = false;
 async function checkNetGifts() {
@@ -379,14 +382,20 @@ const menu = new Menu(scene, {
   toggleBadge: () => { prefs.showBadge = prefs.showBadge === false; savePrefs(); flash(prefs.showBadge ? 'Your badge is ON' : 'Your badge is OFF · nobody can see it', '#facc15', 2.5); },
   toggleMuteAll: () => { voice.setMuteAll(!voice.muteAll); },
   toggleMute: (key) => { voice.toggleMute(key); },
-  // REPORT a player (0.8): they're muted for good (remembered by player ID) and you get a report card
-  // to take a picture of for the VRCM Discord (VRCM has no server of its own, so it can't send reports itself)
+  // REPORT a player (0.8): they're muted for good (remembered by player ID) and you get a report card.
+  // (1.0) The report is also SENT (locked, so only VRCM helpers can read it) to the helper dashboard.
   reportPlayer: (p, reason) => {
     if (!voice.isMuted(p.key)) voice.toggleMute(p.key);
     let when = '';
     try { when = new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { when = new Date().toISOString().slice(0, 16).replace('T', ' '); }
-    return { name: p.name || 'Player', pid: p.pid || '', reason, when, room: online.code ? `Private room ${online.code}` : online.mode ? `Online ${online.mode}` : 'Online',
-      by: prefs.name || 'Player', byId: (prefs.owner ? OWNER_ID : prefs.playerId) || '' };
+    const R = { name: p.name || 'Player', pid: p.pid || '', reason, when, room: online.code ? `Private room ${online.code}` : online.mode ? `Online ${online.mode}` : 'Online',
+      by: prefs.name || 'Player', byId: (prefs.owner ? OWNER_ID : prefs.playerId) || '', status: 'sending' };
+    G.reportsSent = (G.reportsSent || 0) + 1;
+    if (G.reportsSent > 12) { R.status = 'later'; return R; }   // (no spamming)
+    const redraw = () => { try { if (menu.isOpen && menu.screen === 'reported') menu.draw(); } catch (e) { /* menu closed */ } };
+    sendReport({ name: R.name, pid: R.pid, reason, room: online.roomId || R.room, mode: online.mode || online.phase || '', by: R.by, byId: R.byId, ver: VERSION }, window.__giftRelays ? { relays: window.__giftRelays, ms: 3000 } : {})
+      .then((ok) => { R.status = ok ? 'sent' : 'later'; redraw(); }, () => { R.status = 'later'; redraw(); });
+    return R;
   },
   setSock: (i) => { prefs.sock = i; savePrefs(); applyPrefs(); },
   setBall: (id) => { prefs.ball = id; savePrefs(); applyPrefs(); },
@@ -489,7 +498,9 @@ var online = new Online({
   // (1.0) players' own balls in public practice (one each)
   newBall: (style) => { const b = new Ball(scene, { material: xbMaterial(style) }); b.setLights(world.ballLights); b.sync(); return b; },
   myBallStyle: () => ballStyleNow(),
-  myGoal: () => ratings.add('shooting', 10, 'goal', 1.5),   // (1.0) you scored online: rating
+  myGoal: (kind) => { if (kind !== 'empty') ratings.add('shooting', 1, 'goal', 1.5); },   // (1.0) you scored online (not into an empty net)
+  myDefend: () => { if (!gloves.on) ratings.add('defending', 1, 'tackle', 1); },          // (1.0) you won it back from the other team
+  myPass: () => ratings.add('passing', 2, 'pass', 0.8),                                   // (1.0) your pass reached a team-mate
   // (1.0) add friends in a lobby
   friendCode: () => (typeof presence === 'object' ? presence.myCode : ''),
   isFriend: (code) => (prefs.friends || []).some((f) => f.code === code),
@@ -1610,7 +1621,7 @@ function trainingStep(dt) {
     const S = T.shot;
     if (ball.goalSide() === 1 && !S.done) {
       S.done = true; T.resetT = 1.0;
-      if (S.counted) { T.goals++; flash(`GOAL! ${T.goals}`, '#fde047', 1); sound.goal(false); }
+      if (S.counted) { T.goals++; flash(`GOAL! ${T.goals}`, '#fde047', 1); sound.goal(false); ratings.add('shooting', 1, 'goal', 1.5); }
     } else if (!S.done) {
       // the keeper: gets across to the ball's line and dives if it's within reach
       if (v.x > 2) {
@@ -1693,8 +1704,8 @@ function beginMatch(keepWorld = false) {
     offsets: [club, opp].map((t) => career.squad(t.id).map((p) => p.rating - D.strengths[t.id])),
     ratings: [club, opp].map((t) => career.squad(t.id).map((p) => p.rating)),
     onGoal: (team, sc, late, info = {}) => {
-      if (team === 0 && info.you) ratings.add('shooting', 12, 'goal', 1.5);      // (1.0) your goal
-      if (team === 0 && info.assist) ratings.add('passing', 8, 'assist', 1.5);   // (1.0) your assist
+      if (team === 0 && info.you) ratings.add('shooting', 1, 'goal', 1.5);       // (1.0) your goal (2 goals = +1)
+      if (team === 0 && info.assist) ratings.add('passing', 5, 'assist', 1.5);   // (1.0) your assist (half a point)
       commentary.say(team === 0 ? (info.you ? 'goalYou' : info.assist ? 'goalAssist' : 'goalUs') : 'goalThem', 3);   // (0.9)
       if (sc[0] === sc[1]) setTimeout(() => commentary.say('equaliser', 2), 4200); else if (late) setTimeout(() => commentary.say('late', 2), 4200);
       replayGoal();   // (0.9) the slow-motion replay, after the celebration
@@ -1738,13 +1749,12 @@ function beginMatch(keepWorld = false) {
     onMiss: (team, user, kind) => commentary.say(team === 0 ? (kind === 'over' ? 'overUs' : 'wideUs') : 'missThem', 2),
     onCard: (team, kind) => commentary.say(kind === 'yellow' ? 'yellow' : 'red', kind === 'yellow' ? 2 : 3),
     onFoul: (team, inBox, victimIsUser) => { if (!inBox) commentary.say(victimIsUser ? 'fouledYou' : 'foul', victimIsUser ? 2 : 1); },
-    onSkill: (ok) => { commentary.say('skill', 2); if (ok) ratings.add('dribbling', 12, 'skill', 1); },
+    onSkill: () => { commentary.say('skill', 2); },
     // (1.0) player rating: your passes, tackles, keeper saves and shots on target
     onStat: (kind, d = 0) => {
-      if (kind === 'pass') ratings.add('passing', d > 20 ? 6 : 4, 'pass', 0.8);
-      else if (kind === 'tackle') ratings.add('defending', 6, 'tackle', 1);
-      else if (kind === 'gksave') ratings.add('goalkeeping', 6, 'gksave', 1);
-      else if (kind === 'onTarget') ratings.add('shooting', 3, 'ontarget', 1);
+      if (kind === 'pass') ratings.add('passing', 2, 'pass', 0.8);                    // 5 passes = +1
+      else if (kind === 'tackle') ratings.add('defending', 1, 'tackle', 1);          // 2 stops = +1
+      else if (kind === 'gksave' && !gloves.on) rateSave();                          // a keeper's save with the feet
     },
     wet: !!(G.weather && G.weather.kind === 'rain'),   // (0.9) rain: keepers spill more
     onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7, ball.pos),
@@ -2180,7 +2190,8 @@ function stepVR(dt) {
       if (h.pressed(BTN.TRIGGER)) {
         if (gloves.near(side, ball)) {
           if (!inBox) flash('Hands only in your box', '#fca5a5', 1.2);
-          else if (gloves.tryGrab(side, ball, true)) { onTouch(1, false, true); sound.kick(0.25); }
+          else { const pre = ball.vel.length(), other = shotFromOther();
+            if (gloves.tryGrab(side, ball, true)) { onTouch(1, false, true); sound.kick(0.25); if (other && pre > 6) rateSave(); } }
         } else dashPressed = true;
       }
       if (gloves.held === side && !h.down(BTN.TRIGGER)) { gloves.release(ball); onTouch(gloves[side].vel.length(), false); }
@@ -2416,8 +2427,9 @@ function physics(dt, withFeet) {
         if (sp > 0) onTouch(sp, f.power);
       }
       if (gloves.on) {
+        const pre = ball.vel.length(), other = pre > 6 && shotFromOther();
         const sp = gloves.collide(ball, rigVel, inOwnBox(headWorld.x, headWorld.z));
-        if (sp > 0) { onTouch(sp, false); if (sp > 4) { flash('Save!', '#b9f6ca', 0.8); ratings.add('goalkeeping', sp > 10 ? 7 : 4, 'save', 1.2); if (G.match && sp > 8) commentary.say('saveYou', 2); } }
+        if (sp > 0) { onTouch(sp, false); if (sp > 4) { flash('Save!', '#b9f6ca', 0.8); if (other) rateSave(); if (G.match && sp > 8) commentary.say('saveYou', 2); } }
       }
       bodyCollide();
       headCollide();
@@ -2438,7 +2450,6 @@ function physics(dt, withFeet) {
 
 function onTouch(speed, power, grab = false) {
   ball.lastTouch = G.time;
-  rateTouch(speed, grab);   // (1.0) your player rating
   if (online.active) online.localTouch(ball.vel.length());
   if (G.match) G.match.userTouch(G.time, grab ? 99 : speed);   // a keeper's catch always counts
   if (speed > 3) G.lastKick = ball.vel.length();
@@ -2446,18 +2457,36 @@ function onTouch(speed, power, grab = false) {
   if (speed > 0.5 && G.time - (G.touchSndT || -9) > 0.09) { G.touchSndT = G.time; sound.kick(Math.min(1, speed / 20), ball.pos); }
 }
 
-// (1.0) PLAYER RATING from your touches: soft touches close to you and keepy-ups = Dribbling,
-// hard strikes = Shooting, catches = Goalkeeping (goals, passes, tackles and saves come from the game)
-function rateTouch(speed, grab) {
-  if (grab) { ratings.add('goalkeeping', 4, 'catch', 1.5); return; }
-  const near = Math.hypot(ball.pos.x - headWorld.x, ball.pos.z - headWorld.z) < 1.6;
-  if (speed > 0.4 && speed < 5.5 && near) {
-    if (ball.pos.y > 0.32 && G.time - (G.rateTouchT || -9) < 1.6) ratings.add('dribbling', 1.5, 'juggle', 0.25);   // keepy-ups
-    else if (Math.hypot(rigVel.x, rigVel.z) > 1) ratings.add('dribbling', 0.6, 'drib', 0.35);                     // dribbling on the move
-    else ratings.add('dribbling', 0.25, 'touch', 0.5);
+// (1.0) PLAYER RATING (made harder): touches, keepy-ups and catching your own ball don't count any more.
+// Goalkeeping: a save (parry or catch) of a shot someone ELSE hit, going at least 6 m/s.
+function shotFromOther() {
+  if (G.match) { const T = G.match.lastTouch; return !!(T && T.team === 1 && !T.user); }
+  if (online.active && online.ball) { const o = online.ball.lastToucher; return !!o && o !== online.self; }
+  return false;
+}
+function rateSave() { ratings.add('goalkeeping', 1, 'save', 1.2); }
+window.__dribbleCheck = () => dribbleCheck();   // (tests)
+// Dribbling: you beat a player — they were in front of you and now they're behind you, and you kept the ball
+const beatAt = new Map(), beatCD = new Map();
+function dribbleCheck() {
+  let opps = null, dir = 0;
+  if (G.match && !G.match.frozen && !G.match.restart && !G.match.so) { opps = G.match.players; dir = G.match.dir(0); }
+  else if (online.active && online.inPlay()) { opps = online.opponents(); dir = online.attackDir(); }
+  if (!opps || !dir) { if (beatAt.size) beatAt.clear(); return; }
+  const me = headWorld, bx = ball.pos.x - me.x, bz = ball.pos.z - me.z, since = G.time - (ball.lastTouch ?? -9);
+  const have = since < 1.6 && bx * bx + bz * bz < 4.84 && ball.vel.lengthSq() < 81 && ball.pos.y < 1.2 && !(online.active && online.ball.owner !== online.self);
+  if (!have) { if (beatAt.size && since > 2) beatAt.clear(); return; }
+  for (const o of opps) {
+    if (o.team !== undefined && o.team !== 1) continue;   // (match: only the other team)
+    const k = o.key || o, p = o.pos, ahead = (p.x - me.x) * dir, side = Math.abs(p.z - me.z);
+    if ((beatCD.get(k) || 0) > G.time) continue;
+    if (ahead > 0.3 && ahead < 3.5 && side < 2.2) { if (!beatAt.has(k)) beatAt.set(k, G.time); }
+    else if (beatAt.has(k)) {
+      const t0 = beatAt.get(k);
+      if (ahead < -0.6 && side < 3 && G.time - t0 < 4) { beatAt.delete(k); beatCD.set(k, G.time + 6); ratings.add('dribbling', 1); }
+      else if (ahead > 3.5 || side > 3 || G.time - t0 > 4) beatAt.delete(k);
+    }
   }
-  if (speed > 15) ratings.add('shooting', 1, 'strike', 0.6);
-  G.rateTouchT = G.time;
 }
 ratings.onUp = (s, v) => { if (!G.match || G.match.frozen) flash(`${s.name.toUpperCase()} ${v} ▲`, '#fde047', 2); };
 
@@ -2523,9 +2552,8 @@ function rules(dt) {
     // did it go through one of the corner target rings?
     let hit = null;
     if (p.x > 0) for (const t of world.targets) if (Math.hypot(p.y - t.y, p.z - t.z) < t.r + ball.r * 0.5) hit = t;
-    if (hit) { hit.flash = 1.5; flash(`TARGET HIT! ${kmh} km/h`, '#fde047', 3); world.screen.show('TARGET!', `${kmh} KM/H`); ratings.add('shooting', 4, 'goal', 1.5); }
+    if (hit) { hit.flash = 1.5; flash(`TARGET HIT! ${kmh} km/h`, '#fde047', 3); world.screen.show('TARGET!', `${kmh} KM/H`); }
     else {
-      if (!own && G.time - (ball.lastTouch || -9) < 6) ratings.add('shooting', 3, 'goal', 1.5);   // (1.0) a free-play goal
       flash(own ? 'Conceded!' : `GOAL! ${kmh} km/h`, own ? '#fca5a5' : '#fde047', 3);
       world.screen.show(own ? 'CONCEDED' : 'GOAL!', `${kmh} KM/H`);
     }
@@ -2638,6 +2666,7 @@ function hudUpdate(dt, { carry, isKeeper, inBox }) {
   updateMirror();
   updateMenuMirror();   // (1.0)
   ratings.tick(dt);     // (1.0) saves your rating every few seconds
+  dribbleCheck();       // (1.0) Dribbling: beating players
   if (G.mode !== 'menu') nearStore();
   G.msgT = Math.max(0, G.msgT - dt);
   let message = '', color = '#fff';
@@ -2853,5 +2882,5 @@ window.__med = { start: () => startMedical(), action: () => medAction(), near: (
 window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, menu, camera, renderer, scene, flares };
 Object.defineProperty(window.VRCM, 'world', { get: () => world });   // (tests)
 window.VRCM.presence = presence; window.VRCM.online = online; window.VRCM.joinFriend = joinFriend;   // (tests)
-window.VRCM.replay = replay; window.VRCM.commentary = commentary;   // (tests)
+window.VRCM.replay = replay; window.VRCM.commentary = commentary; window.VRCM.ratings = ratings;   // (tests)
 window.__weather = (w) => { clearWeather(); G.weather = w; applyWeather(); };   // (tests)

@@ -114,15 +114,18 @@ export class RemotePlayer {
   // pose from the network: { h:[x,y,z], q:[x,y,z,w], y, l:[x,y,z,qx,qy,qz,qw], r:[…], s }
   push(d, now = performance.now()) {
     if (!d || !Array.isArray(d.h) || !Array.isArray(d.l) || !Array.isArray(d.r)) return;
-    this.buf.push({ t: now, d });
-    if (this.buf.length > 30) this.buf.shift();
+    const B = this.buf;
+    if (B.length && now < B[B.length - 1].t) now = B[B.length - 1].t;   // (keep them in order)
+    B.push({ t: now, d });
+    if (B.length > 30) B.shift();
   }
 
-  update(now = performance.now()) {
+  update(now = performance.now(), delay = 110) {
     if (!this.body || !this.buf.length) { this.group.visible = false; return; }
     this.group.visible = true;
-    // draw ~110 ms in the past and blend between the two poses around that time (smooth motion)
-    const rt = now - 110, B = this.buf;
+    // draw a little in the past (1.0: 80 ms, the same as a ball they kicked) and blend between the two
+    // poses around that time (smooth motion)
+    const rt = now - delay, B = this.buf;
     let a = B[0], b = B[B.length - 1], k = 1;
     for (let i = B.length - 1; i > 0; i--) if (B[i - 1].t <= rt) { a = B[i - 1]; b = B[i]; k = Math.min(1, Math.max(0, (rt - a.t) / Math.max(1, b.t - a.t))); break; }
     if (rt < B[0].t) { a = b = B[0]; k = 0; }

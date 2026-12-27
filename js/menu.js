@@ -723,7 +723,8 @@ export class Menu {
           const bw = p.me ? 0 : 74;
           // (1.0) their overall player rating in a little gold box
           let nx = x + 4;
-          if (p.ovr > 0) { g.fillStyle = '#facc15'; slant(g, x, y + 8, 38, 26, 6); g.fill(); text(String(p.ovr), x + 19, y + 22, 16, '#0b1120', 'center', 'italic 900'); nx = x + 44; }
+          if (p.ovr > 0) { const ot = String(p.ovr); g.font = 'italic 900 16px sans-serif'; const ow = Math.max(38, Math.ceil(g.measureText(ot).width) + 14);
+            g.fillStyle = '#facc15'; slant(g, x, y + 8, ow, 26, 6); g.fill(); text(ot, x + ow / 2, y + 22, 16, '#0b1120', 'center', 'italic 900'); nx = x + ow + 6; }
           const nameW = w - 30 - bw - (nx - x - 4);
           if (p.badge) {   // (0.7) their badge instead of the ID
             const bdw = badgeWidth(g, p.badge, 20);
@@ -898,14 +899,15 @@ export class Menu {
         text(k, 84, 252 + i * 44, 20, '#93c5fd', 'left', '700');
         textFit(v, 230, 252 + i * 44, 330, 22, '#fff', 'left', '800');
       });
-      // what to do next (VRCM can't send reports by itself)
-      text('VRCM can\'t send reports by itself yet.', 604, 196, 21, '#fde68a', 'left', '800');
-      text('To tell the VRCM team:', 604, 232, 21, '#fff', 'left', '700');
-      text('1. Take a picture of this screen:', 604, 274, 20, '#fff', 'left', '600');
-      text('hold the Meta button and', 630, 302, 19, '#cbd5e1', 'left', '600');
-      text('press a trigger', 630, 328, 19, '#cbd5e1', 'left', '600');
-      text('2. Post it in the VRCM Discord:', 604, 370, 20, '#fff', 'left', '600');
-      text('discord.gg/cMqgFvrmb', 630, 398, 19, '#93c5fd', 'left', '700');
+      // (1.0) the report is sent to the VRCM helpers (locked: only they can read it)
+      const st = R.status === 'sent' ? ['✓ Sent to the VRCM team', '#4ade80'] : R.status === 'later' ? ['No internet — it will send later', '#fde68a'] : ['Sending to the VRCM team…', '#93c5fd'];
+      text(st[0], 604, 196, 22, st[1], 'left', '900');
+      text('Only VRCM helpers can read it.', 604, 230, 19, '#cbd5e1', 'left', '600');
+      text('Want to tell us more?', 604, 280, 21, '#fff', 'left', '700');
+      text('Take a picture of this screen', 604, 312, 19, '#cbd5e1', 'left', '600');
+      text('(hold the Meta button + trigger)', 604, 338, 19, '#cbd5e1', 'left', '600');
+      text('and post it in the VRCM Discord:', 604, 364, 19, '#cbd5e1', 'left', '600');
+      text('discord.gg/cMqgFvrmb', 604, 396, 19, '#93c5fd', 'left', '700');
       text('If someone makes you feel unsafe, leave the room', 58, 512, 21, '#fca5a5', 'left', '700');
       text('and tell an adult you trust.', 58, 542, 21, '#fca5a5', 'left', '700');
       btn('Leave room', 56, CH - 104, 260, 72, () => { A.leaveOnline(); this.go('online'); }, { size: 28 });
@@ -1936,7 +1938,7 @@ export class Menu {
     g.beginPath(); for (let k = 0; k < 6; k++) { const an = Math.PI / 6 + k * Math.PI / 3; g.lineTo(hxc + Math.cos(an) * hr, hyc + Math.sin(an) * hr); } g.closePath();
     const hg = g.createLinearGradient(0, hyc - hr, 0, hyc + hr); hg.addColorStop(0, '#fde68a'); hg.addColorStop(1, '#d4a017');
     g.fillStyle = hg; g.fill(); g.strokeStyle = '#fff8d6'; g.lineWidth = 3; g.stroke();
-    text(String(R.overall), hxc, hyc - 6, 46, '#0b1120', 'center', 'italic 900');
+    fit(String(R.overall), hxc, hyc - 6, 84, 46, '#0b1120', 'center', 'italic 900');   // (1.0: up to 100,000)
     text('OVERALL', hxc, hyc + 28, 12, '#3f2d05', 'center', '900');
     fit(st.name || 'Player', 148, 50, W - 170, 32, '#fff', 'left', '900');
     const idTxt = `ID ${st.owner ? 'A-0' : st.playerId || 'pending'}`;
@@ -1947,13 +1949,14 @@ export class Menu {
     (R.skills || []).forEach((sk, i) => {
       const y = 158 + i * 38;
       text(sk.name.toUpperCase(), 24, y, 14, '#94a3b8', 'left', '900');
-      g.fillStyle = 'rgba(255,255,255,0.08)'; slant(g, 150, y - 8, 190, 16, 6); g.fill();
-      const pct = Math.max(0.04, (sk.value - 20) / 79);
-      const bgr = g.createLinearGradient(150, 0, 340, 0); bgr.addColorStop(0, '#facc15'); bgr.addColorStop(1, sk.value >= 80 ? '#4ade80' : sk.value >= 60 ? '#fde047' : '#f59e0b');
-      g.fillStyle = bgr; slant(g, 150, y - 8, Math.max(14, 190 * pct), 16, 6); g.fill();
-      text(String(sk.value), W - 24, y, 22, '#fff', 'right', '900');
+      // (1.0) the bar = how close you are to the next +1 (skills go up to 100,000)
+      g.fillStyle = 'rgba(255,255,255,0.08)'; slant(g, 150, y - 8, 160, 16, 6); g.fill();
+      const pct = Math.max(0.06, sk.progress || 0);
+      const bgr = g.createLinearGradient(150, 0, 310, 0); bgr.addColorStop(0, '#f59e0b'); bgr.addColorStop(1, '#4ade80');
+      g.fillStyle = bgr; slant(g, 150, y - 8, Math.max(14, 160 * pct), 16, 6); g.fill();
+      fit(String(sk.value), W - 24, y, W - 340, 22, '#fff', 'right', '900');
     });
-    text('Goes up as you play · tap for Career', 24, 344, 13, '#64748b', 'left', '700');
+    text('Bar = next +1 · max 100,000 · tap for Career', 24, 344, 13, '#64748b', 'left', '700');
     sbtn('', 0, 0, W, 360, () => A.openCareer(), { invisible: true, r: 26 });
     // 2) coins + Store
     card(0, 372, W, 120);

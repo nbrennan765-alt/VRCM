@@ -29,6 +29,47 @@ export const MODES = { '1v1': 2, '2v2': 4, '3v3': 6 };
 export const REGIONS = { eu: 'Europe', na: 'North America' };
 export const HALF_SECONDS = 180;               // 3-minute halves, like career mode
 const POSE_HZ = 20, BALL_HZ = 20, STATE_EVERY = 0.5;
+// (1.0) SMOOTHER ONLINE: other players AND a ball someone else kicked are both drawn VIEW_DELAY ms in the
+// past, on the same timeline — so the ball leaves their boot when you see their boot hit it (no more
+// "the ball teleports and the player is late"). Poses and the moving ball are also sent more often.
+export const VIEW_DELAY = 80;
+const FAST_POSE_HZ = 30, FAST_BALL_HZ = 30, SLOW_BALL_HZ = 10;
+// keep a ball state from the network on a timeline (H.buf); a new kick (owner changed) starts a new one
+function tlPush(H, d, changed, at = performance.now()) {
+  const e = { t: at, p: d.p.slice(0, 3), v: d.v.slice(0, 3), w: d.w.slice(0, 3), k: +d.k || 0, snd: (+d.k || 0) > 3, used: false, settled: false };
+  if (changed || !H.buf) H.buf = [];
+  const L = H.buf[H.buf.length - 1];
+  if (L && e.t < L.t) e.t = L.t;   // (keep them in order)
+  H.buf.push(e);
+  if (H.buf.length > 40) H.buf.shift();
+}
+// draw the ball as it was at time rt, between the two states around then. Before a new kick reaches that
+// time the ball keeps rolling as it was (towards their boot); after the newest state it carries on by
+// itself (normal physics) until the next one comes.
+function tlView(H, b, rt, sound) {
+  const B = H.buf;
+  if (!B || !B.length || rt < B[0].t) return;
+  let i = B.length - 1;
+  while (i > 0 && B[i].t > rt) i--;
+  const a = B[i], c = B[i + 1];
+  if (a.snd && !a.used && rt - a.t < 300) sound?.kick(Math.min(1, a.k / 20), b.pos);   // you hear their kick when you see it
+  a.used = true;
+  if (c) {
+    const k = Math.min(1, Math.max(0, (rt - a.t) / Math.max(1, c.t - a.t)));
+    b.pos.set(a.p[0] + (c.p[0] - a.p[0]) * k, a.p[1] + (c.p[1] - a.p[1]) * k, a.p[2] + (c.p[2] - a.p[2]) * k);
+    b.vel.set(a.v[0] + (c.v[0] - a.v[0]) * k, a.v[1] + (c.v[1] - a.v[1]) * k, a.v[2] + (c.v[2] - a.v[2]) * k);
+    b.spin.set(c.w[0], c.w[1], c.w[2]);
+    if (b.pos.y < b.r) b.pos.y = b.r;
+    b.prevPos.copy(b.pos);
+    while (B.length > 2 && B[1].t < rt - 300) B.shift();
+  } else if (!a.settled) {
+    a.settled = true;
+    const dt = (rt - a.t) / 1000;
+    if (dt > 0.5) return;                  // an old state: don't pull the ball back to it
+    b.pos.set(a.p[0] + a.v[0] * dt, Math.max(b.r, a.p[1] + a.v[1] * dt), a.p[2] + a.v[2] * dt);
+    b.vel.set(a.v[0], a.v[1], a.v[2]); b.spin.set(a.w[0], a.w[1], a.w[2]); b.prevPos.copy(b.pos);
+  }
+}
 const XB_HZ = 15, XB_IDLE_HZ = 2, XB_MAX = 12;   // (1.0) players' own balls: send rate moving / still, most balls
 const KICKOFF_SECS = 3, GOAL_SECS = 3.5, HALF_SECS = 4, END_SECS = 10, WAIT_MAX = 25;
 
@@ -207,7 +248,7 @@ export class Online {
     if (this.phase !== kind) { room.leave(); return; }
     this.room = room;
     room.on('hi', (d, from) => this.onHi(d, from));
-    room.on('p', (d, from) => { const r = this.remotes.get(from); if (r) r.push(d); });
+    room.on('p', (d, from) => { const r = this.remotes.get(from); if (r) r.push(d, this.whenSent(d, from)); });
     room.on('b', (d, from) => this.onBall(d, from));
     room.on('gs', (d, from) => this.onState(d, from));
     room.on('goal', (d, from) => this.onGoalReport(d, from));
@@ -245,7 +286,7 @@ export class Online {
     const known = this.info.has(from);
     const prevFc = this.info.get(from) && this.info.get(from).fc;
     this.info.set(from, { name: String(d.name || 'Player').slice(0, 16), pid: String(d.pid || '').slice(0, 8), nb: !!d.nb, since: +d.since || 0, lobbyId: d.lobbyId || null, look: d.look || {},
-      ovr: Math.max(0, Math.min(99, Math.round(+d.ovr) || 0)), fc: prevFc, bd: typeof d.bd === 'string' ? d.bd.slice(0, 16) : undefined });   // (1.0) their overall rating (+ the owner's picked badge)
+      ovr: Math.max(0, Math.min(100000, Math.round(+d.ovr) || 0)), fc: prevFc, bd: typeof d.bd === 'string' ? d.bd.slice(0, 16) : undefined });   // (1.0) their overall rating (+ the owner's picked badge)
     if (!this.remotes.has(from)) this.remotes.set(from, new RemotePlayer(this.h.scene, from));
     this.refreshLook(from);
     if (this.voice) this.voice.setKey(from, this.info.get(from).pid || from);
@@ -312,15 +353,17 @@ export class Online {
   sendBall(kick = 0, to) {
     if (!this.room) return;
     const b = this.h.ball;
-    this.room.send('b', { o: this.self, e: this.ball.epoch, p: [r3(b.pos.x), r3(b.pos.y), r3(b.pos.z)], v: [r3(b.vel.x), r3(b.vel.y), r3(b.vel.z)], w: [r3(b.spin.x), r3(b.spin.y), r3(b.spin.z)], k: r3(kick) }, to);
+    this.room.send('b', { o: this.self, e: this.ball.epoch, p: [r3(b.pos.x), r3(b.pos.y), r3(b.pos.z)], v: [r3(b.vel.x), r3(b.vel.y), r3(b.vel.z)], w: [r3(b.spin.x), r3(b.spin.y), r3(b.spin.z)], k: r3(kick), t: Math.round(performance.now()) }, to);
     this.ball.sendT = 0;
   }
   // your boot / shin / head touched the ball: it's yours now
   localTouch(speed = 0) {
     if (!this.active || !this.room) return;
     if (this.gs && this.gs.phase === 'kickoff') return;
-    if (this.ball.owner !== this.self) { this.ball.owner = this.self; this.ball.epoch++; }
-    this.ball.lastToucher = this.self;
+    if (this.ball.owner !== this.self) { this.ball.owner = this.self; this.ball.epoch++; this.ball.buf = []; }
+    const prev = this.ball.lastToucher;
+    if (prev && prev !== this.self && this.inPlay() && this.teamOf(prev) !== this.teamOf(this.self)) this.h.myDefend?.();   // (1.0) rating
+    this.ball.lastToucher = this.self; this.myTouchAt = performance.now();
     this.sendBall(speed);
   }
   onBall(d, from) {
@@ -330,15 +373,34 @@ export class Online {
     if (!newer) return;
     const changed = d.o !== B.owner;
     B.epoch = d.e; B.owner = d.o;
+    if (changed && B.lastToucher === this.self && performance.now() - (this.myTouchAt || 0) < 4000 && this.inPlay() && this.teamOf(d.o) === this.teamOf(this.self)) this.h.myPass?.();   // (1.0) rating
     if (changed) B.lastToucher = d.o;
-    const b = this.h.ball, lat = 0.06;                         // ~60 ms old by the time it arrives
-    v3.set(d.p[0] + d.v[0] * lat, d.p[1] + d.v[1] * lat, d.p[2] + d.v[2] * lat);
-    if (v3.y < b.r) v3.y = b.r;
-    const err = v3.distanceTo(b.pos);
-    if (err > 1.5 || changed) b.pos.copy(v3); else b.pos.lerp(v3, 0.6);
-    b.vel.set(d.v[0], d.v[1], d.v[2]); b.spin.set(d.w[0], d.w[1], d.w[2]);
-    if (changed && d.k > 3) this.h.sound.kick(Math.min(1, d.k / 20));
+    // (1.0) don't jump the ball: keep the state, and ballView() draws it VIEW_DELAY ms in the past,
+    // the same as their body, so their boot and the ball line up
+    if (!Array.isArray(d.v) || !Array.isArray(d.w) || ![...d.p, ...d.v, ...d.w].every(Number.isFinite)) return;
+    tlPush(B, d, changed, this.whenSent(d, from));
   }
+  // (1.0) every frame: balls other players are moving are drawn on their timeline (same as their body)
+  ballView(now) {
+    const rt = now - this.viewDelay();
+    if (this.ball.owner !== this.self) tlView(this.ball, this.h.ball, rt, this.h.sound);
+    for (const X of this.xb.values()) if (X.owner !== this.self) tlView(X, X.ball, rt, this.h.sound);
+  }
+  // (1.0) WHEN a message was made, on my clock: their clock + the smallest gap we've seen (the fastest
+  // message). Using this instead of "when it arrived" means a message that was a bit slow on the
+  // internet doesn't make their body or the ball stutter.
+  whenSent(d, from) {
+    const now = performance.now();
+    if (!d || !Number.isFinite(d.t)) return now;
+    const C = this.clk || (this.clk = new Map()), o = now - d.t;
+    let off = C.get(from);
+    if (off === undefined || o < off || Math.abs(o - off) > 5000) off = o;   // faster than before (or their clock jumped)
+    else off += (o - off) * 0.002;                                              // creep up slowly (clocks drift)
+    C.set(from, off);
+    return Math.min(now, d.t + off);
+  }
+  viewDelay() { return this.info.size <= 5 ? VIEW_DELAY : VIEW_DELAY + 30; }
+  fastNet() { return this.info.size <= 5; }
 
   // ---------------- game state (host) ----------------
   setPhase(phase, extra = {}) {
@@ -453,6 +515,22 @@ export class Online {
     this.h.setPlayer(x, z, mine === 0 ? -Math.PI / 2 : Math.PI / 2);
   }
 
+  // (1.0) is another player standing in that goal? (practice goals only count for your rating past a keeper)
+  keeperIn(side) {
+    const A = this.h.goalInfo(); if (!A || !side) return false;
+    const gx = Math.sign(side) * A.hx;
+    for (const r of this.remotes.values()) { const h = r.pose.h; if (Math.abs(h.x - gx) < 3.2 && Math.abs(h.z) < A.gw / 2 + 1.5) return true; }
+    return false;
+  }
+  // (1.0) for the Dribbling rating in online matches: the other team's players, and which way we attack
+  inPlay() { const g = this.gs; return !!(g && g.phase === 'play' && g.teams && (this.phase === 'match' || this.phase === 'private')); }
+  attackDir() { return this.teamOf(this.self) === 1 ? -1 : 1; }
+  opponents() {
+    const me = this.teamOf(this.self), out = this._opps || (this._opps = []);
+    out.length = 0;
+    for (const [id, r] of this.remotes) if (this.teamOf(id) !== me && r.group.visible) out.push({ key: id, pos: r.pose.h });
+    return out;
+  }
   spawnPractice() {
     const a = Math.random() * Math.PI * 2;
     this.h.setPlayer(Math.cos(a) * 4, Math.sin(a) * 3, Math.random() * Math.PI * 2);
@@ -460,7 +538,7 @@ export class Online {
 
   onPracticeGoal(d, from) {
     const name = from === this.self ? this.h.me().name : this.info.get(from)?.name || 'Someone';
-    if (from === this.self && (!d || !d.xb || (this.xb.get(this.self) && this.xb.get(this.self).lastToucher === this.self))) this.h.myGoal?.(true);   // (1.0) rating
+    if (from === this.self && (!d || !d.xb || (this.xb.get(this.self) && this.xb.get(this.self).lastToucher === this.self))) this.h.myGoal?.(this.keeperIn(d && d.side) ? 'keeper' : 'empty');   // (1.0) rating: only past a keeper
     this.h.flash(`GOAL! ${name}`, '#fde047', 2.5);
     this.h.sound.cheer();
     if (this.h.goalFx && !(d && d.xb)) this.h.goalFx(name, d && d.side);   // (1.0) a goal with someone's own ball: no big show
@@ -570,13 +648,13 @@ export class Online {
   sendXB(id, X, kick = 0, to) {
     if (!this.room) return;
     const b = X.ball;
-    this.room.send('xb', { id, s: X.style, o: this.self, e: X.epoch, p: [r3(b.pos.x), r3(b.pos.y), r3(b.pos.z)], v: [r3(b.vel.x), r3(b.vel.y), r3(b.vel.z)], w: [r3(b.spin.x), r3(b.spin.y), r3(b.spin.z)], k: r3(kick) }, to);
+    this.room.send('xb', { id, s: X.style, o: this.self, e: X.epoch, p: [r3(b.pos.x), r3(b.pos.y), r3(b.pos.z)], v: [r3(b.vel.x), r3(b.vel.y), r3(b.vel.z)], w: [r3(b.spin.x), r3(b.spin.y), r3(b.spin.z)], k: r3(kick), t: Math.round(performance.now()) }, to);
     X.sendT = 0;
   }
   // your boot / head touched someone's own ball: you move it now
   xbTouch(X, speed = 0) {
     if (!this.xbAllowed() || !this.xb.has(X.id)) return;
-    if (X.owner !== this.self) { X.owner = this.self; X.epoch++; }
+    if (X.owner !== this.self) { X.owner = this.self; X.epoch++; X.buf = []; }
     X.lastToucher = this.self;
     this.sendXB(X.id, X, speed);
   }
@@ -588,21 +666,15 @@ export class Online {
       // only a ball whose player is here (and never one of mine I just put away)
       if (d.id === this.self || !this.info.has(d.id) || this.xb.size >= XB_MAX) return;
       X = this.makeXB(d.id, typeof d.s === 'string' ? d.s.slice(0, 24) : 'classic');
-      X.epoch = -1;
+      X.epoch = -1; X.fresh = true;
     }
     const newer = d.e > X.epoch || (d.e === X.epoch && (d.o === X.owner || d.o < X.owner));
     if (!newer) return;
     const changed = d.o !== X.owner;
     X.epoch = d.e; X.owner = d.o;
     if (changed) X.lastToucher = d.o;
-    const b = X.ball, lat = 0.06;
-    v3.set(d.p[0] + d.v[0] * lat, d.p[1] + d.v[1] * lat, d.p[2] + d.v[2] * lat);
-    if (v3.y < b.r) v3.y = b.r;
-    const err = v3.distanceTo(b.pos);
-    if (err > 1.5 || changed) b.pos.copy(v3); else b.pos.lerp(v3, 0.6);
-    b.prevPos.copy(b.pos);
-    b.vel.set(d.v[0], d.v[1], d.v[2]); b.spin.set(d.w[0], d.w[1], d.w[2]);
-    if (changed && d.k > 3) this.h.sound.kick(Math.min(1, d.k / 20), b.pos);
+    if (X.fresh) { X.fresh = false; const b = X.ball; b.pos.set(d.p[0], Math.max(b.r, d.p[1]), d.p[2]); b.prevPos.copy(b.pos); b.vel.set(d.v[0], d.v[1], d.v[2]); }   // a ball we just met: start there
+    tlPush(X, d, changed, this.whenSent(d, from));   // (1.0) drawn on their timeline by ballView (no teleport on their shots)
   }
   xbList() { return this.xb.size ? [...this.xb.values()] : []; }
   // every frame: send the balls I'm moving, and watch them for goals
@@ -611,7 +683,7 @@ export class Online {
       if (X.owner !== this.self) continue;
       const b = X.ball, moving = b.vel.lengthSq() > 0.0025 || b.pos.y > b.r + 0.01;
       X.sendT += dt;
-      if (X.sendT >= 1 / (moving ? XB_HZ : XB_IDLE_HZ)) this.sendXB(id, X);
+      if (X.sendT >= 1 / (moving ? (this.fastNet() ? FAST_BALL_HZ : XB_HZ) : XB_IDLE_HZ)) this.sendXB(id, X);
       if (!A) continue;
       const side = A.full ? b.goalSide() : arenaGoal(b, A);
       if (side && !X.goalSent) { X.goalSent = true; this.room.send('pg', { side, xb: 1 }); this.onPracticeGoal({ side, xb: 1 }, this.self); }
@@ -628,8 +700,9 @@ export class Online {
     this.hostTick(real);
     // send my pose (head + both boots) ~20×/s
     this.poseT += dt;
-    if (this.poseT >= 1 / POSE_HZ) { this.poseT = 0; this.sendPose(); }
-    for (const r of this.remotes.values()) r.update(now);
+    if (this.poseT >= 1 / (this.fastNet() ? FAST_POSE_HZ : POSE_HZ)) { this.poseT = 0; this.sendPose(); }
+    for (const r of this.remotes.values()) r.update(now, this.viewDelay());
+    this.ballView(now);   // (1.0) a ball someone else is moving: drawn on the same timeline as them
     // voice chat: voices come from each player's head; talking light over their name
     if (this.voice && this.voice.peers.size) {
       this.heads.clear();
@@ -648,7 +721,8 @@ export class Online {
     // the ball's owner sends it ~20×/s and watches for goals
     if (this.ball.owner === this.self) {
       this.ball.sendT += dt;
-      if (this.ball.sendT >= 1 / BALL_HZ) this.sendBall();
+      const bm = b.vel.lengthSq() > 0.04 || b.pos.y > b.r + 0.02;
+      if (this.ball.sendT >= 1 / (bm ? (this.fastNet() ? FAST_BALL_HZ : BALL_HZ) : SLOW_BALL_HZ)) this.sendBall();
       if (A) {
         const side = A.full ? b.goalSide() : arenaGoal(b, A);   // big goals: side netting doesn't count
         if (side && !this.ball.goalSent) {
@@ -692,7 +766,7 @@ export class Online {
   sendPose() {
     const h = this.h, head = h.head(v3), q = h.headQuat(qv), F = h.feet;
     const boot = (f) => [r3(f.center.x), r3(f.center.y), r3(f.center.z), r4(f.bootQ.x), r4(f.bootQ.y), r4(f.bootQ.z), r4(f.bootQ.w)];
-    this.room.send('p', { h: [r3(head.x), r3(head.y), r3(head.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], y: r3(h.bodyYaw()), l: boot(F.left), r: boot(F.right), s: r3(h.eyeHeight()) });
+    this.room.send('p', { h: [r3(head.x), r3(head.y), r3(head.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], y: r3(h.bodyYaw()), l: boot(F.left), r: boot(F.right), s: r3(h.eyeHeight()), t: Math.round(performance.now()) });
   }
 
   // private room: the host starts a match with everyone in the room (teams alternate by join order)

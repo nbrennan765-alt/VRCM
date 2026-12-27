@@ -84,6 +84,16 @@
   .spin { display: inline-block; width: 18px; height: 18px; border: 3px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -3px; margin-right: 8px; }
   @keyframes s { to { transform: rotate(360deg); } }
   [hidden] { display: none !important; }
+  /* (1.0) reports */
+  .rep { border-top: 1px solid var(--line); padding: 14px 0; }
+  .rep:first-child { border-top: 0; }
+  .rep .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .rep .who { font-weight: 900; font-size: 19px; }
+  .rep .why { display: inline-block; margin-top: 6px; padding: 3px 10px; border-radius: 99px; background: rgba(244,63,94,.15); color: #fda4af; font-weight: 800; font-size: 15px; }
+  .rep .sub { color: var(--soft); font-size: 15px; margin-top: 6px; line-height: 1.5; }
+  .rep.done { opacity: .55; }
+  .rcount { min-width: 28px; height: 28px; padding: 0 8px; border-radius: 99px; background: var(--red); color: #fff; font-size: 15px; font-weight: 900; display: inline-grid; place-items: center; }
+  .rcount.zero { background: rgba(255,255,255,.12); color: var(--soft); }
   footer { color: #64748b; font-size: 14px; text-align: center; margin-top: 24px; }
   footer a { color: #93c5fd; }
 </style>
@@ -93,7 +103,7 @@
   <div class="bar"></div>
   <header>
     <h1>VRCM Helper Dashboard</h1>
-    <p>Send boots, balls, hats, gloves and coins to VRCM players.</p>
+    <p>Send gifts to VRCM players and check player reports.</p>
   </header>
 
   <!-- 1. NOT SIGNED IN -->
@@ -144,6 +154,16 @@
     <div class="card who">
       <div><span class="hint" style="margin:0">Signed in as</span><br><b id="t-me"></b><span class="pill" id="t-role"></span></div>
       <button class="btn small" id="b-out">Sign out</button>
+    </div>
+
+    <!-- (1.0) PLAYER REPORTS: locked so only helpers can read them -->
+    <div class="card" id="c-reports">
+      <h2>🚩 Player reports <span class="rcount zero" id="t-rcount">0</span></h2>
+      <p class="hint">When a player reports someone in VRCM, it shows up here (last 30 days). Only VRCM helpers can read these.</p>
+      <div id="reps"><p class="hint">Loading…</p></div>
+      <button class="btn small" id="b-reps">Refresh</button>
+      <label class="toggle"><input type="checkbox" id="i-done"> Show reports I already checked</label>
+      <p class="hint" style="margin-top:12px">A report is what one player says happened — it can't prove it. Look for more than one report about the same player. “Checked” is only saved on this phone.</p>
     </div>
 
     <div class="card">
@@ -208,6 +228,7 @@ import { SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, SHOP_GLOVES } from './js/shop.js';
 import { indexFromId, checkOwnerCode } from './js/ids.js';
 import { checkMessage } from './js/names.js';
 import * as N from './js/giftnet.js';
+import { fetchReports } from './js/reportnet.js';
 // the helper list is always loaded fresh (so "Check again" works straight after AJayy adds you)
 const { HELPERS } = await import('./js/gifts.js?t=' + Date.now());
 
@@ -348,7 +369,7 @@ function route() {
   $('t-role').textContent = me.helper.badge === 'owner' ? '👑 Owner' : 'Helper';
   $('t-role').className = 'pill' + (me.helper.badge === 'owner' ? ' gold' : '');
   $('l-all').hidden = !me.helper.all;
-  buildCoins(); drawGrid(); update(); show('v-send'); loadHistory();
+  buildCoins(); drawGrid(); update(); show('v-send'); loadHistory(); loadReports();
 }
 
 // ---------- 1. sign in ----------
@@ -482,6 +503,45 @@ async function loadHistory() {
   });
 }
 $('b-hist').onclick = loadHistory;
+
+// ---------- (1.0) player reports ----------
+const DONE = 'vrcm-reports-checked';
+let reports = [];
+const doneSet = () => { try { return new Set(JSON.parse(localStorage.getItem(DONE) || '[]')); } catch (e) { return new Set(); } };
+const saveDone = (set) => { try { localStorage.setItem(DONE, JSON.stringify([...set].slice(-500))); } catch (e) { /* private mode */ } };
+async function loadReports() {
+  if (!me || !me.helper) return;
+  $('reps').innerHTML = '<p class="hint"><span class="spin"></span>Looking for reports…</p>';
+  let r;
+  try { r = await fetchReports(me.sk, me.pub, { relays: RELAYS }); } catch (e) { r = { reports: [], answered: 0 }; }
+  reports = r.reports;
+  if (!r.answered && !reports.length) { $('reps').innerHTML = '<p class="hint">Couldn\'t reach the report servers. Tap Refresh.</p>'; $('t-rcount').textContent = '?'; return; }
+  drawReports();
+}
+function drawReports() {
+  const done = doneSet(), showDone = $('i-done').checked;
+  const fresh = reports.filter((x) => !done.has(x.rid));
+  $('t-rcount').textContent = fresh.length; $('t-rcount').className = 'rcount' + (fresh.length ? '' : ' zero');
+  const list = showDone ? reports : fresh;
+  if (!list.length) { $('reps').innerHTML = `<p class="hint">${reports.length ? 'No new reports 👍 (all checked)' : 'No reports in the last 30 days 👍'}</p>`; return; }
+  // how many times each player has been reported (by player ID, or name if no ID)
+  const times = new Map(); for (const x of reports) { const k = x.pid || x.name; times.set(k, (times.get(k) || 0) + 1); }
+  $('reps').innerHTML = list.slice(0, 100).map((x) => {
+    const when = new Date(x.at * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const n = times.get(x.pid || x.name) || 1, isDone = done.has(x.rid);
+    return `<div class="rep${isDone ? ' done' : ''}"><div class="top"><span class="who">${esc(x.name || 'Player')}${x.pid ? ` <span class="pill">${esc(x.pid)}</span>` : ''}</span>
+      ${n > 1 ? `<span class="tag off">${n} reports</span>` : ''}</div>
+      <span class="why">${esc(x.reason || 'No reason')}</span>
+      <div class="sub">Reported by <b>${esc(x.by || 'Player')}</b>${x.byId ? ` (${esc(x.byId)})` : ''}<br>${esc(when)}${x.room ? ` · ${esc(x.room.replace(/^vrcm-/, ''))}` : ''}${x.ver ? ` · v${esc(x.ver)}` : ''}</div>
+      <button class="btn small" data-rid="${esc(x.rid)}">${isDone ? 'Mark as new' : 'Checked ✓'}</button></div>`;
+  }).join('');
+  $('reps').querySelectorAll('[data-rid]').forEach((b) => b.onclick = () => {
+    const set = doneSet(); if (set.has(b.dataset.rid)) set.delete(b.dataset.rid); else set.add(b.dataset.rid);
+    saveDone(set); drawReports();
+  });
+}
+$('b-reps').onclick = loadReports;
+$('i-done').onchange = drawReports;
 
 // always load the newest files after an update (same helper as the game: sw.js)
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
