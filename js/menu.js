@@ -264,9 +264,9 @@ export class Menu {
       const place = (mesh, ang, dist, y, tilt = 0) => { const a = yaw + ang; mesh.position.set(-Math.sin(a) * dist, y, -Math.cos(a) * dist); mesh.rotation.set(tilt, a, 0, 'YXZ'); };
       place(this.side.left.mesh, 0.8, 1.27, headWorld.y - 0.05);
       place(this.side.dock.mesh, 0, 1.2, headWorld.y - 0.05 - PH / 2 - 0.115, -0.38);
-      // where the mirror stands (right side, on the floor): main.js puts it there
-      const ma = yaw - 0.84;
-      this.mirrorSpot = { x: headWorld.x - Math.sin(ma) * 1.3, z: headWorld.z - Math.cos(ma) * 1.3, yaw: ma, headY: headWorld.y };
+      // the mirror card goes on the right, matching the player card on the left (main.js / menumirror.js)
+      const ma = yaw - 0.8;
+      this.mirrorSpot = { x: headWorld.x - Math.sin(ma) * 1.27, z: headWorld.z - Math.cos(ma) * 1.27, yaw: ma, headY: headWorld.y };
     }
     this.root.visible = true;
     this.draw();
@@ -496,6 +496,14 @@ export class Menu {
     };
     const backTo = (scr) => btn('‹ Back', 56, CH - 104, 200, 72, () => this.go(scr), { size: 30 });
     const C = st.career;
+    // (0.9 / 1.0) a green "12 online" pill: how many people are playing VRCM right now
+    const onlinePill = (x, y) => {
+      if (!st.onlineCount || navigator.onLine === false) return;
+      const label2 = `${st.onlineCount} online`; g.font = '800 24px sans-serif'; const pw = g.measureText(label2).width + 52;
+      g.fillStyle = 'rgba(22,163,74,0.9)'; round(g, x, y, pw, 44, 22); g.fill();
+      g.fillStyle = '#bbf7d0'; g.beginPath(); g.arc(x + 22, y + 22, 7, 0, Math.PI * 2); g.fill();
+      text(label2, x + 38, y + 22, 24, '#fff', 'left', '800');
+    };
     // your name, ID and coins (top right)
     const chip = () => {
       const w = 330, x = CW - 56 - w, y = 40;
@@ -661,12 +669,7 @@ export class Menu {
       title('Play online', O.phase === 'off' ? `Real players in ${O.regionName || 'your region'} · connect straight to each other` : O.msg || '');
       chip();
       // (0.9) how many people are online right now
-      if (st.onlineCount && navigator.onLine !== false) {
-        const label2 = `${st.onlineCount} online`; g.font = '800 24px sans-serif'; const pw = g.measureText(label2).width + 52;
-        g.fillStyle = 'rgba(22,163,74,0.9)'; round(g, 440, 58, pw, 44, 22); g.fill();
-        g.fillStyle = '#bbf7d0'; g.beginPath(); g.arc(462, 80, 7, 0, Math.PI * 2); g.fill();
-        text(label2, 478, 80, 24, '#fff', 'left', '800');
-      }
+      onlinePill(440, 58);
       // no internet: say so (Meta VRC.Quest.Functional.7)
       if (navigator.onLine === false) { g.fillStyle = '#dc2626'; round(g, 50, 98, CW - 100, 56, 12); g.fill(); text('No internet connection · online play needs Wi-Fi', CW / 2, 127, 26, '#fff', 'center', '800'); }
       if (O.phase === 'off') {
@@ -701,22 +704,46 @@ export class Menu {
           text(O.code.split('').join(' '), 206, 248, 54, '#fde047', 'center', '900');
         }
         const teamsOn = R.some((p) => p.team >= 0);
-        const col = (list, x, head, css) => {
+        // (1.0) each player: name (badge or ID) and an "Add" button to send them a friend request
+        const row = (p, x, y, w) => {
+          g.fillStyle = p.me ? 'rgba(253,224,71,0.16)' : 'rgba(255,255,255,0.08)'; round(g, x - 10, y, w, 42, 12); g.fill();
+          const bw = p.me ? 0 : 74, nameW = w - 30 - bw;
+          if (p.badge) {   // (0.7) their badge instead of the ID
+            const bdw = badgeWidth(g, p.badge, 20);
+            textFit(`${p.name}${p.me ? ' (you)' : ''}${p.host ? ' · host' : ''}`, x + 4, y + 21, nameW - bdw - 8, 21, '#fff', 'left', '800');
+            drawBadge(g, p.badge, x + nameW - 6, y + 21, 20, 'right');
+          } else {
+            textFit(`${p.name}${p.me ? ' (you)' : ''}`, x + 4, y + 21, nameW - 70, 21, '#fff', 'left', '800');
+            text(`${p.pid || ''}${p.host ? ' · host' : ''}`, x + nameW - 6, y + 21, 15, '#93c5fd', 'right', '700');
+          }
+          if (!p.me) {
+            const f = p.friend, lab = f === 'friends' ? '✓ Friends' : f === 'sent' ? 'Sent' : f === 'asked' ? 'Accept' : f === 'no' ? 'Ask again' : '+ Add';
+            btn(lab, x + w - 10 - bw - 4, y + 4, bw, 34, () => { if (f === 'asked') A.friendAnswer(p.id, true); else if (f !== 'friends') A.friendAdd(p.id); }, { size: 15, primary: f === 'asked' || f === '', selected: f === 'friends' });
+          }
+        };
+        const col = (list, x, head, css, w = 300) => {
           text(head, x, 196, 22, css, 'left', '900');
-          list.forEach((p, i) => {
-            g.fillStyle = p.me ? 'rgba(253,224,71,0.16)' : 'rgba(255,255,255,0.08)'; round(g, x - 10, 214 + i * 48, 300, 42, 12); g.fill();
-            if (p.badge) {   // (0.7) their badge instead of the ID
-              const bw = badgeWidth(g, p.badge, 22);
-              textFit(`${p.name}${p.me ? ' (you)' : ''}${p.host ? ' · host' : ''}`, x + 4, 235 + i * 48, 270 - bw, 22, '#fff', 'left', '800');
-              drawBadge(g, p.badge, x + 284, 235 + i * 48, 22, 'right');
-            } else {
-              textFit(`${p.name}${p.me ? ' (you)' : ''}`, x + 4, 235 + i * 48, 190, 22, '#fff', 'left', '800');
-              text(`${p.pid || ''}${p.host ? ' · host' : ''}`, x + 282, 235 + i * 48, 16, '#93c5fd', 'right', '700');
-            }
-          });
+          list.forEach((p, i) => row(p, x, 214 + i * 48, w));
         };
         if (teamsOn) { col(R.filter((p) => p.team === 0), 400, 'BLUE', '#60a5fa'); col(R.filter((p) => p.team === 1), 712, 'RED', '#f87171'); }
-        else col(R, O.phase === 'private' ? 400 : 56, `PLAYERS (${R.length})`, '#e0e7ff');
+        else if (O.phase === 'private') col(R.slice(0, 6), 400, `PLAYERS (${R.length})`, '#e0e7ff', 300);
+        else {   // a lobby: up to 12 players in two columns
+          col(R.slice(0, 6), 56, `PLAYERS (${R.length})`, '#e0e7ff', 300);
+          R.slice(6, 12).forEach((p, i) => row(p, 372, 214 + i * 48, 300));
+        }
+        // (1.0) somebody wants to be your friend
+        const req = (O.requests || [])[0];
+        if (req && !teamsOn) {
+          const rx = CW - 56 - 300, ry = 168;
+          g.save(); g.shadowColor = 'rgba(250,204,21,0.45)'; g.shadowBlur = 18; g.fillStyle = 'rgba(250,204,21,0.14)'; round(g, rx, ry, 300, 122, 18); g.fill(); g.restore();
+          g.strokeStyle = 'rgba(250,204,21,0.7)'; g.lineWidth = 2; round(g, rx + 1, ry + 1, 298, 120, 17); g.stroke();
+          text('FRIEND REQUEST', rx + 18, ry + 22, 15, '#fde047', 'left', '900');
+          textFit(`${req.name} wants to add you`, rx + 18, ry + 50, 264, 21, '#fff', 'left', '800');
+          btn('Accept', rx + 14, ry + 70, 140, 42, () => A.friendAnswer(req.id, true), { primary: true, size: 20 });
+          btn('No thanks', rx + 162, ry + 70, 124, 42, () => A.friendAnswer(req.id, false), { size: 18 });
+        }
+        // (1.0) change lobby without leaving to free play first
+        if (O.phase === 'practice') btn('Change lobby', CW - 56 - 300, 300, 300, 72, () => { A.browsePractice(); this.go('practice'); }, { icon: 'globe', size: 26, sub: O.mapNow ? `Now: ${O.mapNow}` : 'Other public practices' });
         if (O.line) text(O.line, 56, 560, 22, '#e0e7ff', 'left', '700');
         const VC = O.voice || {};
         btn('Voice chat', CW - 56 - 300, 384, 300, 72, () => this.go('voice'), { icon: 'people', size: 26,
@@ -771,18 +798,22 @@ export class Menu {
     // ---------- public practice: join one, or make your own ----------
     if (this.screen === 'practice') {
       const O = st.online || {};
-      title('Public practice', `Kick about with anyone in ${O.regionName || 'your region'}`);
-      btn('Practice Cage', 56, 172, 440, 92, () => A.joinPractice(), { icon: 'ball', size: 28, sub: 'Always open · anyone can join' });
+      const inLobby = O.phase === 'practice';
+      title('Public practice', inLobby ? `You're in: ${O.mapNow || 'a practice'} · pick another to switch` : `Kick about with anyone in ${O.regionName || 'your region'}`);
+      onlinePill(CW - 56 - 200, 58);   // (1.0)
+      const inCage = inLobby && O.room === O.cageRoom;
+      btn('Practice Cage', 56, 172, 440, 92, () => { if (!inCage) A.joinPractice(); }, { icon: 'ball', size: 28, sub: inCage ? 'You\'re here' : 'Always open · anyone can join', selected: inCage });
       btn('Make a practice', 528, 172, 440, 92, () => { this.pickFor = 'practice'; this.pmap = this.pmap || 'stadium'; this.go('maps'); },
         { primary: true, icon: 'map', size: 28, sub: 'Pick any map, even club stadiums' });
       label('Open practices', 58, 312);
       const rows = O.practices || [];
       if (!rows.length) text(O.listening ? 'None open right now · make one and others can join!' : 'Looking for practices…', 58, 360, 22, '#93c5fd', 'left', '600');
       rows.forEach((r, i) => {
-        const x = 56 + (i % 2) * 472, y = 330 + Math.floor(i / 2) * 104;
-        btn(`${r.name}'s practice`, x, y, 440, 92, () => A.joinPracticeRoom(r.room, r.map), { icon: 'people', size: 26, sub: `${r.mapName} · ${r.n} player${r.n === 1 ? '' : 's'}` });
+        const x = 56 + (i % 2) * 472, y = 330 + Math.floor(i / 2) * 104, here = inLobby && r.room === O.room;
+        btn(`${r.name}'s practice`, x, y, 440, 92, () => { if (!here) A.joinPracticeRoom(r.room, r.map); }, { icon: 'people', size: 26, selected: here, sub: `${here ? 'You\'re here · ' : ''}${r.mapName} · ${r.n} player${r.n === 1 ? '' : 's'}` });
       });
       btn('‹ Back', 56, CH - 104, 200, 72, () => { A.stopBrowse(); this.go('online'); }, { size: 30 });
+      if (inLobby) btn('Back to game', CW - 56 - 300, CH - 104, 300, 72, () => { A.stopBrowse(); this.close(); }, { primary: true, size: 28 });
     }
 
     // ---------- voice chat (online rooms) ----------

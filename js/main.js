@@ -291,6 +291,7 @@ const menu = new Menu(scene, {
     online: typeof online === 'object' ? { phase: online.phase, mode: online.mode, region: online.region, regionName: REGIONS[online.region], msg: online.msg, code: online.code,
       host: online.active && online.isHost(), roster: online.active ? online.roster() : [], result: online.result, line: online.hudLine(), gsPhase: online.gs ? online.gs.phase : null,
       practices: online.practiceRows().map((p) => ({ ...p, mapName: practiceMapOk(p.map) ? mapLabel(p.map) : 'Practice Cage' })), listening: !!online.list,
+      room: online.roomId, cageRoom: `vrcm-${online.region}-practice-1`, mapNow: online.active ? (online.mapNow() === 'practice' ? 'Practice Cage' : mapLabel(online.mapNow())) : '', requests: online.active ? online.friendRequests() : [],
       voice: { enabled: voice.enabled, micOn: voice.micOn, muteAll: voice.muteAll, hasMic: !!voice.mic, asking: voice.asking, error: voice.micError } } : null,
     voiceOn: prefs.voice !== false,
     onlineCount: typeof presence === 'object' ? presence.count : null,   // (0.9)
@@ -358,6 +359,8 @@ const menu = new Menu(scene, {
   joinPrivate: (code) => { ensurePlayerId(); return online.joinPrivate(code); },
   // (0.9) friends
   addFriend: (code) => presence.addFriend(code),
+  friendAdd: (id) => online.sendFriendReq(id),            // (1.0) tap "Add" next to someone in your lobby
+  friendAnswer: (id, yes) => online.answerFriend(id, yes),
   removeFriend: (code) => presence.removeFriend(code),
   newFriendCode: () => presence.newCode(),
   joinFriend: (code) => joinFriend(code),
@@ -480,6 +483,10 @@ var online = new Online({
   // (1.0) players' own balls in public practice (one each)
   newBall: (style) => { const b = new Ball(scene, { material: xbMaterial(style) }); b.setLights(world.ballLights); b.sync(); return b; },
   myBallStyle: () => ballStyleNow(),
+  // (1.0) add friends in a lobby
+  friendCode: () => (typeof presence === 'object' ? presence.myCode : ''),
+  isFriend: (code) => (prefs.friends || []).some((f) => f.code === code),
+  addFriend: (code, name, pid) => presence.addFriend(code, name, pid),
   goalFx: (name, side) => { if (!world.arena) { goalFx(side || 0); world.screen.show('GOAL!', String(name).toUpperCase().slice(0, 14)); } else sound.goal(false); },
   setPlayer: (x, z, yaw) => { loco.stop(); setPlayer(x, z, yaw); },
   shiftPlayer: (dx, dz) => { rig.position.x += dx; rig.position.z += dz; },

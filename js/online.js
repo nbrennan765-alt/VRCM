@@ -213,6 +213,9 @@ export class Online {
     room.on('goal', (d, from) => this.onGoalReport(d, from));
     room.on('pg', (d, from) => this.onPracticeGoal(d, from));
     room.on('xb', (d, from) => this.onXB(d, from));
+    room.on('fq', (d, from) => this.onFriendReq(d, from));      // (1.0) friend requests in a lobby
+    room.on('fa', (d, from) => this.onFriendYes(d, from));
+    room.on('fd', (d, from) => this.onFriendNo(d, from));
     room.on('xbx', (d, from) => { if (d && d.id === from) this.dropXB(from); });
     room.onJoin((id) => { room.send('hi', this.hello(), id); if (this.voice && this.voice.mic) room.addStream(this.voice.mic, id); });
     room.onLeave((id) => this.dropPeer(id));
@@ -278,6 +281,7 @@ export class Online {
     if (this.ball.owner === id) { this.ball.owner = this.isHost() ? this.self : this.ball.owner; if (this.ball.owner === this.self) { this.ball.epoch++; this.sendBall(); } }
     // (1.0) their own ball goes with them; a ball of mine they were moving comes back to me
     this.dropXB(id);
+    if (this.friendReqs) this.friendReqs.delete(id);
     const mine = this.xb.get(this.self);
     if (mine && mine.owner === id) { mine.owner = this.self; mine.epoch++; this.sendXB(this.self, mine); }
     // a match with a team left empty is over
@@ -459,6 +463,81 @@ export class Online {
     if (this.h.goalFx && !(d && d.xb)) this.h.goalFx(name, d && d.side);   // (1.0) a goal with someone's own ball: no big show
   }
 
+  // ---------------- (1.0) ADD FRIENDS IN A LOBBY ----------------
+  // Tap "Add" next to someone in the room: they get a friend request and can say yes or no.
+  // Your friend code is only sent to the person you ask; theirs comes back only if they say yes.
+  friendState(id) {
+    if (this.friendReqs && this.friendReqs.has(id)) return 'asked';          // they asked you
+    const s = this.friendSent && this.friendSent.get(id);
+    const i = this.info.get(id);
+    if ((s && s.state === 'yes') || (i && i.fc && this.h.isFriend && this.h.isFriend(i.fc))) return 'friends';
+    return s ? s.state : '';                                                // 'sent' / 'no' / ''
+  }
+  sendFriendReq(id) {
+    if (!this.room || !this.info.has(id)) return false;
+    if (!this.friendSent) this.friendSent = new Map();
+    const s = this.friendSent.get(id), now = performance.now();
+    if (s && (s.state === 'yes' || now - s.at < 15000)) return false;        // (no spamming)
+    const code = this.h.friendCode && this.h.friendCode();
+    if (!code) { this.h.flash('Friends need the internet for a moment · try again', '#fca5a5', 3); return false; }
+    // they asked you already? then this is a yes
+    if (this.friendReqs && this.friendReqs.has(id)) return this.answerFriend(id, true);
+    this.friendSent.set(id, { state: 'sent', at: now });
+    const me = this.h.me();
+    this.room.send('fq', { code, name: me.name, pid: me.pid || '' }, id);
+    this.h.flash(`Friend request sent to ${this.info.get(id).name}`, '#93c5fd', 2.5);
+    this.h.redraw();
+    return true;
+  }
+  onFriendReq(d, from) {
+    const i = this.info.get(from);
+    if (!i || !d || typeof d.code !== 'string' || !/^[A-Z0-9]{4,10}$/.test(d.code)) return;
+    if (!this.friendReqs) this.friendReqs = new Map();
+    if (this.h.isFriend && this.h.isFriend(d.code)) {        // already friends: just say yes again
+      i.fc = d.code; const me = this.h.me(); const code = this.h.friendCode && this.h.friendCode();
+      if (code) this.room.send('fa', { code, name: me.name, pid: me.pid || '' }, from);
+      return;
+    }
+    const sent = this.friendSent && this.friendSent.get(from);
+    this.friendReqs.set(from, { code: d.code, name: i.name, pid: String(d.pid || i.pid || '').slice(0, 12), at: performance.now() });
+    if (sent && sent.state === 'sent') { this.answerFriend(from, true); return; }   // you both asked each other
+    this.h.flash(`${i.name} wants to be friends · hold Y, then Accept`, '#facc15', 5);
+    if (this.h.sound && this.h.sound.tick) this.h.sound.tick();
+    this.h.redraw();
+  }
+  answerFriend(id, yes) {
+    const r = this.friendReqs && this.friendReqs.get(id);
+    if (!r || !this.room) return false;
+    this.friendReqs.delete(id);
+    if (yes) {
+      const res = this.h.addFriend ? this.h.addFriend(r.code, r.name, r.pid) : { ok: false };
+      if (!res.ok && res.reason !== 'Already your friend') { this.h.flash(res.reason || 'Could not add', '#fca5a5', 3); this.room.send('fd', {}, id); this.h.redraw(); return false; }
+      const code = this.h.friendCode && this.h.friendCode(), me = this.h.me();
+      if (code) this.room.send('fa', { code, name: me.name, pid: me.pid || '' }, id);
+      if (!this.friendSent) this.friendSent = new Map();
+      this.friendSent.set(id, { state: 'yes', at: performance.now() });
+      const i = this.info.get(id); if (i) i.fc = r.code;
+      this.h.flash(`You and ${r.name} are friends now!`, '#4ade80', 3);
+    } else this.room.send('fd', {}, id);
+    this.h.redraw();
+    return true;
+  }
+  onFriendYes(d, from) {
+    const s = this.friendSent && this.friendSent.get(from), i = this.info.get(from);
+    if (!i || !s || !d || typeof d.code !== 'string' || !/^[A-Z0-9]{4,10}$/.test(d.code)) return;
+    if (s.state === 'yes') return;
+    const res = this.h.addFriend ? this.h.addFriend(d.code, i.name, String(d.pid || i.pid || '').slice(0, 12)) : { ok: false };
+    if (!res.ok && res.reason !== 'Already your friend') { this.h.flash(res.reason || 'Could not add', '#fca5a5', 3); return; }
+    s.state = 'yes'; i.fc = d.code;
+    this.h.flash(`${i.name} said yes · you're friends now!`, '#4ade80', 3);
+    this.h.redraw();
+  }
+  onFriendNo(d, from) {
+    const s = this.friendSent && this.friendSent.get(from);
+    if (s && s.state === 'sent') { s.state = 'no'; s.at = performance.now(); this.h.redraw(); }
+  }
+  friendRequests() { return this.friendReqs ? [...this.friendReqs].map(([id, r]) => ({ id, name: r.name, pid: r.pid })) : []; }
+
   // ---------------- (1.0) YOUR OWN BALL (public practice) ----------------
   xbAllowed() { return this.phase === 'practice' && !!this.room; }
   // tap B: your own ball to your feet (made the first time) — true if it's new
@@ -636,6 +715,7 @@ export class Online {
     for (const r of this.remotes.values()) r.dispose();
     this.remotes.clear(); this.info.clear();
     this.clearXB();
+    this.friendReqs = new Map(); this.friendSent = new Map();
     if (this.voice) { this.voice.clear(); this.voice.stopMic(); }   // mic is only on while you're in a room
     const was = this.phase;
     this.phase = 'off'; this.gs = null; this.msg = ''; this.code = null; this.go = null; this.seenPhase = null; this.seenTeams = '';
@@ -661,7 +741,8 @@ export class Online {
     const V = this.voice;
     const list = [{ id: this.self, name: this.h.me().name, pid: this.h.me().pid, nb: this.h.me().nb, me: true }, ...[...this.info].map(([id, i]) => ({ id, name: i.name, pid: i.pid, nb: i.nb }))];
     return list.map((p) => ({ ...p, team: this.teamOf(p.id), host: p.id === this.hostId(), badge: p.nb ? null : badgeOf(p.pid), rank: p.nb ? 0 : badgeRank(badgeOf(p.pid)),
-      key: p.pid || p.id, muted: !!(V && !p.me && V.isMuted(p.pid || p.id)), talking: !!(V && !p.me && V.talking(p.id)), hasVoice: !!(V && V.peers.has(p.id)) }))
+      key: p.pid || p.id, muted: !!(V && !p.me && V.isMuted(p.pid || p.id)), talking: !!(V && !p.me && V.talking(p.id)), hasVoice: !!(V && V.peers.has(p.id)),
+      friend: p.me ? '' : this.friendState(p.id) }))
       // (0.7) you first, then the highest badges: owner, red, blue, gold, grey
       .sort((a, b) => (b.me ? 1 : 0) - (a.me ? 1 : 0) || b.rank - a.rank);
   }

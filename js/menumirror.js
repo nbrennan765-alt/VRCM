@@ -1,8 +1,9 @@
 // ============================================================
-// menumirror.js — (1.0) the DRESSING-ROOM MIRROR that stands next to the menu.
-// A tall free-standing mirror with an arched top, a gold frame with little
-// light bulbs round it and a name plate. You see YOUR player in it (the same
-// model other players see online), copying your head and boots.
+// menumirror.js — (1.0) the DRESSING-ROOM MIRROR, part of the menu.
+// A tall menu card on the right of the menu: a mirror with a gold rim and little
+// dressing-room light bulbs down both sides, "MIRROR" at the top and your name
+// at the bottom. You see YOUR player in it (the same model other players see
+// online), copying your head and boots.
 //
 // It works like the Hub mirror (world.js): the glass marks its pixels in the
 // stencil buffer (here with the number 2, so it never mixes with the Hub mirror,
@@ -13,7 +14,7 @@
 import * as THREE from 'three';
 
 const REF = 2, ORDER = 950;
-const MW = 0.56, MH = 1.12;          // glass size (metres); the top is a half circle
+const MW = 0.5, MH = 1.08, MR = 0.05;   // glass size (metres) and corner radius
 export const MENU_MIRROR_ORDER = ORDER + 3;
 
 // a material that only draws inside this mirror
@@ -24,12 +25,19 @@ export function inMenuMirror(m) {
   return c;
 }
 
-function archShape(w, h, inset = 0) {
-  const s = new THREE.Shape(), r = w / 2 - inset, hw = w / 2 - inset;
-  s.moveTo(-hw, inset); s.lineTo(hw, inset); s.lineTo(hw, h - w / 2);
-  s.absarc(0, h - w / 2, r, 0, Math.PI, false);
-  s.lineTo(-hw, inset);
+// a rounded rectangle from (−w/2, y0) to (w/2, y0 + h)
+function roundRect(w, h, r, y0 = 0) {
+  const s = new THREE.Shape(), x0 = -w / 2, x1 = w / 2, y1 = y0 + h;
+  s.moveTo(x0 + r, y0); s.lineTo(x1 - r, y0); s.quadraticCurveTo(x1, y0, x1, y0 + r);
+  s.lineTo(x1, y1 - r); s.quadraticCurveTo(x1, y1, x1 - r, y1); s.lineTo(x0 + r, y1);
+  s.quadraticCurveTo(x0, y1, x0, y1 - r); s.lineTo(x0, y0 + r); s.quadraticCurveTo(x0, y0, x0 + r, y0);
   return s;
+}
+function labelTexture(draw, w = 512, h = 128) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
 }
 
 // the dressing room behind you, worked out for each eye's angle (so it has depth)
@@ -58,17 +66,12 @@ function backdropMat(n) {
 }
 
 function plateTexture(name, sub) {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
-  const g = c.getContext('2d');
-  const gr = g.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, '#1b2238'); gr.addColorStop(1, '#0b1020');
-  g.fillStyle = gr; g.beginPath(); g.roundRect(4, 4, 504, 120, 30); g.fill();
-  g.strokeStyle = '#e8b931'; g.lineWidth = 5; g.beginPath(); g.roundRect(6.5, 6.5, 499, 115, 28); g.stroke();
-  g.fillStyle = '#fde047'; g.font = '900 22px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(sub, 256, 38);
-  let fs = 50; g.font = `italic 900 ${fs}px sans-serif`;
-  while (fs > 22 && g.measureText(name).width > 460) { fs -= 2; g.font = `italic 900 ${fs}px sans-serif`; }
-  g.fillStyle = '#ffffff'; g.fillText(name, 256, 84);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return t;
+  return labelTexture((g, w, h) => {
+    g.fillStyle = '#94a3b8'; g.font = '900 24px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(sub, w / 2, 36);
+    let fs = 52; g.font = `italic 900 ${fs}px sans-serif`;
+    while (fs > 22 && g.measureText(name).width > 470) { fs -= 2; g.font = `italic 900 ${fs}px sans-serif`; }
+    g.fillStyle = '#ffffff'; g.fillText(name, w / 2, 86);
+  });
 }
 
 export class MenuMirror {
@@ -76,8 +79,13 @@ export class MenuMirror {
     this.scene = scene;
     this.root = new THREE.Group(); this.root.visible = false; scene.add(this.root);
     this.y0 = 0.85;   // bottom of the glass (set from your height when it's placed)
-    const glassGeo = new THREE.ShapeGeometry(archShape(MW, MH), 24);
+    const glassGeo = new THREE.ShapeGeometry(roundRect(MW, MH, MR), 6);
     this.glass = new THREE.Group(); this.root.add(this.glass);
+    // the menu card it sits in: dark like the other menu panels, with a band for the title and one for your name
+    const card = new THREE.Mesh(new THREE.ShapeGeometry(roundRect(MW + 0.1, MH + 0.27, 0.05, -0.17), 6), new THREE.MeshBasicMaterial({ color: 0x0b101f }));
+    card.position.z = -0.006; this.glass.add(card);
+    const cardEdge = new THREE.Mesh(new THREE.ShapeGeometry(roundRect(MW + 0.108, MH + 0.278, 0.054, -0.174), 6), new THREE.MeshBasicMaterial({ color: 0x2a3350 }));
+    cardEdge.position.z = -0.008; this.glass.add(cardEdge);
     // 1) mark the glass's pixels (only where nothing is in front of it)
     this.mask = new THREE.Mesh(glassGeo, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false,
       stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilRef: REF, stencilZPass: THREE.ReplaceStencilOp }));
@@ -90,38 +98,32 @@ export class MenuMirror {
       stencilWrite: true, stencilFunc: THREE.EqualStencilFunc, stencilRef: REF, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp }));
     this.seal.renderOrder = ORDER + 4; this.glass.add(this.seal);
     // 4) a faint sheen on the glass
-    const sc = document.createElement('canvas'); sc.width = 64; sc.height = 256; const sg = sc.getContext('2d');
-    const sgr = sg.createLinearGradient(0, 256, 64, 0); sgr.addColorStop(0, 'rgba(255,255,255,0.03)'); sgr.addColorStop(0.55, 'rgba(255,255,255,0.03)'); sgr.addColorStop(0.62, 'rgba(255,255,255,0.12)'); sgr.addColorStop(0.7, 'rgba(255,255,255,0.03)'); sgr.addColorStop(1, 'rgba(255,255,255,0.09)');
-    sg.fillStyle = sgr; sg.fillRect(0, 0, 64, 256);
-    const sheenTex = new THREE.CanvasTexture(sc);
+    const sheenTex = labelTexture((sg) => {
+      const sgr = sg.createLinearGradient(0, 256, 64, 0); sgr.addColorStop(0, 'rgba(255,255,255,0.03)'); sgr.addColorStop(0.55, 'rgba(255,255,255,0.03)'); sgr.addColorStop(0.62, 'rgba(255,255,255,0.11)'); sgr.addColorStop(0.7, 'rgba(255,255,255,0.03)'); sgr.addColorStop(1, 'rgba(255,255,255,0.08)');
+      sg.fillStyle = sgr; sg.fillRect(0, 0, 64, 256);
+    }, 64, 256);
     const sheenGeo = glassGeo.clone(); { const uv = sheenGeo.attributes.uv, p = sheenGeo.attributes.position; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / MW + 0.5, p.getY(i) / MH); }
     this.sheen = new THREE.Mesh(sheenGeo, new THREE.MeshBasicMaterial({ map: sheenTex, transparent: true, depthWrite: false }));
     this.sheen.renderOrder = ORDER + 5; this.sheen.position.z = 0.001; this.glass.add(this.sheen);
-    // the gold frame (a tube along the arch) with light bulbs, a back, a stand and a name plate
+    // a thin gold rim round the glass
     const gold = new THREE.MeshStandardMaterial({ color: 0xd4a72c, roughness: 0.3, metalness: 0.85 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x141a2b, roughness: 0.55, metalness: 0.4 });
-    const pts = archShape(MW + 0.05, MH + 0.025).getPoints(40).map((p) => new THREE.Vector3(p.x, p.y - 0.0125, 0.012));
-    const frameGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.05), 120, 0.022, 8, true);
-    this.frame = new THREE.Mesh(frameGeo, gold); this.glass.add(this.frame);
-    const backGeo = new THREE.ShapeGeometry(archShape(MW + 0.09, MH + 0.045), 24);
-    const backPanel = new THREE.Mesh(backGeo, dark); backPanel.position.set(0, -0.0225, -0.012); backPanel.rotation.y = Math.PI; backPanel.scale.x = -1; this.glass.add(backPanel);
-    // bulbs: warm round lights all round the frame (that's the dressing-room look)
-    const bulbGeo = new THREE.SphereGeometry(0.016, 10, 8), bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff1c1 });
-    const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, 18);
-    const ring = archShape(MW + 0.05, MH + 0.025).getSpacedPoints(18);
+    const rimPts = roundRect(MW + 0.012, MH + 0.012, MR + 0.006, -0.006).getPoints(16).map((p) => new THREE.Vector3(p.x, p.y, 0.004));
+    this.glass.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rimPts, true, 'centripetal'), 160, 0.006, 6, true), gold));
+    // dressing-room light bulbs down both sides of the glass
+    const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.0115, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff1c1 }), 14);
     const m4 = new THREE.Matrix4();
-    for (let i = 0; i < 18; i++) { m4.makeTranslation(ring[i].x, ring[i].y - 0.0125, 0.04); bulbs.setMatrixAt(i, m4); }
+    for (let i = 0; i < 7; i++) for (const sx of [-1, 1]) { m4.makeTranslation(sx * (MW / 2 + 0.027), 0.09 + i * (MH - 0.18) / 6, 0.008); bulbs.setMatrixAt(i * 2 + (sx > 0 ? 1 : 0), m4); }
     bulbs.instanceMatrix.needsUpdate = true;
     this.glass.add(bulbs);
-    // a stand: two slim legs to the floor and feet
-    this.legs = [];
-    for (const sx of [-1, 1]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 1, 10), gold); leg.userData.sx = sx; this.root.add(leg); this.legs.push(leg);
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.02, 0.32), dark); foot.position.set(sx * (MW / 2 - 0.02), 0.01, -0.04); this.root.add(foot);
-    }
-    // name plate under the glass
+    // "MIRROR" at the top of the card
+    const title = new THREE.Mesh(new THREE.PlaneGeometry(MW, 0.08), new THREE.MeshBasicMaterial({ transparent: true, map: labelTexture((g, w, h) => {
+      g.fillStyle = '#fde047'; g.font = 'italic 900 64px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText('MIRROR', 8, h / 2 + 2);
+      g.fillStyle = '#94a3b8'; g.font = '800 30px sans-serif'; g.textAlign = 'right'; g.fillText('this is you', w - 8, h / 2 + 4);
+    }) }));
+    title.position.set(0, MH + 0.052, 0.002); this.glass.add(title);
+    // your name at the bottom of the card
     this.plateMat = new THREE.MeshBasicMaterial({ map: plateTexture('PLAYER', 'LOOKING GOOD'), transparent: true });
-    this.plate = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.115), this.plateMat); this.root.add(this.plate);
+    this.plate = new THREE.Mesh(new THREE.PlaneGeometry(MW, 0.125), this.plateMat); this.plate.position.set(0, -0.09, 0.002); this.glass.add(this.plate);
     // 3) the mirror world (flipped through the glass); main.js puts your model in it
     this.world = new THREE.Group(); this.world.matrixAutoUpdate = false; scene.add(this.world);
     // a floor round your feet in the mirror world, with a gold ring under you
@@ -145,13 +147,11 @@ export class MenuMirror {
     this.plateMat.map = plateTexture(String(name || 'PLAYER').toUpperCase(), sub); this.plateMat.needsUpdate = true;
   }
 
-  // stand it at (x, z) on the floor, facing yaw; headY = your eye height (sets how high the glass is)
+  // put the card at (x, z) facing yaw, next to the menu; headY = your eye height (sets how high the glass is)
   place(x, z, yaw, headY, you) {
-    this.y0 = Math.max(0.55, Math.min(1.05, headY * 0.5 + 0.02));   // low enough to see your boots
+    this.y0 = Math.max(0.55, Math.min(1.05, headY * 0.5 + 0.05));   // low enough to see your boots
     this.root.position.set(x, 0, z); this.root.rotation.set(0, yaw, 0);
     this.glass.position.set(0, this.y0, 0);
-    for (const leg of this.legs) { leg.scale.y = this.y0; leg.position.set(leg.userData.sx * (MW / 2 - 0.02), this.y0 / 2, -0.02); }
-    this.plate.position.set(0, this.y0 - 0.1, 0.03);
     this.root.updateMatrixWorld(true);
     // the reflection: flip the world through the glass
     const n = new THREE.Vector3(0, 0, 1).applyQuaternion(this.root.quaternion).normalize();

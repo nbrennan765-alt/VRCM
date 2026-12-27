@@ -183,14 +183,14 @@ export class Presence {
     } catch (e) { /* try again soon */ }
     this.fetching = false;
   }
-  addFriend(code) {
+  addFriend(code, name = '', pid = '') {
     code = cleanCode(code);
     const list = this.h.prefs.friends;
     if (code.length !== FRIEND_LEN) return { ok: false, reason: `Friend codes are ${FRIEND_LEN} letters/numbers` };
     if (code === this.myCode) return { ok: false, reason: 'That\'s your own code!' };
     if (list.some((f) => f.code === code)) return { ok: false, reason: 'Already your friend' };
     if (list.length >= MAX_FRIENDS) return { ok: false, reason: `You can have ${MAX_FRIENDS} friends` };
-    list.push({ code, name: '', pid: '' });
+    list.push({ code, name: String(name || '').slice(0, 16), pid: String(pid || '').slice(0, 12) });   // (1.0: a friend added in a lobby comes with their name)
     this.h.savePrefs();
     this.friendsAt = 0; this.refreshFriends();
     return { ok: true };
