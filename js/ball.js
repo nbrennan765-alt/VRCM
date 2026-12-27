@@ -15,7 +15,8 @@ const B = CONFIG.ball;
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 
 export class Ball {
-  constructor(scene) {
+  // opts.material: (1.0) share one look between several balls (players' own balls in public practice)
+  constructor(scene, opts = {}) {
     this.r = B.radius;
     this.pos = new THREE.Vector3(0, this.r, 0);
     this.vel = new THREE.Vector3();
@@ -27,9 +28,10 @@ export class Ball {
     // (a goal if it goes all the way over), 9 = it went out wide / over (side netting is NOT a goal), 0 = in play
     this.lineState = 0;
 
+    this.sharedMat = !!opts.material;
     this.mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(this.r, 32, 24),
-      new THREE.MeshStandardMaterial({ map: makeBallTexture(), roughness: 0.42, metalness: 0, envMapIntensity: 1.1 })
+      new THREE.SphereGeometry(this.r, opts.material ? 24 : 32, opts.material ? 16 : 24),
+      opts.material || new THREE.MeshStandardMaterial({ map: makeBallTexture(), roughness: 0.42, metalness: 0, envMapIntensity: 1.1 })
     );
     scene.add(this.mesh);
 
@@ -291,6 +293,14 @@ export class Ball {
       sh.material.opacity = base;
       sh.scale.setScalar(1 + h * 0.2);
     });
+  }
+
+  // (1.0) take the ball away for good (a player's own ball when they put it away or leave)
+  dispose() {
+    this.scene.remove(this.mesh); this.mesh.geometry.dispose();
+    if (!this.sharedMat) { if (this.mesh.material.map) this.mesh.material.map.dispose(); this.mesh.material.dispose(); }
+    for (const sh of this.shadows) { this.scene.remove(sh); sh.geometry.dispose(); sh.material.dispose(); }
+    this.shadows = []; if (this.shadowTex) this.shadowTex.dispose();
   }
 
   // rotate the mesh by the spin (called once per frame with the frame dt)

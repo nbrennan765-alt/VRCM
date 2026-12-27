@@ -8,6 +8,9 @@
 //     practice in a list room, and others pick it from the list.
 //   • Private room: a 4-letter code to play with friends.
 //   • Voice chat (voice.js) in every room: matches, practice, private.
+//   • (1.0) YOUR OWN BALL in public practice: everyone can spawn one ball of
+//     their own (right B). It works like the main ball (whoever touched it last
+//     moves it and sends it), and it goes when its player puts it away or leaves.
 // Peer-to-peer (see net.js): no game server. In a match the host
 // (whoever joined first) runs the score and the clock; if they
 // leave, the next player takes over.
@@ -26,6 +29,7 @@ export const MODES = { '1v1': 2, '2v2': 4, '3v3': 6 };
 export const REGIONS = { eu: 'Europe', na: 'North America' };
 export const HALF_SECONDS = 180;               // 3-minute halves, like career mode
 const POSE_HZ = 20, BALL_HZ = 20, STATE_EVERY = 0.5;
+const XB_HZ = 15, XB_IDLE_HZ = 2, XB_MAX = 12;   // (1.0) players' own balls: send rate moving / still, most balls
 const KICKOFF_SECS = 3, GOAL_SECS = 3.5, HALF_SECS = 4, END_SECS = 10, WAIT_MAX = 25;
 
 export function defaultRegion() {
@@ -55,6 +59,7 @@ export class Online {
     this.voice = h.voice || null;  // voice chat (js/voice.js) — online rooms only
     this.ear = { pos: new THREE.Vector3(), fwd: new THREE.Vector3(), up: new THREE.Vector3() };
     this.heads = new Map();
+    this.xb = new Map();          // (1.0) players' own balls in public practice: spawner's id → { ball, owner, epoch, … }
   }
 
   // ---------------- voice chat ----------------
@@ -207,6 +212,8 @@ export class Online {
     room.on('gs', (d, from) => this.onState(d, from));
     room.on('goal', (d, from) => this.onGoalReport(d, from));
     room.on('pg', (d, from) => this.onPracticeGoal(d, from));
+    room.on('xb', (d, from) => this.onXB(d, from));
+    room.on('xbx', (d, from) => { if (d && d.id === from) this.dropXB(from); });
     room.onJoin((id) => { room.send('hi', this.hello(), id); if (this.voice && this.voice.mic) room.addStream(this.voice.mic, id); });
     room.onLeave((id) => this.dropPeer(id));
     room.onStream((stream, from) => {
@@ -220,7 +227,7 @@ export class Online {
     // nobody else here yet → I own the ball
     this.ball.owner = room.self; this.ball.epoch = 1;
     this.msg = kind === 'practice' ? 'Public practice' : kind === 'private' ? `Private room ${this.code}` : `${this.mode} match`;
-    this.h.flash(kind === 'practice' ? (go && go.mine ? `Your practice is open · ${this.h.mapName(this.mapNow())}` : 'Public practice · kick about with anyone') : kind === 'private' ? `Room code: ${this.code}` : `${this.mode} match found!`, '#facc15', 3);
+    this.h.flash(kind === 'practice' ? (go && go.mine ? `Your practice is open · ${this.h.mapName(this.mapNow())} · tap B for your own ball` : 'Public practice · tap B for your own ball') : kind === 'private' ? `Room code: ${this.code}` : `${this.mode} match found!`, '#facc15', 3);
     this.h.redraw();
   }
 
@@ -247,6 +254,7 @@ export class Online {
       this.h.flash(`${this.info.get(from).name} joined`, '#93c5fd', 2);
       // the newcomer needs the ball and the game state now, not in a second
       if (this.ball.owner === this.self) this.sendBall(0, from);
+      for (const [id, X] of this.xb) if (X.owner === this.self) this.sendXB(id, X, 0, from);
       if (this.isHost() && this.gs) this.room.send('gs', this.gs, from);
     }
     this.h.redraw();
@@ -268,6 +276,10 @@ export class Online {
     if (this.voice) this.voice.removePeer(id);
     if (i) this.h.flash(`${i.name} left`, '#fca5a5', 2);
     if (this.ball.owner === id) { this.ball.owner = this.isHost() ? this.self : this.ball.owner; if (this.ball.owner === this.self) { this.ball.epoch++; this.sendBall(); } }
+    // (1.0) their own ball goes with them; a ball of mine they were moving comes back to me
+    this.dropXB(id);
+    const mine = this.xb.get(this.self);
+    if (mine && mine.owner === id) { mine.owner = this.self; mine.epoch++; this.sendXB(this.self, mine); }
     // a match with a team left empty is over
     if (this.phase === 'match' && this.gs && this.isHost() && this.gs.phase !== 'end' && this.gs.phase !== 'wait') {
       const present = [this.self, ...this.info.keys()];
@@ -444,7 +456,85 @@ export class Online {
     const name = from === this.self ? this.h.me().name : this.info.get(from)?.name || 'Someone';
     this.h.flash(`GOAL! ${name}`, '#fde047', 2.5);
     this.h.sound.cheer();
-    if (this.h.goalFx) this.h.goalFx(name, d && d.side);
+    if (this.h.goalFx && !(d && d.xb)) this.h.goalFx(name, d && d.side);   // (1.0) a goal with someone's own ball: no big show
+  }
+
+  // ---------------- (1.0) YOUR OWN BALL (public practice) ----------------
+  xbAllowed() { return this.phase === 'practice' && !!this.room; }
+  // tap B: your own ball to your feet (made the first time) — true if it's new
+  spawnMyBall(x, z) {
+    if (!this.xbAllowed()) return null;
+    let X = this.xb.get(this.self), fresh = false;
+    if (!X) { X = this.makeXB(this.self, this.h.myBallStyle ? this.h.myBallStyle() : 'classic'); fresh = true; }
+    X.ball.place(x, z);
+    X.owner = this.self; X.epoch += 2; X.goalSent = false; X.lastToucher = this.self;
+    this.sendXB(this.self, X);
+    return fresh;
+  }
+  // hold B: put your ball away
+  removeMyBall() {
+    if (!this.xb.has(this.self)) return false;
+    this.dropXB(this.self);
+    if (this.room) { this.room.send('xbx', { id: this.self }); setTimeout(() => this.room && !this.xb.has(this.self) && this.room.send('xbx', { id: this.self }), 600); }
+    return true;
+  }
+  makeXB(id, style) {
+    const X = { id, ball: this.h.newBall(style), style, owner: id, epoch: 0, sendT: 0, goalSent: false, lastToucher: id };
+    this.xb.set(id, X);
+    return X;
+  }
+  dropXB(id) { const X = this.xb.get(id); if (!X) return; X.ball.dispose(); this.xb.delete(id); }
+  clearXB() { for (const X of this.xb.values()) X.ball.dispose(); this.xb.clear(); }
+  sendXB(id, X, kick = 0, to) {
+    if (!this.room) return;
+    const b = X.ball;
+    this.room.send('xb', { id, s: X.style, o: this.self, e: X.epoch, p: [r3(b.pos.x), r3(b.pos.y), r3(b.pos.z)], v: [r3(b.vel.x), r3(b.vel.y), r3(b.vel.z)], w: [r3(b.spin.x), r3(b.spin.y), r3(b.spin.z)], k: r3(kick) }, to);
+    X.sendT = 0;
+  }
+  // your boot / head touched someone's own ball: you move it now
+  xbTouch(X, speed = 0) {
+    if (!this.xbAllowed() || !this.xb.has(X.id)) return;
+    if (X.owner !== this.self) { X.owner = this.self; X.epoch++; }
+    X.lastToucher = this.self;
+    this.sendXB(X.id, X, speed);
+  }
+  onXB(d, from) {
+    if (this.phase !== 'practice' || !d || d.o !== from || typeof d.id !== 'string' || d.id.length > 64 || !Array.isArray(d.p) || !Array.isArray(d.v) || !Array.isArray(d.w)) return;
+    if (![...d.p, ...d.v, ...d.w, d.e].every(Number.isFinite)) return;
+    let X = this.xb.get(d.id);
+    if (!X) {
+      // only a ball whose player is here (and never one of mine I just put away)
+      if (d.id === this.self || !this.info.has(d.id) || this.xb.size >= XB_MAX) return;
+      X = this.makeXB(d.id, typeof d.s === 'string' ? d.s.slice(0, 24) : 'classic');
+      X.epoch = -1;
+    }
+    const newer = d.e > X.epoch || (d.e === X.epoch && (d.o === X.owner || d.o < X.owner));
+    if (!newer) return;
+    const changed = d.o !== X.owner;
+    X.epoch = d.e; X.owner = d.o;
+    if (changed) X.lastToucher = d.o;
+    const b = X.ball, lat = 0.06;
+    v3.set(d.p[0] + d.v[0] * lat, d.p[1] + d.v[1] * lat, d.p[2] + d.v[2] * lat);
+    if (v3.y < b.r) v3.y = b.r;
+    const err = v3.distanceTo(b.pos);
+    if (err > 1.5 || changed) b.pos.copy(v3); else b.pos.lerp(v3, 0.6);
+    b.prevPos.copy(b.pos);
+    b.vel.set(d.v[0], d.v[1], d.v[2]); b.spin.set(d.w[0], d.w[1], d.w[2]);
+    if (changed && d.k > 3) this.h.sound.kick(Math.min(1, d.k / 20), b.pos);
+  }
+  xbList() { return this.xb.size ? [...this.xb.values()] : []; }
+  // every frame: send the balls I'm moving, and watch them for goals
+  xbUpdate(dt, A) {
+    for (const [id, X] of this.xb) {
+      if (X.owner !== this.self) continue;
+      const b = X.ball, moving = b.vel.lengthSq() > 0.0025 || b.pos.y > b.r + 0.01;
+      X.sendT += dt;
+      if (X.sendT >= 1 / (moving ? XB_HZ : XB_IDLE_HZ)) this.sendXB(id, X);
+      if (!A) continue;
+      const side = A.full ? b.goalSide() : arenaGoal(b, A);
+      if (side && !X.goalSent) { X.goalSent = true; this.room.send('pg', { side, xb: 1 }); this.onPracticeGoal({ side, xb: 1 }, this.self); }
+      if (!side) X.goalSent = false;
+    }
   }
 
   // ---------------- every frame ----------------
@@ -497,6 +587,7 @@ export class Online {
       }
       if (this.ball.resetT > 0) { this.ball.resetT -= dt; if (this.ball.resetT <= 0) { b.place(0, 0); this.ball.epoch++; this.sendBall(); } }
     }
+    if (this.xb.size) this.xbUpdate(dt, A);
     if (g && g.phase === 'end') {
       this.endTimer = (this.endTimer || END_SECS) - dt;
       if (this.endTimer <= 0) { const res = this.result; this.leave(true).then(() => { this.result = res; this.h.openMenu('onlineEnd'); }); }
@@ -544,6 +635,7 @@ export class Online {
     if (!this.browsing) this.closeList();
     for (const r of this.remotes.values()) r.dispose();
     this.remotes.clear(); this.info.clear();
+    this.clearXB();
     if (this.voice) { this.voice.clear(); this.voice.stopMic(); }   // mic is only on while you're in a room
     const was = this.phase;
     this.phase = 'off'; this.gs = null; this.msg = ''; this.code = null; this.go = null; this.seenPhase = null; this.seenTeams = '';

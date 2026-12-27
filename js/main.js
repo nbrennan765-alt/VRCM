@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CONFIG, inOwnBox } from './config.js';
 import { buildWorld, disposeWorld, mapAvailable, MAPS, mirrorOnly } from './world.js';
-import { Ball, BALLS } from './ball.js';
+import { Ball, BALLS, ballById, makeBallTexture } from './ball.js';
 import { Foot, footTarget, yawQuat } from './feet.js';
 import { XRInput, BTN } from './input.js';
 import { Locomotion } from './locomotion.js';
@@ -471,6 +471,9 @@ var online = new Online({
   },
   mapName: (id) => (id === 'practice' || id === 'arena:practice' ? 'Practice Cage' : mapLabel(id)),
   goalInfo: () => world.arena || { hx: L / 2, hz: W / 2, gw: CONFIG.goal.width, gh: CONFIG.goal.height, full: true },
+  // (1.0) players' own balls in public practice (one each)
+  newBall: (style) => { const b = new Ball(scene, { material: xbMaterial(style) }); b.setLights(world.ballLights); b.sync(); return b; },
+  myBallStyle: () => ballStyleNow(),
   goalFx: (name, side) => { if (!world.arena) { goalFx(side || 0); world.screen.show('GOAL!', String(name).toUpperCase().slice(0, 14)); } else sound.goal(false); },
   setPlayer: (x, z, yaw) => { loco.stop(); setPlayer(x, z, yaw); },
   shiftPlayer: (dx, dz) => { rig.position.x += dx; rig.position.z += dz; },
@@ -907,6 +910,7 @@ function frame(dt, cam = camera, draw = true) {
   }
   ball.spinMesh(dt);
   ball.sync();
+  if (online.xb.size) for (const X of online.xb.values()) { X.ball.spinMesh(dt); X.ball.sync(); }   // (1.0) players' own balls
   feet.left.sync(); feet.right.sync();
   legs.visible = G.mode !== 'menu';
   if (G.mode !== 'menu') {
@@ -2045,7 +2049,11 @@ function stepVR(dt) {
     G.bHold = 0; G.bToggled = false;
   }
   // --- RIGHT B: tap = ball to your feet (free play) ---
-  if (Rh.pressed(BTN.B) && !menu.isOpen && !G.match) ballToFeet();
+  // (1.0) in a public practice: tap = YOUR OWN ball to your feet (the first tap makes it), hold = put it away
+  if (online.phase === 'practice' && online.room) {
+    if (Rh.down(BTN.B) && !menu.isOpen) { G.rbHold = (G.rbHold || 0) + dt; if (G.rbHold >= 0.8 && !G.rbDone) { G.rbDone = true; myBallAway(); } }
+    else { if (Rh.released(BTN.B) && !G.rbDone && !menu.isOpen && (G.rbHold || 0) > 0) myBallToFeet(); G.rbHold = 0; G.rbDone = false; }
+  } else if (Rh.pressed(BTN.B) && !menu.isOpen && !G.match) ballToFeet();
 
   const isKeeper = CONFIG.role === 'keeper';
   const inBox = inOwnBox(headWorld.x, headWorld.z);
@@ -2265,7 +2273,7 @@ function stepDesktop(dt) {
     feet[side].setTarget(tgt, yawQuat(desk.yaw, qTmp), dt, false);
   }
 
-  if (ev.reset && !G.match) ballToFeet();
+  if (ev.reset && !G.match) { if (online.phase === 'practice' && online.room) myBallToFeet(); else ballToFeet(); }
   if (G.hurt && G.match && (ev.call || ev.reset)) hurtChoice(!!ev.call);   // (0.8) hurt: C = come off, R = play on
   else if (ev.call && G.match) G.match.callForBall();
   else if (ev.call && (G.room || G.ceremony || G.tunnel || G.medical)) sceneAction();
@@ -2336,6 +2344,7 @@ function physics(dt, withFeet) {
     if (world.arena) { if (arenaCollide(ball, world.arena)) sound.post(ball.pos); }
     else { ball.collideNets(); boards(); }
   }
+  if (online.xb.size) extraBalls(dt, withFeet);   // (1.0) players' own balls (public practice)
   // (0.8) the ball thuds when it lands on the grass (harder landing = louder)
   if (ball.thud) { if (ball.thud > 0.9 && G.time - (G.bounceSndT || -9) > 0.06) { G.bounceSndT = G.time; sound.bounce(ball.thud, ball.pos); } ball.thud = 0; }
   if (gloves.held) gloves.carry(ball);
@@ -2369,30 +2378,35 @@ function bodyCollide() {
 const headPos = new THREE.Vector3(), hn = new THREE.Vector3();
 function headCollide() {
   if (G.mode === 'menu') return;
-  headPos.copy(headWorld); headPos.y -= 0.05;
-  hn.subVectors(ball.pos, headPos);
-  const d = hn.length(), min = CONFIG.feet.headRadius + ball.r;
-  if (d >= min || d < 1e-5) return;
-  hn.divideScalar(d);
-  ball.pos.copy(headPos).addScaledVector(hn, min + 0.001);
-  const vn = (ball.vel.x - G.headVel.x) * hn.x + (ball.vel.y - G.headVel.y) * hn.y + (ball.vel.z - G.headVel.z) * hn.z;
-  if (vn < 0) {
-    ball.vel.addScaledVector(hn, -1.55 * vn);
-    // a nod of the head adds power
-    ball.vel.addScaledVector(G.headVel, 0.6);
+  const s = headHit(ball);
+  if (s > 0) {
     ball.lastTouch = G.time;
     if (G.match) G.match.userTouch(G.time);
     if (online.active) online.localTouch(ball.vel.length());
-    if (-vn > 3) { G.lastKick = ball.vel.length(); sound.kick(0.5, ball.pos); }
+    if (s > 3) { G.lastKick = ball.vel.length(); sound.kick(0.5, ball.pos); }
   }
+}
+// the ball b bounces off your head: returns the hit speed (0 = no hit)
+function headHit(b) {
+  headPos.copy(headWorld); headPos.y -= 0.05;
+  hn.subVectors(b.pos, headPos);
+  const d = hn.length(), min = CONFIG.feet.headRadius + b.r;
+  if (d >= min || d < 1e-5) return 0;
+  hn.divideScalar(d);
+  b.pos.copy(headPos).addScaledVector(hn, min + 0.001);
+  const vn = (b.vel.x - G.headVel.x) * hn.x + (b.vel.y - G.headVel.y) * hn.y + (b.vel.z - G.headVel.z) * hn.z;
+  if (vn >= 0) return 0;
+  b.vel.addScaledVector(hn, -1.55 * vn);
+  b.vel.addScaledVector(G.headVel, 0.6);   // a nod of the head adds power
+  return -vn;
 }
 
 // advertising boards (or the training-ground fence) stop the ball
-function boards() {
-  const wl = world.walls, bx = wl.x, bz = wl.z, p = ball.pos, vl = ball.vel;
+function boards(b = ball) {
+  const wl = world.walls, bx = wl.x, bz = wl.z, p = b.pos, vl = b.vel;
   if (p.y > wl.h) return;
-  if (Math.abs(p.x) > bx - ball.r) { p.x = Math.sign(p.x) * (bx - ball.r); vl.x *= -0.35; }
-  if (Math.abs(p.z) > bz - ball.r) { p.z = Math.sign(p.z) * (bz - ball.r); vl.z *= -0.35; }
+  if (Math.abs(p.x) > bx - b.r) { p.x = Math.sign(p.x) * (bx - b.r); vl.x *= -0.35; }
+  if (Math.abs(p.z) > bz - b.r) { p.z = Math.sign(p.z) * (bz - b.r); vl.z *= -0.35; }
 }
 
 function rules(dt) {
@@ -2429,6 +2443,80 @@ function ballToFeet() {
   const fx = -Math.sin(G.bodyYaw), fz = -Math.cos(G.bodyYaw);
   ball.place(THREE.MathUtils.clamp(headWorld.x + fx * 0.8, -L / 2 + 0.5, L / 2 - 0.5),
     THREE.MathUtils.clamp(headWorld.z + fz * 0.8, -W / 2 + 0.5, W / 2 - 0.5));
+}
+
+// (1.0) YOUR OWN BALL in public practice: tap right B = your ball to your feet (the first tap makes it),
+// hold right B = put it away. Everyone in the practice can have one each.
+const XB_MATS = new Map();
+function xbMaterial(style) {
+  const id = typeof style === 'string' ? style : 'classic';
+  if (!XB_MATS.has(id)) {
+    const b = id === 'orange' ? { base: '#f97316', panel: '#1c1c1c', seam: '#7c2d12' } : ballById(id);
+    XB_MATS.set(id, new THREE.MeshStandardMaterial({ map: makeBallTexture(b.base, b.panel, b.seam, b.accent, b.pattern, b.blades), roughness: 0.42, metalness: 0, envMapIntensity: 1.1 }));
+  }
+  return XB_MATS.get(id);
+}
+function myBallToFeet() {
+  rig.updateMatrixWorld(true);
+  camera.getWorldPosition(headWorld);
+  const fx = -Math.sin(G.bodyYaw), fz = -Math.cos(G.bodyYaw);
+  const fresh = online.spawnMyBall(THREE.MathUtils.clamp(headWorld.x + fx * 0.8, -L / 2 + 0.5, L / 2 - 0.5),
+    THREE.MathUtils.clamp(headWorld.z + fz * 0.8, -W / 2 + 0.5, W / 2 - 0.5));
+  if (fresh) flash(G.mode === 'vr' ? 'Your own ball! · tap B = bring it back · hold B = put it away' : 'Your own ball! · R = bring it back', '#4ade80', 3.5);
+  G.noKickT = Math.max(G.noKickT || 0, 0.15);
+}
+function myBallAway() { if (online.removeMyBall()) flash('Ball put away', '#93c5fd', 1.5); }
+// the extra balls: same physics as the main ball. Balls near you can touch your boots and head;
+// a far-away ball someone else is moving only needs a rough guess (they send where it really is)
+const XB_STEPS_FAR = 2;
+function extraBalls(dt, withFeet) {
+  const list = online.xbList();
+  if (!list.length) return;
+  const n = CONFIG.substeps;
+  for (const X of list) {
+    const b = X.ball;
+    const near = Math.hypot(b.pos.x - headWorld.x, b.pos.z - headWorld.z) < 2.6 && b.pos.y < 3.2;
+    const still = b.vel.lengthSq() < 1e-6 && b.pos.y <= b.r + 0.001;
+    if (still && !near) continue;
+    const steps = near || X.owner === online.self ? n : XB_STEPS_FAR, h = dt / steps;
+    const feetOn = withFeet && near && G.mode !== 'menu';
+    for (let i = 1; i <= steps; i++) {
+      b.step(h);
+      if (feetOn) {
+        for (const side of ['left', 'right']) {
+          const f = feet[side];
+          if (!f.visible || f.ghostT > 0) continue;
+          const sp = f.collide(b, i / steps, rigVel);
+          if (sp > 0) xbTouched(X, sp);
+        }
+        const hs = headHit(b);
+        if (hs > 0) { xbTouched(X, hs); if (hs > 3) sound.kick(0.5, b.pos); }
+      }
+      for (const c of world.colliders) if (b.collideCapsule(c, c.bounce ?? 0.6) && !c.soft && near) sound.post(b.pos);
+      if (world.arena) { if (arenaCollide(b, world.arena) && near) sound.post(b.pos); }
+      else { b.collideNets(); boards(b); }
+    }
+    if (b.thud) { if (b.thud > 0.9 && Math.hypot(b.pos.x - headWorld.x, b.pos.z - headWorld.z) < 25) sound.bounce(b.thud, b.pos); b.thud = 0; }
+  }
+  // balls bump into each other (yours, everyone's and the main ball)
+  const all = [ball, ...list.map((X) => X.ball)], R2 = (2 * ball.r) ** 2;
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const a = all[i], c = all[j];
+    if (i === 0 && gloves.held) continue;
+    const dx = c.pos.x - a.pos.x, dy = c.pos.y - a.pos.y, dz = c.pos.z - a.pos.z, d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 >= R2 || d2 < 1e-10) continue;
+    const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, nz = dz / d, push = (2 * ball.r - d) / 2 + 0.0005;
+    a.pos.x -= nx * push; a.pos.y -= ny * push; a.pos.z -= nz * push; c.pos.x += nx * push; c.pos.y += ny * push; c.pos.z += nz * push;
+    if (a.pos.y < a.r) a.pos.y = a.r; if (c.pos.y < c.r) c.pos.y = c.r;
+    const vn = (c.vel.x - a.vel.x) * nx + (c.vel.y - a.vel.y) * ny + (c.vel.z - a.vel.z) * nz;
+    if (vn >= 0) continue;
+    const j2 = -0.85 * vn;   // equal balls: swap most of the head-on speed (e = 0.7)
+    a.vel.x -= nx * j2; a.vel.y -= ny * j2; a.vel.z -= nz * j2; c.vel.x += nx * j2; c.vel.y += ny * j2; c.vel.z += nz * j2;
+  }
+}
+function xbTouched(X, speed) {
+  online.xbTouch(X, X.ball.vel.length());
+  if (speed > 0.5 && G.time - (G.touchSndT || -9) > 0.09) { G.touchSndT = G.time; sound.kick(Math.min(1, speed / 20), X.ball.pos); }
 }
 
 // keeper training: a shot from the edge of the box at your goal
