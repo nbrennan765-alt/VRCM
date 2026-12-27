@@ -1293,7 +1293,25 @@ function dayLights(g) {
   const sun = new THREE.DirectionalLight(0xfff4e0, 2.3); sun.position.set(-40, 70, 30); g.add(sun);
 }
 
+// (1.0) no more line in the sky: the left and right edges of a sky picture meet at the back of the sky
+// dome, and if they don't match you see a hard line. This blends the right edge into the left edge so
+// every sky wraps round without a join.
+function seamless(src) {
+  const W = src.width, H = src.height, S = Math.round(W * 0.1), W2 = W - S;
+  const out = document.createElement('canvas'); out.width = W2; out.height = H;
+  const g = out.getContext('2d');
+  g.drawImage(src, 0, 0, W2, H, 0, 0, W2, H);
+  const strip = document.createElement('canvas'); strip.width = S; strip.height = H;
+  const sg = strip.getContext('2d');
+  sg.drawImage(src, W2, 0, S, H, 0, 0, S, H);
+  sg.globalCompositeOperation = 'destination-in';
+  const fade = sg.createLinearGradient(0, 0, S, 0); fade.addColorStop(0, 'rgba(0,0,0,1)'); fade.addColorStop(1, 'rgba(0,0,0,0)');
+  sg.fillStyle = fade; sg.fillRect(0, 0, S, H);
+  g.drawImage(strip, 0, 0);
+  return out;
+}
 function skyDome(tex) {
+  if (tex && tex.image && tex.image.getContext && !tex.userData.seamless) { tex.image = seamless(tex.image); tex.userData.seamless = true; tex.needsUpdate = true; }
   const sky = new THREE.Mesh(new THREE.SphereGeometry(390, 24, 12),
     new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false }));
   sky.renderOrder = -1;
@@ -1703,7 +1721,13 @@ function buildPitch(group, o) {
   for (let i = 1; i < stripes; i += 2) g.fillRect((cv.width / stripes) * i, 0, cv.width / stripes + 1, cv.height);
   // (0.8) cross-mowing: faint bands the other way too, so the pitch gets a soft chequered look
   const across = 10;
-  for (let i = 0; i < across; i++) { g.fillStyle = i % 2 ? 'rgba(255,255,230,0.035)' : 'rgba(0,20,0,0.045)'; g.fillRect(0, (cv.height / across) * i, cv.width, cv.height / across + 1); }
+  // (1.0: soft edges — the hard edge in the middle of the pitch looked like a line on the grass)
+  for (let i = 0; i < across; i++) {
+    const y0 = (cv.height / across) * i, h = cv.height / across, col = i % 2 ? '255,255,230,0.035' : '0,20,0,0.045';
+    const bg = g.createLinearGradient(0, y0, 0, y0 + h);
+    bg.addColorStop(0, `rgba(${col.replace(/,[^,]+$/, ',0')})`); bg.addColorStop(0.3, `rgba(${col})`); bg.addColorStop(0.7, `rgba(${col})`); bg.addColorStop(1, `rgba(${col.replace(/,[^,]+$/, ',0')})`);
+    g.fillStyle = bg; g.fillRect(0, y0, cv.width, h);
+  }
   // soft mower lines where the stripes meet
   g.fillStyle = 'rgba(0,0,0,0.05)';
   for (let i = 1; i < stripes; i++) g.fillRect((cv.width / stripes) * i - 1, 0, 2, cv.height);
