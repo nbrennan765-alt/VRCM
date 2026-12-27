@@ -46,7 +46,10 @@ function nameTag(text, sub, col, hide = false, ovr = 0, pick = null) {
   const sy = badge ? 164 : 102;
   g.strokeText(sub, 256, sy); g.fillStyle = col; g.fillText(sub, 256, sy);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, transparent: true }));
+  // (1.0) depthWrite off: the see-through parts of the tag used to hide whatever was drawn after it
+  // (the goal net behind a keeper looked like a box round their name)
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, depthWrite: false, transparent: true, alphaTest: 0.02 }));
+  s.renderOrder = 20;   // (drawn after the nets and other see-through things, so they never cover it oddly)
   s.scale.set(0.8, 0.8 * c.height / 512, 1);
   s.userData.lift = badge ? 0.07 : 0;   // (a taller tag sits a little higher)
   return s;
@@ -62,8 +65,8 @@ function talkIcon() {
   g.beginPath(); g.arc(34, 32, 9, -0.9, 0.9); g.stroke();
   g.beginPath(); g.arc(34, 32, 17, -0.9, 0.9); g.stroke();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, transparent: true }));
-  sp.scale.set(0.16, 0.16, 1); sp.visible = false;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, depthWrite: false, transparent: true, alphaTest: 0.02 }));
+  sp.scale.set(0.16, 0.16, 1); sp.visible = false; sp.renderOrder = 20;
   return sp;
 }
 

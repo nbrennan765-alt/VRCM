@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 1.0',
     items: [
+      'FIXED: the box round players\' names (you saw it most behind a keeper in goal) · the crowd and net behind a name don\'t disappear any more',
       'FIXED: the ball bouncing when you dribble · it stays on the grass now, even with your boot low · flicks and keepy-ups still work',
       'CAREER IS HARDER: upgrade points now only come from +1 a goal · +1 an assist · a clean sheet (+3 for defenders, +5 for goalkeepers) · no more points just for playing or winning',
       'SMOOTHER ONLINE: when someone shoots, the ball now leaves their boot when you see them kick it (no more jumping ball) · other players move more smoothly · you hear their kicks at the right time',
