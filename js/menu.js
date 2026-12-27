@@ -517,7 +517,8 @@ export class Menu {
       if (st.badge === 'owner') drawBadge(g, 'owner', x + w - 18, y + 39, 34, 'right');   // (0.7) the red OWNER badge
       else if (st.badge) { g.font = '700 18px sans-serif'; drawBadge(g, st.badge, x + 20 + g.measureText(idTxt).width + 10, y + 56, 22); }
       g.restore();
-      if (st.badge !== 'owner') text(`🪙 ${st.coins}`, x + w - 20, y + 40, 28, '#facc15', 'right', '900');
+      if (st.badge === 'owner') text(`🪙 ${st.coins}`, x + w - 20, y + 62, 18, '#facc15', 'right', '900');   // (1.0) the owner sees his coins too
+      else text(`🪙 ${st.coins}`, x + w - 20, y + 40, 28, '#facc15', 'right', '900');
     };
     // a sideways row of cards: swipe it (hold the trigger and drag) or push the thumbstick left/right
     const carousel = (key, x, y, w, h, n, cardW, gap, card) => {
@@ -726,7 +727,8 @@ export class Menu {
           const nameW = w - 30 - bw - (nx - x - 4);
           if (p.badge) {   // (0.7) their badge instead of the ID
             const bdw = badgeWidth(g, p.badge, 20);
-            textFit(`${p.name}${p.me ? ' (you)' : ''}${p.host ? ' · host' : ''}`, nx, y + 21, nameW - bdw - 8, 21, '#fff', 'left', '800');
+            textFit(`${p.name}${p.me ? ' (you)' : ''}`, nx, y + 14, nameW - bdw - 8, 19, '#fff', 'left', '800');
+            text(`${p.pid || ''}${p.host ? ' · host' : ''}`, nx, y + 32, 13, '#93c5fd', 'left', '700');   // (1.0) the ID shows with a badge too
             drawBadge(g, p.badge, nx + nameW - 6, y + 21, 20, 'right');
           } else {
             textFit(`${p.name}${p.me ? ' (you)' : ''}`, nx, y + 21, nameW - 70, 21, '#fff', 'left', '800');
@@ -848,7 +850,7 @@ export class Menu {
         const x = 56 + (i >= 6 ? 472 : 0), y = 264 + (i % 6) * 54;
         g.fillStyle = p.talking ? 'rgba(74,222,128,0.28)' : 'rgba(255,255,255,0.08)'; round(g, x, y, 440, 48, 12); g.fill();
         if (p.talking) { g.fillStyle = '#4ade80'; g.beginPath(); g.arc(x + 20, y + 24, 8, 0, Math.PI * 2); g.fill(); }
-        if (p.badge) { const bw = badgeWidth(g, p.badge, 20); textFit(p.name, x + 38, y + 25, 196 - bw, 22, '#fff', 'left', '800'); drawBadge(g, p.badge, x + 240, y + 25, 20, 'right'); }
+        if (p.badge) { const bw = badgeWidth(g, p.badge, 20); textFit(p.name, x + 38, y + 17, 196 - bw, 19, '#fff', 'left', '800'); text(p.pid || '', x + 38, y + 36, 13, '#93c5fd', 'left', '700'); drawBadge(g, p.badge, x + 240, y + 25, 20, 'right'); }
         else { textFit(p.name, x + 38, y + 25, 140, 22, '#fff', 'left', '800'); text(p.pid || '', x + 238, y + 25, 15, '#93c5fd', 'right', '700'); }
         btn(p.muted ? 'Muted' : 'Mute', x + 246, y + 5, 90, 38, () => A.toggleMute(p.key), { selected: p.muted, size: 18 });
         btn('Report', x + 342, y + 5, 92, 38, () => { this.reportFor = { key: p.key, name: p.name, pid: p.pid }; this.reportDone = null; this.go('report'); }, { size: 18 });   // (0.8)
@@ -1840,6 +1842,7 @@ export class Menu {
         // (0.7) your badge, and a button to turn it off and on
         g.save(); if (!st.badgeOn) g.globalAlpha = 0.35; const bw = drawBadge(g, st.badge, CW - 60, 108, 30, 'right'); g.restore();
         btn(st.badgeOn ? 'Badge: On' : 'Badge: Off', CW - 60 - bw - 14 - 140, 86, 140, 44, () => A.toggleBadge(), { selected: st.badgeOn, size: 20 });
+        if (st.owner) btn('Change badge', CW - 60 - bw - 14 - 140 - 12 - 170, 86, 170, 44, () => A.pickBadge(), { size: 20 });   // (1.0) owner: wear any badge
       }
       text(st.playerId || st.owner ? '' : 'Getting your ID… (needs internet)', CW - 60, 104, 17, '#93c5fd', 'right', '400');
       // secret owner entrance: tap the Player ID 5 times quickly (no button, so nobody else knows)
@@ -1956,7 +1959,7 @@ export class Menu {
     card(0, 372, W, 120);
     text('COINS', 24, 398, 14, '#94a3b8', 'left', '900');
     g.fillStyle = '#facc15'; g.beginPath(); g.arc(38, 432, 14, 0, Math.PI * 2); g.fill(); g.fillStyle = '#a16207'; g.font = '900 15px sans-serif'; g.textAlign = 'center'; g.fillText('C', 38, 433);
-    fit(st.owner ? '∞' : String(st.coins), 60, 432, 140, 32, '#facc15', 'left', '900');
+    fit(String(st.coins), 60, 432, 140, 32, '#facc15', 'left', '900');
     const bd = st.bootDesign && st.shopBoots.find((b) => b.id === st.bootDesign);
     const bootCol = (BOOT_COLOURS[st.boot] || BOOT_COLOURS[0])[1];
     drawBootIcon(g, bd || { upper: bootCol, panel: 0x0f172a, accent: 0xffffff, plate: 0x111827 }, W - 150, 420, 116);

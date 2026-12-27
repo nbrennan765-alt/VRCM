@@ -130,6 +130,24 @@ export function disposeWorld(scene, world) {
 // ============================================================
 // MAP 1 — Night stadium
 // ============================================================
+// (1.0) the underside of a stadium roof: steel beams and panels, lit by the floodlights (it used to be a
+// black band). The texture repeats round the bowl; v goes from the back of the roof (0) to the front edge (1).
+let ROOF_TEX = null;
+function roofTexture() {
+  if (ROOF_TEX) return ROOF_TEX;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#2a2f3a'); gr.addColorStop(0.7, '#4a5160'); gr.addColorStop(1, '#6b7282');
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  g.fillStyle = 'rgba(0,0,0,0.22)'; for (let y = 0; y < 256; y += 32) g.fillRect(0, y, 256, 3);     // panel seams
+  g.fillStyle = '#8a92a3'; g.fillRect(0, 0, 10, 256); g.fillRect(128, 0, 6, 256);                 // main beams
+  g.strokeStyle = 'rgba(160,168,185,0.75)'; g.lineWidth = 3;                                       // cross bracing
+  for (let y = 0; y < 256; y += 64) { g.beginPath(); g.moveTo(10, y); g.lineTo(128, y + 64); g.moveTo(128, y); g.lineTo(10, y + 64); g.moveTo(134, y); g.lineTo(256, y + 64); g.moveTo(256, y); g.lineTo(134, y + 64); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
+  ROOF_TEX = t;
+  return t;
+}
+function roofMaterial() { const t = roofTexture(); return new THREE.MeshLambertMaterial({ map: t, emissiveMap: t, emissive: 0x4a4f5a, side: THREE.DoubleSide }); }
+
 function stadium(scene, ctx) {
   const g = ctx.group;
   scene.background = new THREE.Color(0x070b16);
@@ -145,14 +163,13 @@ function stadium(scene, ctx) {
   // ball shadows: one from each corner of the floodlight ring
   ctx.ballLights = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => ({ pos: new THREE.Vector3(sx * (L / 2 + 20), 30, sz * (W / 2 + 20)) })));
   const dark = new THREE.MeshLambertMaterial({ color: 0x15171d, side: THREE.DoubleSide });
-  const roof = new THREE.MeshLambertMaterial({ color: 0x2b2f38, side: THREE.DoubleSide });
   g.add(loft(bowl, [[0, 0], [0, 1.6]], dark));
   crowdTiers(g, ctx, bowl, 0.3, 1.6, 16, 10, 18);
   g.add(loft(bowl, [[16, 10], [16, 13], [17.5, 13]], concrete));
   g.add(loft(bowl, [[16.2, 11.2], [16.2, 12.6]], new THREE.MeshBasicMaterial({ color: 0x0a0d16, side: THREE.DoubleSide })));
   crowdTiers(g, ctx, bowl, 17.5, 13, 31, 25, 15);
   g.add(loft(bowl, [[31, 25], [31, 29]], dark));
-  g.add(loft(bowl, [[31.5, 29], [12, 31.5]], roof));
+  g.add(loft(bowl, [[31.5, 29], [12, 31.5]], roofMaterial(), 14));   // (1.0) steel roof, lit
   g.add(loft(bowl, [[12, 31.5], [12, 30.2]], dark));
   floodlights(g, bowl, 11.6, 29.6);
   beams(g, bowl, 11.6, 29.6);
@@ -394,7 +411,6 @@ function starter(scene, ctx) {
   const bowl = { A: L / 2 + 12, B: W / 2 + 12, N: 6 };
   const dark = new THREE.MeshLambertMaterial({ color: 0x15171d, side: THREE.DoubleSide });
   const concrete = new THREE.MeshLambertMaterial({ color: 0x3a3e47, side: THREE.DoubleSide });
-  const roof = new THREE.MeshLambertMaterial({ color: 0x2b2f38, side: THREE.DoubleSide });
   g.add(loft(bowl, [[0, 0], [0, 1.6]], dark));
   // empty blue seats (just a handful of coaches and staff watching)
   const seats = { fill: 0.28, seat: '#1d4ed8', floor: 0x1e2433 }; // a small crowd watching training
@@ -403,7 +419,7 @@ function starter(scene, ctx) {
   g.add(loft(bowl, [[16, 10], [16, 13], [17.5, 13]], concrete));
   crowdTiers(g, ctx, bowl, 17.5, 13, 31, 25, 15, seats);
   g.add(loft(bowl, [[31, 25], [31, 29]], dark));
-  g.add(loft(bowl, [[31.5, 29], [12, 31.5]], roof));
+  g.add(loft(bowl, [[31.5, 29], [12, 31.5]], roofMaterial(), 14));   // (1.0) steel roof, lit
   g.add(loft(bowl, [[12, 31.5], [12, 30.2]], dark));
   floodlights(g, bowl, 11.6, 29.6);
   beams(g, bowl, 11.6, 29.6);
@@ -655,8 +671,8 @@ function cage(scene, ctx, A) {
     cg.strokeRect(x0, Z(-box), depth * S, 2 * box * S);
     cg.beginPath(); cg.arc(X(sd * (hx - depth * 0.7)), Z(0), 0.12 * S, 0, Math.PI * 2); cg.fill();
   }
-  const pt = canvasTex(c); pt.anisotropy = 8;
-  const pitch = new THREE.Mesh(new THREE.PlaneGeometry(PL, PW), new THREE.MeshLambertMaterial({ map: pt }));
+  const pt = canvasTex(c); pt.anisotropy = 16;
+  const pitch = new THREE.Mesh(new THREE.PlaneGeometry(PL, PW), grassMaterial(pt, { stripeW: PL / n, x0: -PL / 2 }));   // (1.0) proper grass
   pitch.rotation.x = -Math.PI / 2; g.add(pitch);
   // boards: dark with a glowing VRCM strip, all the way round (gaps for the goal mouths)
   const { c: bc, g: bg } = hi(1024, 64);
@@ -1305,6 +1321,20 @@ function nightSky(festive = false) {
     const col = b > 0.97 ? 'rgba(255,214,170,A)' : b > 0.94 ? 'rgba(180,205,255,A)' : 'rgba(255,255,255,A)';
     star(x, y, 0.5 + Math.pow(Math.random(), 3) * 1.4, 0.25 + Math.random() * 0.6, col);
   }
+  // (1.0) a layer of night clouds low in the sky, lit from below by the stadium lights
+  if (!festive) {
+    for (let i = 0; i < 420; i++) {
+      const x = Math.random() * W2, y = H2 * (0.18 + Math.pow(Math.random(), 0.6) * 0.31), r = 26 + Math.random() * 80, lit = (y / H2 - 0.18) / 0.31;
+      for (const dx of [0, W2, -W2]) {
+        const rg = g.createRadialGradient(x + dx, y, 0, x + dx, y, r);
+        rg.addColorStop(0, `rgba(${40 + lit * 40 + Math.random() * 16 | 0},${54 + lit * 40 + Math.random() * 16 | 0},${88 + lit * 34 + Math.random() * 20 | 0},${0.3 + Math.random() * 0.28})`); rg.addColorStop(1, 'rgba(20,30,55,0)');
+        g.fillStyle = rg; g.fillRect(x + dx - r, y - r * 0.6, r * 2, r * 1.2);
+      }
+    }
+    // the warm glow of the floodlights on the underside of the clouds
+    const glow = g.createLinearGradient(0, H2 * 0.38, 0, H2 * 0.5); glow.addColorStop(0, 'rgba(255,220,170,0)'); glow.addColorStop(1, 'rgba(255,214,160,0.10)');
+    g.fillStyle = glow; g.fillRect(0, H2 * 0.38, W2, H2 * 0.12);
+  }
   // a few bright ones with a soft glow
   for (let i = 0; i < 26; i++) {
     const x = Math.random() * W2, y = Math.random() * H2 * 0.4, rg = g.createRadialGradient(x, y, 0, x, y, 7);
@@ -1315,20 +1345,35 @@ function nightSky(festive = false) {
   return t;
 }
 function daySky() {
-  const { c, g } = hi(1024, 512);
-  const grd = g.createLinearGradient(0, 0, 0, 512);
-  grd.addColorStop(0, '#2f7fd6'); grd.addColorStop(0.35, '#5ea9e8'); grd.addColorStop(0.5, '#cfe6fb'); grd.addColorStop(1, '#9fc6e8');
-  g.fillStyle = grd; g.fillRect(0, 0, 1024, 512);
-  for (let i = 0; i < 30; i++) {
-    const x = Math.random() * 1024, y = 90 + Math.random() * 140, s = 14 + Math.random() * 26;
-    for (let j = 0; j < 8; j++) {
-      const bx = x + (Math.random() - 0.5) * s * 2.6, by = y + (Math.random() - 0.5) * s * 0.5, r = s * (0.4 + Math.random() * 0.5);
-      const rg = g.createRadialGradient(bx, by, 0, bx, by, r);
-      rg.addColorStop(0, 'rgba(255,255,255,0.85)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = rg; g.beginPath(); g.arc(bx, by, r, 0, Math.PI * 2); g.fill();
+  // (1.0) a proper sky: deep blue up high, hazy near the horizon, and fluffy clouds that are bright on
+  // top and soft grey underneath (several puffs each, so they look round)
+  const W2 = 2048, H2 = 1024, { c, g } = hi(W2, H2);
+  const grd = g.createLinearGradient(0, 0, 0, H2);
+  grd.addColorStop(0, '#1f63c4'); grd.addColorStop(0.28, '#3f8ae0'); grd.addColorStop(0.44, '#8cc0f0'); grd.addColorStop(0.5, '#d9ecfb'); grd.addColorStop(1, '#a9cbe8');
+  g.fillStyle = grd; g.fillRect(0, 0, W2, H2);
+  let seed = 4242; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const puff = (x, y, r, top, bot) => {
+    for (const dx of [0, W2, -W2]) {
+      const rg = g.createRadialGradient(x + dx, y - r * 0.25, r * 0.1, x + dx, y, r);
+      rg.addColorStop(0, top); rg.addColorStop(0.65, bot); rg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = rg; g.beginPath(); g.arc(x + dx, y, r, 0, Math.PI * 2); g.fill();
     }
+  };
+  for (let i = 0; i < 34; i++) {
+    const cx = rnd() * W2, cy = H2 * (0.2 + rnd() * 0.24), s = 26 + rnd() * 46 * (cy / H2 + 0.4);
+    // grey bottoms first, then bright tops
+    for (let j = 0; j < 10; j++) puff(cx + (rnd() - 0.5) * s * 3.2, cy + s * 0.25 + (rnd() - 0.5) * s * 0.3, s * (0.5 + rnd() * 0.5), 'rgba(214,224,238,0.85)', 'rgba(196,208,226,0.5)');
+    for (let j = 0; j < 12; j++) puff(cx + (rnd() - 0.5) * s * 2.6, cy - s * 0.1 + (rnd() - 0.5) * s * 0.5, s * (0.4 + rnd() * 0.5), 'rgba(255,255,255,0.95)', 'rgba(250,252,255,0.55)');
   }
-  return canvasTex(c);
+  // thin high streaks
+  for (let i = 0; i < 18; i++) {
+    const x = rnd() * W2, y = H2 * (0.06 + rnd() * 0.16), w = 120 + rnd() * 260;
+    g.save(); g.translate(x, y); g.rotate((rnd() - 0.5) * 0.3); g.scale(1, 0.08);
+    const rg = g.createRadialGradient(0, 0, 0, 0, 0, w); rg.addColorStop(0, 'rgba(255,255,255,0.28)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rg; g.beginPath(); g.arc(0, 0, w, 0, Math.PI * 2); g.fill(); g.restore();
+  }
+  const t = canvasTex(c); t.anisotropy = 4;
+  return t;
 }
 // ---------- 0.8: SPRITE BATCHING (the frame-rate fix) ----------
 // Every Sprite is its own draw call: the big stadiums had up to 270 of them (floodlight glows, flares,
@@ -1580,6 +1625,69 @@ function medicalRoom(scene, ctx, venue) {
 function canvasTex(c) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
 
 // Pitch: mowing stripes with grain + crisp lines. opts: c1, c2, apron, apronSize, frost
+// (1.0) PROPER GRASS: one material instead of the old see-through blade layer (that layer cost frame
+// rate). The big pitch picture is multiplied by a fine "grass blades" texture at two sizes (so you don't
+// see it repeat), and the mowing stripes catch the light differently depending on where you stand —
+// like a real pitch on TV: walk round and the light/dark stripes swap.
+let GRASS_DETAIL = null;
+function grassDetail() {
+  if (GRASS_DETAIL) return GRASS_DETAIL;
+  const N = 512, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, N, N);
+  let seed = 1234567; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // soft clumps (some patches a bit thicker / darker)
+  for (let i = 0; i < 90; i++) {
+    const x = rnd() * N, y = rnd() * N, r = 12 + rnd() * 34, dark = rnd() < 0.5;
+    for (const [dx, dy] of [[0, 0], [N, 0], [-N, 0], [0, N], [0, -N]]) {
+      const rg = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
+      rg.addColorStop(0, dark ? 'rgba(70,70,70,0.22)' : 'rgba(190,190,190,0.16)'); rg.addColorStop(1, 'rgba(128,128,128,0)');
+      g.fillStyle = rg; g.fillRect(x + dx - r, y + dy - r, r * 2, r * 2);
+    }
+  }
+  // thousands of little blades seen from above: short strokes, dark at the root, bright at the tip
+  g.lineCap = 'round';
+  for (let i = 0; i < 16000; i++) {
+    const x = rnd() * N, y = rnd() * N, a = rnd() * Math.PI * 2, l = 2 + rnd() * 6, w = 0.8 + rnd() * 1.1;
+    const v = rnd() < 0.55 ? 40 + rnd() * 60 : 165 + rnd() * 80;
+    g.strokeStyle = `rgba(${v | 0},${v | 0},${v | 0},${0.35 + rnd() * 0.45})`; g.lineWidth = w;
+    for (const [dx, dy] of [[0, 0], [N, 0], [-N, 0], [0, N], [0, -N]]) {
+      g.beginPath(); g.moveTo(x + dx, y + dy); g.lineTo(x + dx + Math.cos(a) * l, y + dy + Math.sin(a) * l); g.stroke();
+    }
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; t.colorSpace = THREE.NoColorSpace;
+  GRASS_DETAIL = t;
+  return t;
+}
+// stripeW: width of one mowing stripe (metres, along x); x0: where the stripes start
+export function grassMaterial(map, { stripeW = 0, x0 = 0, detail = 1, sheen = 0.07 } = {}) {
+  const m = new THREE.MeshLambertMaterial({ map });
+  const det = grassDetail();
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uDetail = { value: det };
+    sh.uniforms.uStripe = { value: new THREE.Vector3(stripeW, x0, sheen) };
+    sh.uniforms.uDetAmt = { value: detail };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;\nuniform sampler2D uDetail;\nuniform vec3 uStripe;\nuniform float uDetAmt;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          vec2 p = vGW.xz;
+          float d1 = texture2D(uDetail, p * 0.85).r * 2.0;
+          float d2 = texture2D(uDetail, vec2(p.x * 0.6 - p.y * 0.8, p.x * 0.8 + p.y * 0.6) * 0.21).r * 2.0;
+          float d = mix(1.0, d1 * (0.55 + 0.45 * d2), uDetAmt);
+          diffuseColor.rgb *= d;
+          if (uStripe.x > 0.0) {   // the mowing sheen: light and dark stripes swap as you walk round
+            float sp = mod(floor((vGW.x - uStripe.y) / uStripe.x), 2.0) * 2.0 - 1.0;
+            vec3 V = normalize(cameraPosition - vGW);
+            diffuseColor.rgb *= 1.0 + uStripe.z * sp * clamp(V.x * 1.6, -1.0, 1.0);
+          }
+        }`);
+  };
+  m.customProgramCacheKey = () => 'vrcm-grass';
+  return m;
+}
+
 function buildPitch(group, o) {
   const margin = 6, GL = L + margin * 2, GW = W + margin * 2, ppm = 24; // ~2.8K-wide pitch texture
   const cv = document.createElement('canvas');
@@ -1590,7 +1698,7 @@ function buildPitch(group, o) {
   // realistic turf: deep green base, soft wide mowing bands, cloudy light/dark
   // variation across the pitch, then strong fine grain (looks like real grass up close)
   g.fillStyle = o.c1; g.fillRect(0, 0, cv.width, cv.height);
-  const stripes = 18;
+  const stripes = 18;   // (stripes are L/18 wide — grassMaterial's sheen uses the same width)
   g.fillStyle = o.c2;
   for (let i = 1; i < stripes; i += 2) g.fillRect((cv.width / stripes) * i, 0, cv.width / stripes + 1, cv.height);
   // (0.8) cross-mowing: faint bands the other way too, so the pitch gets a soft chequered look
@@ -1642,26 +1750,14 @@ function buildPitch(group, o) {
     for (const y0 of [0, W]) { g.beginPath(); g.arc(ox + P(x0), oy + P(y0), P(1), 0, Math.PI * 2); g.stroke(); }
   }
   const tex = canvasTex(cv); tex.anisotropy = 16;
-  const grass = new THREE.Mesh(new THREE.PlaneGeometry(GL, GW), new THREE.MeshLambertMaterial({ map: tex }));
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(GL, GW), o.snow ? new THREE.MeshLambertMaterial({ map: tex }) : grassMaterial(tex, { stripeW: L / 18, x0: -GL / 2 + margin }));
   grass.rotation.x = -Math.PI / 2; group.add(grass);
   // razor-sharp markings: real geometry on top of the painted ones (stay crisp right up close)
   group.add(pitchLines(o.snow ? 0x3f8f3a : 0xffffff, o.snow ? 0.22 : 0.12));
-  // close-up detail: a fine layer of grass blades repeated every 2 m (what you see at your boots)
-  if (!o.snow) {
-    const { c: dc, g: dg } = hi(256, 256);
-    const di = dg.createImageData(dc.width, dc.height), dd = di.data;
-    for (let i = 0; i < dd.length; i += 4) {
-      const r = Math.random();
-      if (r < 0.32) { dd[i] = 8; dd[i + 1] = 36; dd[i + 2] = 6; dd[i + 3] = 70 + Math.random() * 90; }        // shadowed blades
-      else if (r < 0.48) { dd[i] = 150; dd[i + 1] = 205; dd[i + 2] = 110; dd[i + 3] = 40 + Math.random() * 60; } // sunlit tips
-    }
-    dg.putImageData(di, 0, 0);
-    const dt = new THREE.CanvasTexture(dc); dt.wrapS = dt.wrapT = THREE.RepeatWrapping; dt.repeat.set(GL / 0.8, GW / 0.8); dt.anisotropy = 16;
-    const detail = new THREE.Mesh(new THREE.PlaneGeometry(GL, GW), new THREE.MeshLambertMaterial({ map: dt, transparent: true, opacity: 0.6, depthWrite: false }));
-    detail.rotation.x = -Math.PI / 2; detail.position.y = 0.004; group.add(detail);
-  }
+  // (1.0: the close-up grass blades are now part of the grass material above — no extra see-through layer)
   // (0.8) the grass round the pitch is real-looking turf too (it used to be one flat colour)
-  const apronMat = new THREE.MeshLambertMaterial({ color: o.apron });
+  const apronMat = o.snow ? new THREE.MeshLambertMaterial({ color: o.apron }) : grassMaterial(null, { detail: 0.8 });
+  apronMat.color = new THREE.Color(o.apron);
   if (!o.snow) {
     const { c: ac, g: ag } = hi(256, 256);
     ag.fillStyle = '#ffffff'; ag.fillRect(0, 0, 256, 256);

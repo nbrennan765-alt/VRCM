@@ -10,6 +10,8 @@ export const NEWS = [
   {
     title: 'Version 1.0',
     items: [
+      'BETTER GRAPHICS: sharper, real-looking grass that catches the light as you walk round · night clouds lit by the floodlights · fluffy day clouds · steel roofs in the big stadiums · and the pitch is quicker to draw',
+      'Player IDs now show next to badges in lobbies and voice chat',
       'PLAYER RATINGS: everyone has a rating · Dribbling · Shooting · Passing · Defending · Goalkeeping go up as you play · other players see your overall online',
       'NEW MENU: VRCM TV-style look · your pitch with Play · quick ways to play · pitch cards · your rating card on the left · a scoreboard bar of tabs on top',
       'MIRROR IN THE MENU: a mirror card with dressing-room lights on the right of the menu · see yourself (kit, boots and hat) · your boots stay on the floor while the menu is open',

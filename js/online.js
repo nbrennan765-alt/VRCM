@@ -23,7 +23,7 @@ import * as THREE from 'three';
 import { openRoom } from './net.js';
 import { RemotePlayer, ONLINE_KITS, PRACTICE_KIT } from './remote.js';
 import { arenaGoal } from './arena.js';
-import { badgeOf, badgeRank } from './badges.js';
+import { badgeOf, badgeFor, badgeRank } from './badges.js';
 
 export const MODES = { '1v1': 2, '2v2': 4, '3v3': 6 };
 export const REGIONS = { eu: 'Europe', na: 'North America' };
@@ -236,7 +236,7 @@ export class Online {
 
   hello() {
     const me = this.h.me();
-    return { name: me.name, pid: me.pid, nb: me.nb ? 1 : 0, ovr: me.ovr || 0, since: this.since, lobbyId: this.go && this.go.lobbyId || null, look: me.look,
+    return { name: me.name, pid: me.pid, nb: me.nb ? 1 : 0, ovr: me.ovr || 0, bd: me.bd, since: this.since, lobbyId: this.go && this.go.lobbyId || null, look: me.look,
       map: this.phase === 'practice' ? this.mapNow() : undefined };
   }
 
@@ -245,7 +245,7 @@ export class Online {
     const known = this.info.has(from);
     const prevFc = this.info.get(from) && this.info.get(from).fc;
     this.info.set(from, { name: String(d.name || 'Player').slice(0, 16), pid: String(d.pid || '').slice(0, 8), nb: !!d.nb, since: +d.since || 0, lobbyId: d.lobbyId || null, look: d.look || {},
-      ovr: Math.max(0, Math.min(99, Math.round(+d.ovr) || 0)), fc: prevFc });   // (1.0) their overall rating
+      ovr: Math.max(0, Math.min(99, Math.round(+d.ovr) || 0)), fc: prevFc, bd: typeof d.bd === 'string' ? d.bd.slice(0, 16) : undefined });   // (1.0) their overall rating (+ the owner's picked badge)
     if (!this.remotes.has(from)) this.remotes.set(from, new RemotePlayer(this.h.scene, from));
     this.refreshLook(from);
     if (this.voice) this.voice.setKey(from, this.info.get(from).pid || from);
@@ -269,7 +269,7 @@ export class Online {
     const i = this.info.get(id), r = this.remotes.get(id);
     if (!i || !r) return;
     const team = this.teamOf(id);
-    r.setLook({ ...i.look, name: i.name, pid: i.pid, nb: i.nb, ovr: i.ovr }, team >= 0 ? ONLINE_KITS[team] : PRACTICE_KIT);
+    r.setLook({ ...i.look, name: i.name, pid: i.pid, nb: i.nb, ovr: i.ovr, bd: i.bd }, team >= 0 ? ONLINE_KITS[team] : PRACTICE_KIT);
   }
 
   teamOf(id) { return this.gs && this.gs.teams && id in this.gs.teams ? this.gs.teams[id] : -1; }
@@ -743,8 +743,8 @@ export class Online {
   }
   roster() {
     const V = this.voice;
-    const list = [{ id: this.self, name: this.h.me().name, pid: this.h.me().pid, nb: this.h.me().nb, ovr: this.h.me().ovr || 0, me: true }, ...[...this.info].map(([id, i]) => ({ id, name: i.name, pid: i.pid, nb: i.nb, ovr: i.ovr || 0 }))];
-    return list.map((p) => ({ ...p, team: this.teamOf(p.id), host: p.id === this.hostId(), badge: p.nb ? null : badgeOf(p.pid), rank: p.nb ? 0 : badgeRank(badgeOf(p.pid)),
+    const list = [{ id: this.self, name: this.h.me().name, pid: this.h.me().pid, nb: this.h.me().nb, ovr: this.h.me().ovr || 0, bd: this.h.me().bd, me: true }, ...[...this.info].map(([id, i]) => ({ id, name: i.name, pid: i.pid, nb: i.nb, ovr: i.ovr || 0, bd: i.bd }))];
+    return list.map((p) => ({ ...p, team: this.teamOf(p.id), host: p.id === this.hostId(), badge: p.nb ? null : badgeFor(p.pid, p.bd), rank: p.nb ? 0 : badgeRank(badgeFor(p.pid, p.bd)),
       key: p.pid || p.id, muted: !!(V && !p.me && V.isMuted(p.pid || p.id)), talking: !!(V && !p.me && V.talking(p.id)), hasVoice: !!(V && V.peers.has(p.id)),
       friend: p.me ? '' : this.friendState(p.id) }))
       // (0.7) you first, then the highest badges: owner, red, blue, gold, grey

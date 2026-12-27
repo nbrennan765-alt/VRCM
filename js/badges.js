@@ -25,6 +25,13 @@ export const BADGES = {
 // how high a badge is (0 = no badge): the owner, then red, blue, gold, grey
 export const badgeRank = (kind) => (BADGES[kind] ? BADGES[kind].rank : 0);
 
+// (1.0) the OWNER (A-0) can wear any badge: owner or any content creator level ('pick')
+export const OWNER_PICKS = ['owner', 'creator_red', 'creator_blue', 'creator_gold', 'creator_grey'];
+export function badgeFor(pid, pick) {
+  const base = badgeOf(pid);
+  return base === 'owner' && OWNER_PICKS.includes(pick) ? pick : base;
+}
+
 export function badgeOf(pid) {
   const id = String(pid || '').toUpperCase().trim();
   if (!id) return null;

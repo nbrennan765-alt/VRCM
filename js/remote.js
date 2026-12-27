@@ -15,7 +15,7 @@ import { makeBoot, paintBoot, ANKLE } from './feet.js';
 import { LegRig, legSizes } from './legrig.js';
 import { makeHat } from './hats.js';
 import { bootDesignById } from './shop.js';
-import { badgeOf, drawBadge } from './badges.js';
+import { badgeOf, badgeFor, drawBadge } from './badges.js';
 
 // online kits (original VRCM colours): team 0 blue, team 1 red, practice white
 export const ONLINE_KITS = [
@@ -32,8 +32,8 @@ const t1 = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quat
 const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 
 // name over their head, their player ID under it, and their BADGE (0.7: owner / content creator) in between
-function nameTag(text, sub, col, hide = false, ovr = 0) {
-  const badge = hide ? null : badgeOf(sub);
+function nameTag(text, sub, col, hide = false, ovr = 0, pick = null) {
+  const badge = hide ? null : badgeFor(sub, pick);
   if (ovr > 0) sub = `${sub ? sub + '  ·  ' : ''}${ovr} OVR`;   // (1.0) their player rating
   const c = document.createElement('canvas'); c.width = 512; c.height = badge ? 188 : 128;
   const g = c.getContext('2d');
@@ -81,7 +81,7 @@ export class RemotePlayer {
 
   // look: { name, pid, boot, bootDesign, sock, hat }, kit: ONLINE_KITS[n] / PRACTICE_KIT
   setLook(look = {}, kit = PRACTICE_KIT) {
-    const key = JSON.stringify([look.name, look.pid, look.nb, look.boot, look.bootDesign, look.sock, look.hat, kit.name, look.ovr]);
+    const key = JSON.stringify([look.name, look.pid, look.nb, look.boot, look.bootDesign, look.sock, look.hat, kit.name, look.ovr, look.bd]);
     if (key === this.lookKey) return;
     this.lookKey = key;
     this.clear();
@@ -98,7 +98,7 @@ export class RemotePlayer {
     }
     this.legs = new LegRig({ sock: sockHex, shorts: kit.shorts, skin: SKIN_DARK, firstPerson: true });   // (0.8: floating legs like VRFS — boot + sock only, NOT joined to the body)
     this.group.add(this.legs.group);
-    this.tag = nameTag(look.name || 'Player', look.pid || '', kit.css || '#93c5fd', !!look.nb, look.ovr);   // (nb: they turned their badge off; 1.0: + their overall rating)
+    this.tag = nameTag(look.name || 'Player', look.pid || '', kit.css || '#93c5fd', !!look.nb, look.ovr, look.bd);   // (nb: they turned their badge off; 1.0: + their overall rating)
     this.group.add(this.tag);
     this.talk = talkIcon(); this.group.add(this.talk);
   }
