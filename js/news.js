@@ -2,19 +2,24 @@
 // news.js — the version number and "What's new" for players.
 // Add the newest update at the TOP. Plain words, no code.
 // ============================================================
-export const VERSION = '1.0';
+export const VERSION = '2.0';
 
 const AWARDS_AT = Date.UTC(2026, 11, 23, 13, 0, 0);   // (awards night switches on at 1 pm Irish / UK time, 23 Dec 2026)
 
 export const NEWS = [
   {
-    title: 'Version 1.0',
+    title: 'Version 2.0',
     items: [
       'GENTLER FLICKS: a small flick now pops the ball up and a little forward, like it should, instead of sending it flying · proper kicks and shots are just as strong as before',
       'FLOW BOOT made better: a fuller, rounder shape · a glossy galaxy pattern with tiny sparkles · a white heel cup and collar · a light soleplate with grippy dots · a heel strap',
       'BETTER CORNERS: one player takes it and two go into the box (or one team-mate and YOU) · everyone else waits outside the box · if you walk to the flag, the team-mate who was going to take it runs into the box instead · the AI crosses it to the players in the box · the other team marks them, with a player on the near post',
       'HALF-TIME TALK: the manager has lots of new things to say to YOU for your position (defenders, midfielders, strikers and keepers), and talks about your tackles, passes, shots and saves',
       'BETTER-LOOKING BOOTS: all 3 shapes are remade as one smooth boot · the sock collar flows out of the boot, with a soft rim where your leg goes in · the pattern wraps round the boot neatly · Flow fades from its colour to a white heel · Knit has fine knit lines',
+    ],
+  },
+  {
+    title: 'Version 1.0',
+    items: [
       'NEW KEYBOARD for your name and codes, like the Meta one: small and capital letters · Shift (tap it twice for Caps Lock) · numbers · - _ . · a big space bar · ◀ ▶ to move the cursor · ✕ to clear it all · a blue Done key',
       'NEW BADGES: CO-OWNER (purple with a silver crown) for Doxyy · content creator badges are now SILVER CC → GOLD CC → DIAMOND CC → RUBY CC → VERIFIED (a round blue seal with a tick)',
       'BOOT SHAPES: pick Classic, Knit or Flow in your Locker (SHAPE, next to Boots) · Knit = a slim speed boot with a tall knit sock collar · Flow = a rounder laceless boot with a frosted heel · every shape plays the same · other players see your shape',

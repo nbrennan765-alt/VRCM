@@ -630,7 +630,10 @@ export class Menu {
       // "NOW ON" label, the pitch's name with a gold underline, and what you're playing
       g.fillStyle = '#facc15'; slant(g, hx + 28, hy + 30, 118, 30, 10); g.fill();
       text('NOW ON', hx + 85, hy + 46, 16, '#0b1120', 'center', '900');
-      text(`VRCM ${VERSION}`, hx + hw - 24, hy + 44, 16, 'rgba(255,255,255,0.85)', 'right', '800');
+      // (2.0) a dark pill behind the version so it's easy to read over the floodlights
+      g.font = '800 16px sans-serif'; const vw = g.measureText(`VRCM ${VERSION}`).width + 24;
+      g.fillStyle = 'rgba(8,12,24,0.72)'; round(g, hx + hw - 12 - vw, hy + 28, vw, 30, 15); g.fill();
+      text(`VRCM ${VERSION}`, hx + hw - 24, hy + 44, 16, '#fff', 'right', '800');
       g.save(); g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 12;
       textFit(String(st.mapName || 'Pitch').toUpperCase(), hx + 30, hy + 108, cut + 40, 54, '#fff', 'left', 'italic 900');
       g.restore();
