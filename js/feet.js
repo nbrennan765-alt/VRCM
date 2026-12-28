@@ -704,9 +704,9 @@ const PROFILES = { classic: { w: bootHalfW, h: bootHeight }, knit: { w: knitHalf
 // smoothly into the upper (k), with an opening for the leg. rb/rt = radius at the bottom/top, sx/sz = oval.
 const COLLARS = {
   classic: { y0: 0.03, y1: 0.106, z: 0.078, rb: 0.041, rt: 0.0345, sx: 0.9, sz: 1.08, tilt: 0.22, wall: 0.0045, depth: 0.05, k: 0.014 },
-  knit: { y0: 0.03, y1: 0.128, z: 0.076, rb: 0.039, rt: 0.032, sx: 0.88, sz: 1.08, tilt: 0.14, wall: 0.0045, depth: 0.055, k: 0.018 },
+  knit: { y0: 0.03, y1: 0.128, z: 0.076, rb: 0.04, rt: 0.036, sx: 0.88, sz: 1.08, tilt: 0.14, wall: 0.012, depth: 0.055, k: 0.018, lipO: 0.013, lipI: 0.012 },   // (2.0) a soft ROUNDED top
   flow: { y0: 0.03, y1: 0.09, z: 0.078, rb: 0.043, rt: 0.037, sx: 0.92, sz: 1.08, tilt: 0.24, wall: 0.0045, depth: 0.045, k: 0.014 },
-  blaze: { y0: 0.03, y1: 0.134, z: 0.076, rb: 0.04, rt: 0.035, sx: 0.88, sz: 1.08, tilt: 0.12, wall: 0.009, depth: 0.055, k: 0.018 },   // (a wall thicker than the 5 mm build grid: a clean, smooth lip)   // (2.0) the tallest sock collar
+  blaze: { y0: 0.03, y1: 0.134, z: 0.076, rb: 0.041, rt: 0.037, sx: 0.88, sz: 1.08, tilt: 0.12, wall: 0.012, depth: 0.055, k: 0.018, lipO: 0.013, lipI: 0.012 },   // (2.0) a soft ROUNDED top   // (2.0) the tallest sock collar
 };
 let PROF = PROFILES.classic;   // the shape being built right now (makeBoot sets it)
 
@@ -922,9 +922,9 @@ function buildBoot(side, shape) {
         return sd === 0 ? a : Math.PI - a;
       }, 0.0012, mirror, 30, 2), accentMat));
     }
-    const rim = new THREE.Mesh(ringG(0.0024), darkMat); rim.position.y = CHT; cg.add(rim);   // a thin, quiet rim
+    // (2.0) no hard rim any more: the collar's top is rounded off
     const tab = new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.0024, 4, 10, Math.PI), accentMat);   // one pull tab at the back
-    tab.position.set(0, CHT - 0.002, CR * 1.06 * C.sz); tab.rotation.x = 0.4; cg.add(tab);
+    tab.position.set(0, CHT - 0.009, CR * 1.02 * C.sz); tab.rotation.x = 0.4; cg.add(tab);   // (2.0: sits on the rounded top)
   } else if (shape === 'blaze') {
     // (2.0) BLAZE: laced speed boot — a knit tongue in the sock's colour with six laces across it, flame slashes
     // (black + a bright flash colour) streaking back over the heel on both sides, a dark stripe up the back
@@ -951,10 +951,9 @@ function buildBoot(side, shape) {
         return sd === 0 ? a : Math.PI - a;
       }, 0.0028 + 0.0003 * i, mirror, 22, 3), i % 2 ? inkMat : flashMat));
     }
-    // a dark stripe up the back of the collar, and a thin dark rim round the top
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.009, CHT * 0.95, 0.004), inkMat);
-    stripe.position.set(0, CHT * 0.5, CR * C.sz + 0.002); cg.add(stripe);
-    const rim = new THREE.Mesh(ringG(0.0022), tongueMat); rim.position.y = CHT; cg.add(rim);
+    // a dark stripe up the back of the collar (the top is rounded off, no rim)
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.009, CHT * 0.78, 0.004), inkMat);   // (2.0: stops below the rounded top)
+    stripe.position.set(0, CHT * 0.4, CR * C.sz + 0.0035); cg.add(stripe);
   } else {
     // (1.0) FLOW BOOT: rounder and fuller, laceless — the front in the boot's colour, a FROSTED (light) heel
     // and collar with a slanted edge, a wide band over the midfoot, and a short knit collar

@@ -30,11 +30,11 @@ export function bootField(P) {
     const hgt = C.y1 - C.y0, f = Math.min(1, Math.max(0, ly / hgt));
     const r = C.rb + (C.rt - C.rb) * f;
     const rr = Math.hypot(x / C.sx, lz / C.sz);
-    const dc = smax(Math.max(rr - r, -ly), ly - hgt, 0.007);
+    const dc = smax(Math.max(rr - r, -ly), ly - hgt, C.lipO ?? 0.007);   // (2.0: lipO/lipI = a softer, ROUNDED top)
     d = smin(d, dc, C.k);
     // the opening the leg goes into (a rounded lip)
     const di = smax(rr - (C.rt - C.wall), hgt - C.depth - ly, 0.006);
-    return smax(d, -di, 0.005);
+    return smax(d, -di, C.lipI ?? 0.005);
   };
 }
 
@@ -96,8 +96,15 @@ export function bootUpperMesh(key, P) {
     const l = Math.hypot(gx, gy, gz) || 1; gx /= l; gy /= l; gz /= l;
     N[i] = gx; N[i + 1] = gy; N[i + 2] = gz;
     const py = y - C.y0, pz = z - C.z, ly = py * cT + pz * sT, lz = -py * sT + pz * cT;
-    const inside = Math.hypot(x / C.sx, lz / C.sz) < C.rt - C.wall * 0.4 && ly > (C.y1 - C.y0) - C.depth - 0.004;
-    const v = inside ? 0.12 : 0.6 + 0.4 * Math.min(1, Math.max(0, y / 0.04));
+    const rrv = Math.hypot(x / C.sx, lz / C.sz), down = (C.y1 - C.y0) - ly;
+    let v;
+    if (C.lipI) {   // (2.0) rounded tops: the inside gets darker smoothly as it goes down (the rounded edge stays lit)
+      const inside = rrv < C.rt - C.wall * 0.7 && down < C.depth + 0.004;
+      v = inside ? 0.12 + 0.88 * (1 - Math.min(1, Math.max(0, (down - 0.004) / 0.018))) : 0.6 + 0.4 * Math.min(1, Math.max(0, y / 0.04));
+    } else {
+      const inside = rrv < C.rt - C.wall * 0.4 && ly > (C.y1 - C.y0) - C.depth - 0.004;
+      v = inside ? 0.12 : 0.6 + 0.4 * Math.min(1, Math.max(0, y / 0.04));
+    }
     col[i] = col[i + 1] = col[i + 2] = v;
   }
   const geo = new THREE.BufferGeometry();
