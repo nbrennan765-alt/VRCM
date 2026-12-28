@@ -10,6 +10,9 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'CHEST: the ball can now hit your chest, shoulders and neck (not just your head) · chest it down to control it',
+      'CLEANER BOOTS: no orange circle when you use your instep, and no dark shadow under your boots',
+      'OTHER PLAYERS\' LEGS: their socks are as short as yours now (they used to stretch all the way up to their hands)',
       'BADGES: the owner can wear every badge (owner, co-owner, verified and every CC badge) · co-owners can wear co-owner or any badge below it · Settings › Change badge to pick yours',
       'SAME SPEED FOR EVERYONE: jog 13 km/h, sprint 28 km/h — nobody is faster than anyone else (the Run speed setting is gone) · in Career, Pace now makes your sprint last longer (10 s at 60 pace, up to 13 s at 99)',
       'FULL GAME REPLAYS: your whole match (career) or online game is recorded · open the menu (hold Y) and tap WATCH REPLAY — also on the full-time screen and in your online room · you are a flying camera: left stick to fly, right stick to turn and go up or down, hold Grip to fly fast · A = pause · B = 2× speed (tap again for normal) · X = back 10 seconds · hold Y for the timeline (tap it to jump anywhere) · you can see yourself and everyone else · great for getting your clips!',

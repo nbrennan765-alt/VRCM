@@ -2679,6 +2679,38 @@ function headCollide() {
     if (online.active) online.localTouch(ball.vel.length());
     if (s > 3) { G.lastKick = ball.vel.length(); sound.kick(0.5, ball.pos); }
   }
+  // (2.0) CHEST: from your chest up to your neck (not while the ball is held in your gloves or placed for a restart)
+  if (gloves.held || (G.match && (G.match.restart || G.match.held))) return;
+  const c = chestHit(ball);
+  if (c > 0) {
+    ball.lastTouch = G.time;
+    if (G.match) G.match.userTouch(G.time);
+    if (online.active) online.localTouch(ball.vel.length());
+    if (c > 3) { G.lastKick = ball.vel.length(); sound.kick(0.35, ball.pos); }
+  }
+}
+// (2.0) your chest and shoulders: a soft upright capsule under your head (from about 22 cm to 50 cm below your
+// eyes, a little behind them). The ball cushions off it — good for chest control. Only the ball moves:
+// your boots and legs are not joined to it in any way.
+const chestA = new THREE.Vector3(), chestB = new THREE.Vector3(), chestP = new THREE.Vector3(), chestD = new THREE.Vector3();
+function chestHit(b) {
+  camera.getWorldDirection(chestD); chestD.y = 0;
+  if (chestD.lengthSq() < 1e-6) chestD.set(0, 0, -1); else chestD.normalize();
+  chestA.copy(headWorld).addScaledVector(chestD, -0.05); chestA.y -= 0.22;   // top: the neck / shoulders
+  chestB.copy(chestA); chestB.y = headWorld.y - 0.5;                       // bottom: the bottom of the chest
+  if (chestB.y < 0.35) return 0;                                         // (lying on the floor: no chest)
+  const t = THREE.MathUtils.clamp((b.pos.y - chestB.y) / (chestA.y - chestB.y), 0, 1);
+  chestP.lerpVectors(chestB, chestA, t);
+  hn.subVectors(b.pos, chestP);
+  const d = hn.length(), min = CONFIG.feet.chestRadius + b.r;
+  if (d >= min || d < 1e-5) return 0;
+  hn.divideScalar(d);
+  b.pos.copy(chestP).addScaledVector(hn, min + 0.001);
+  const vn = (b.vel.x - G.headVel.x) * hn.x + (b.vel.y - G.headVel.y) * hn.y + (b.vel.z - G.headVel.z) * hn.z;
+  if (vn >= 0) return 0;
+  b.vel.addScaledVector(hn, -1.3 * vn);    // a soft bounce: the chest takes the pace off the ball
+  b.spin.multiplyScalar(0.5);
+  return -vn;
 }
 // the ball b bounces off your head: returns the hit speed (0 = no hit)
 function headHit(b) {
@@ -2785,6 +2817,8 @@ function extraBalls(dt, withFeet) {
         }
         const hs = headHit(b);
         if (hs > 0) { xbTouched(X, hs); if (hs > 3) sound.kick(0.5, b.pos); }
+        const cs = chestHit(b);   // (2.0)
+        if (cs > 0) { xbTouched(X, cs); if (cs > 3) sound.kick(0.35, b.pos); }
       }
       for (const c of world.colliders) if (b.collideCapsule(c, c.bounce ?? 0.6) && !c.soft && near) sound.post(b.pos);
       if (world.arena) { if (arenaCollide(b, world.arena) && near) sound.post(b.pos); }

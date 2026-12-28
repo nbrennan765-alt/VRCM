@@ -103,7 +103,8 @@ export class RemotePlayer {
       paintBoot(b, design ? design.upper : BOOT_COLS[look.boot ?? 0] ?? BOOT_COLS[0], design || {});
       b.userData.glow.visible = false; this.group.add(b);
     }
-    this.legs = new LegRig({ sock: sockHex, shorts: kit.shorts, skin: SKIN_DARK, firstPerson: true, drawK: 1, maxSock: 0.82 });   // (0.8: floating legs like VRFS — boot + sock only, NOT joined to the body)
+    // (2.0) other players' socks are as short as your own (they used to reach all the way up to their hands)
+    this.legs = new LegRig({ sock: sockHex, shorts: kit.shorts, skin: SKIN_DARK, firstPerson: true });   // (0.8: floating legs like VRFS — boot + sock only, NOT joined to the body)
     this.group.add(this.legs.group);
     this.tag = nameTag(look.name || 'Player', look.pid || '', kit.css || '#93c5fd', !!look.nb, look.ovr, look.bd);   // (nb: they turned their badge off; 1.0: + their overall rating)
     this.group.add(this.tag);
@@ -182,7 +183,7 @@ export class RemotePlayer {
       let L = rc;
       const tx = a.x + u.x * L, ty = a.y + u.y * L, tz = a.z + u.z * L;
       if (ty > SHORTS_BOTTOM && u.y > 0.3 && Math.hypot(tx - P.h.x, tz - P.h.z) < 0.26) L = Math.max(0.2, (SHORTS_BOTTOM - a.y) / u.y);
-      this.reachLR[side] = L;   // (their rig draws all of it: drawK 1)
+      this.reachLR[side] = L;   // (their rig draws the same part of it as yours does)
     }
     this.legs.update(hips, ankles, ups, new THREE.Vector3(fx, 0, fz), S, this.reachLR);
     const lift = this.tag.userData.lift || 0;

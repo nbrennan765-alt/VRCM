@@ -374,12 +374,9 @@ export class Foot {
     this.mesh.visible = this.visible;
     this.mesh.position.copy(this.center);
     this.mesh.quaternion.copy(this.bootQ);
-    const gl = this.mesh.userData.glow;
-    gl.visible = this.power && this.visible;
-    gl.position.set(this.center.x, 0.012, this.center.z);
-    this.shadow.position.set(this.center.x, 0.011, this.center.z);
-    this.shadow.visible = this.visible && this.center.y > -0.02; // no shadow when the boot is under the floor
-    this.shadow.rotation.z = this.yaw;
+    // (2.0) no orange ring when you use your instep, and no dark shadow under the boot any more
+    this.mesh.userData.glow.visible = false;
+    this.shadow.visible = false;
   }
 }
 

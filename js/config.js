@@ -61,6 +61,7 @@ export const CONFIG = {
     reachGain: 2.2,         // (old, before 0.6; the desktop kick still uses it to match a VR swing)
     shinRadius: 0.048,      // the sock/shin can touch the ball too (like VRFS)
     headRadius: 0.11,       // your head can head the ball
+    chestRadius: 0.15,      // (2.0) your chest, shoulders and neck can touch the ball too (chest control)
     powerKickRange: 1.1,    // trigger within this many metres of the ball = power-kick stance
   },
 
