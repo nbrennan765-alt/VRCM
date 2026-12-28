@@ -2024,10 +2024,35 @@ function endMatch() {
 }
 // run the match for this frame (before the ball physics)
 const boxTmp = new THREE.Vector3();
+// (2.0) the "YOU ARE OFFSIDE" hint: only while a TEAM-MATE has played the ball and it's in play — never after
+// your own touch or your own goal (you can't be offside from your own shot)
+function offsideWarn() {
+  const M = G.match, T = M.lastTouch;
+  return T.team === 0 && !T.user && !M.restart && !M.frozen && !M.pendingKickoff && !(G.goalLock > 0) && M.isOffside(0, { pos: headWorld });
+}
+// (2.0) THE OTHER TEAM'S SET PIECE (free kick, corner, throw-in, goal kick, penalty, kick-off): until they take it you
+// can't touch the ball, and like the AI players you have to stand back — 9.15 m (2 m for a throw-in). You get the
+// same 3 seconds as them to walk back for a free kick or penalty; after that you're moved back gently.
+function theirSetPiece() { const R = G.match && G.match.restart; return !!R && R.team === 1 && R.kind !== 'wait'; }
+function holdUserBack(dt) {
+  const R = G.match && G.match.restart;
+  if (!R || R.team !== 1 || R.kind === 'wait') { G.backWarnFor = null; return; }
+  const minD = R.kind === 'throw' ? 2 : 9.15;
+  let dx = headWorld.x - R.spot.x, dz = headWorld.z - R.spot.z, d = Math.hypot(dx, dz);
+  if (d >= minD - 0.1) return;   // (a little leeway, so a hair's breadth never holds the kick up)
+  if (G.backWarnFor !== R) { G.backWarnFor = R; flash(R.kind === 'throw' ? 'Their throw-in · give them 2 m' : `Their ${R.kind === 'free' ? 'free kick' : R.kind === 'goalkick' ? 'goal kick' : R.kind === 'kickoff' ? 'kick-off' : R.kind} · back 9.15 m`, '#fca5a5', 2.5); }
+  if (R.t < 0.4) R.t = 0.4;                                             // they wait until you've backed off
+  const wait = R.back !== undefined ? R.back > 2 : !(R.grace <= 0);     // a moment to walk back yourself first
+  if (wait) return;
+  if (d < 0.05) { dx = G.match.dir(1); dz = 0; d = 1; }                 // (right on the spot: back towards your own goal — the way they attack)
+  const step = Math.min(minD + 0.05 - d, 6 * dt);
+  rig.position.x += (dx / d) * step; rig.position.z += (dz / d) * step;
+}
 function matchStep(dt) {
   if (!G.match) return;
   userObj.pos.set(headWorld.x, 0, headWorld.z); userObj.vel.copy(rigVel);
   G.match.update(dt, ball, userObj, G.time);
+  holdUserBack(dt);   // (2.0)
   // (0.8) goal kick / their keeper has the ball: you can't go in their 6-yard box
   const BX = G.match.clearBox?.();
   if (BX && BX.team !== 0) {
@@ -2585,7 +2610,7 @@ function physics(dt, withFeet) {
   const n = CONFIG.substeps, h = dt / n;
   for (let i = 1; i <= n; i++) {
     if (!(G.match && (G.match.restart || G.match.held)) && !gloves.held) ball.step(h);
-    if (withFeet) {
+    if (withFeet && !theirSetPiece()) {   // (2.0) their set piece: the ball is theirs until they take it
       for (const side of ['left', 'right']) {
         const f = feet[side];
         if (!f.visible || f.ghostT > 0) continue;            // tracking glitch: this boot ignores the ball for a moment
@@ -2881,7 +2906,7 @@ function hudUpdate(dt, { carry, isKeeper, inBox }) {
       : G.room || G.ceremony || G.tunnel ? sceneLine()
       : G.medical ? medLine()
       : G.match && G.hurt ? `YOU'RE HURT (${G.hurt.inj.name}) · ${G.mode === 'vr' ? 'A' : 'C'} = come off · ${G.mode === 'vr' ? 'B' : 'R'} = play on (${Math.ceil(G.hurt.t)})`
-      : G.match ? `${matchLine()} · ${G.match.lastTouch.team === 0 && G.match.isOffside(0, { pos: headWorld }) ? 'YOU ARE OFFSIDE · step back' : 'A: call for ball'}`
+      : G.match ? `${matchLine()} · ${offsideWarn() ? 'YOU ARE OFFSIDE · step back' : 'A: call for ball'}`
       : G.mode === 'desktop'
       ? (isKeeper ? 'Q / DASH in your box · KICK near the ball' : 'Hold KICK near the ball · look up to lift it')
       : !calib.data.done ? 'Arms down, hold A + X to calibrate'
@@ -3083,5 +3108,5 @@ window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career,
 Object.defineProperty(window.VRCM, 'world', { get: () => world });   // (tests)
 window.VRCM.presence = presence; window.VRCM.online = online; window.VRCM.joinFriend = joinFriend;   // (tests)
 window.VRCM.replay = replay; window.VRCM.commentary = commentary; window.VRCM.ratings = ratings;   // (tests)
-window.VRCM.fullReplay = fullReplay; window.__fr = { start: () => startFullReplay(), end: (r) => endFullReplay(r), fly: (dt, x, y, up, fast) => replayFly(dt, x, y, up, fast), src: () => replaySource() };   // (tests, 2.0)
+window.__offsideWarn = () => offsideWarn(); window.VRCM.fullReplay = fullReplay; window.__fr = { start: () => startFullReplay(), end: (r) => endFullReplay(r), fly: (dt, x, y, up, fast) => replayFly(dt, x, y, up, fast), src: () => replaySource() };   // (tests, 2.0)
 window.__weather = (w) => { clearWeather(); G.weather = w; applyWeather(); };   // (tests)

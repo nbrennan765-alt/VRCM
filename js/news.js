@@ -10,6 +10,8 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'FIXED: it no longer says YOU ARE OFFSIDE after you score (the warning only shows when a team-mate passes to you while you\'re offside)',
+      'FIXED: you can\'t steal the other team\'s free kick, corner or throw-in any more · you have to stand back 9.15 m (2 m for a throw-in) like everyone else, and they wait until you have',
       'CHEST: the ball can now hit your chest, shoulders and neck (not just your head) · chest it down to control it',
       'CLEANER BOOTS: no orange circle when you use your instep, and no dark shadow under your boots',
       'OTHER PLAYERS\' LEGS: their socks are as short as yours now (they used to stretch all the way up to their hands)',
