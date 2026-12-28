@@ -119,6 +119,8 @@ export function upperMaterial(opts = {}) {
     uTri: { value: opts.scale || 6 },
     uFrost: { value: new THREE.Color(0xf8fafc) }, uFrostOn: { value: opts.frost ? 1 : 0 },
     uF0: { value: opts.f0 ?? 0.0 }, uF1: { value: opts.f1 ?? 0.06 }, uFSlope: { value: opts.slope ?? 0.9 },
+    // (2.0) a knitted SOCK collar in its own colour (Blaze): everything above uSockY, with fine knit ribs
+    uSock: { value: new THREE.Color(0xd6d8dd) }, uSockOn: { value: opts.sock ? 1 : 0 }, uSockY: { value: opts.sockY ?? 0.086 },
   };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
@@ -126,7 +128,7 @@ export function upperMaterial(opts = {}) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vBP; varying vec3 vBN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBP = position; vBN = normal;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vBP; varying vec3 vBN; uniform float uTri; uniform vec3 uFrost; uniform float uFrostOn; uniform float uF0; uniform float uF1; uniform float uFSlope;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBP; varying vec3 vBN; uniform float uTri; uniform vec3 uFrost; uniform float uFrostOn; uniform float uF0; uniform float uF1; uniform float uFSlope; uniform vec3 uSock; uniform float uSockOn; uniform float uSockY;')
       .replace('#include <map_fragment>', `
 #ifdef USE_MAP
   vec3 bw = pow(abs(normalize(vBN)), vec3(4.0)); bw /= (bw.x + bw.y + bw.z + 1e-5);
@@ -136,6 +138,7 @@ export function upperMaterial(opts = {}) {
   diffuseColor *= tX * bw.x + tY * bw.y + tZ * bw.z;
 #endif
   diffuseColor.rgb = mix(diffuseColor.rgb, uFrost, uFrostOn * smoothstep(uF0, uF1, vBP.z + vBP.y * uFSlope));
+  diffuseColor.rgb = mix(diffuseColor.rgb, uSock * (0.9 + 0.1 * sin(vBP.y * 2600.0)), uSockOn * smoothstep(uSockY, uSockY + 0.006, vBP.y));
 `);
   };
   m.customProgramCacheKey = () => 'vrcm-boot-upper';

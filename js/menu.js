@@ -1594,9 +1594,9 @@ export class Menu {
         ...st.shopBoots.filter((b) => st.owned.boots.includes(b.id)).map((b) => ({ kind: 'design', id: b.id, name: b.name, d: b }))];
       rowLabel(`BOOTS  ${boots.length}`, 172);
       // (1.0) BOOT SHAPE: Classic · Knit · Flow (free for everyone — only the look changes)
-      text('SHAPE', CW - 80 - 3 * 128 - 14, 172, 17, '#93c5fd', 'right', '900');
-      [['classic', 'Classic'], ['knit', 'Knit'], ['flow', 'Flow']].forEach(([id, nm], i) => {
-        btn(nm, CW - 80 - (3 - i) * 128 + 4, 156, 120, 32, () => { A.setBootShape(id); this.draw(); }, { size: 18, pill: true, selected: (st.bootShape || 'classic') === id, primary: (st.bootShape || 'classic') === id });
+      text('SHAPE', CW - 80 - 4 * 108 - 10, 172, 17, '#93c5fd', 'right', '900');   // (2.0) + Blaze
+      [['classic', 'Classic'], ['knit', 'Knit'], ['flow', 'Flow'], ['blaze', 'Blaze']].forEach(([id, nm], i) => {
+        btn(nm, CW - 80 - (4 - i) * 108 + 4, 156, 100, 32, () => { A.setBootShape(id); this.draw(); }, { size: 18, pill: true, selected: (st.bootShape || 'classic') === id, primary: (st.bootShape || 'classic') === id });
       });
       carousel('lk_boots', X0, 188, XW, 112, boots.length, 150, 12, (i, x, y, w, h, o) => {
         const b = boots[i], using = b.kind === 'colour' ? (!st.bootDesign && st.boot === b.i) : st.bootDesign === b.id;

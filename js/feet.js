@@ -7,7 +7,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { mergeByMaterial } from './merge.js';
-import { bootUpperMesh, upperMaterial } from './bootmesh.js';
+import { bootField, bootUpperMesh, upperMaterial } from './bootmesh.js';
 import { camoCanvas } from './hats.js';
 import { CONFIG, r01 } from './config.js';
 import { closestOnSegment } from './ball.js';
@@ -522,6 +522,7 @@ function bootTexture(baseHex, pattern, shape) {
 }
 function plainBootTexture(baseHex, shape) {
   if (shape === 'flow') return nebulaTexture(baseHex);
+  if (shape === 'blaze') return facetTexture(baseHex);
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   const base = new THREE.Color(baseHex);
@@ -604,6 +605,29 @@ function nebulaTexture(baseHex) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
+// (2.0) BLAZE upper: a faceted, slightly 3D look — little triangles in lighter and darker shades of the colour
+function facetTexture(baseHex) {
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), base = new THREE.Color(baseHex);
+  g.fillStyle = '#' + base.getHexString(); g.fillRect(0, 0, S, S);
+  const N = 16, cell = S / N, light = base.clone().lerp(new THREE.Color(0xffffff), 0.55), dark = base.clone().multiplyScalar(0.78);
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const x = i * cell, y = j * cell, flip = (i + j) % 2;
+    for (const k of [0, 1]) {
+      const r = Math.random(), col = r < 0.45 ? light : r < 0.8 ? dark : base;
+      g.globalAlpha = 0.18 + Math.random() * 0.22; g.fillStyle = '#' + col.getHexString();
+      g.beginPath();
+      if (flip ? k : !k) { g.moveTo(x, y); g.lineTo(x + cell, y); g.lineTo(x, y + cell); }
+      else { g.moveTo(x + cell, y); g.lineTo(x + cell, y + cell); g.lineTo(x, y + cell); }
+      g.closePath(); g.fill();
+    }
+  }
+  g.globalAlpha = 0.25; g.strokeStyle = '#' + base.clone().multiplyScalar(0.7).getHexString(); g.lineWidth = 1;   // faint seams
+  for (let i = 0; i <= N; i++) { g.beginPath(); g.moveTo(i * cell, 0); g.lineTo(i * cell - S, S); g.stroke(); g.beginPath(); g.moveTo(i * cell + S, 0); g.lineTo(i * cell, S); g.stroke(); }
+  g.globalAlpha = 1;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
 // (1.0) the Flow soleplate: a fine grippy dot texture
 let KNURL = null;
 function knurlTexture() {
@@ -647,7 +671,9 @@ function bootHeight(t) {
 // the same — only the look changes.
 //   knit: a slim speed boot — lower, longer toe, laceless knit upper, tall knit sock collar
 //   flow: a rounder, fuller laceless boot — two-tone (frosted heel), wide midfoot band, short collar
-export const BOOT_SHAPES = ['classic', 'knit', 'flow'];
+//   blaze (2.0): a laced speed boot with a TALL knitted sock collar in its own colour, a faceted upper and
+//   flame slashes over the heel (no logos)
+export const BOOT_SHAPES = ['classic', 'knit', 'flow', 'blaze'];
 function knitHalfW(t) {
   let w = 0.028 + 0.016 * sstep(0.05, 0.34, t) - 0.009 * sstep(0.55, 0.95, t);
   if (t < 0.2) w *= Math.pow(Math.max(0, 1 - Math.pow(1 - t / 0.2, 2)), 0.62);     // longer, slimmer toe
@@ -673,13 +699,14 @@ function flowHeight(t) {
   if (t > 0.93) h *= 0.6 + 0.4 * Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2)));
   return Math.max(h, 0.001);
 }
-const PROFILES = { classic: { w: bootHalfW, h: bootHeight }, knit: { w: knitHalfW, h: knitHeight }, flow: { w: flowHalfW, h: flowHeight } };
+const PROFILES = { classic: { w: bootHalfW, h: bootHeight }, knit: { w: knitHalfW, h: knitHeight }, flow: { w: flowHalfW, h: flowHeight }, blaze: { w: knitHalfW, h: knitHeight } };
 // (1.0 smooth boots) each shape's sock collar: a tube from inside the boot (y0) up to its top (y1), blended
 // smoothly into the upper (k), with an opening for the leg. rb/rt = radius at the bottom/top, sx/sz = oval.
 const COLLARS = {
   classic: { y0: 0.03, y1: 0.106, z: 0.078, rb: 0.041, rt: 0.0345, sx: 0.9, sz: 1.08, tilt: 0.22, wall: 0.0045, depth: 0.05, k: 0.014 },
   knit: { y0: 0.03, y1: 0.128, z: 0.076, rb: 0.039, rt: 0.032, sx: 0.88, sz: 1.08, tilt: 0.14, wall: 0.0045, depth: 0.055, k: 0.018 },
   flow: { y0: 0.03, y1: 0.09, z: 0.078, rb: 0.043, rt: 0.037, sx: 0.92, sz: 1.08, tilt: 0.24, wall: 0.0045, depth: 0.045, k: 0.014 },
+  blaze: { y0: 0.03, y1: 0.134, z: 0.076, rb: 0.04, rt: 0.035, sx: 0.88, sz: 1.08, tilt: 0.12, wall: 0.009, depth: 0.055, k: 0.018 },   // (a wall thicker than the 5 mm build grid: a clean, smooth lip)   // (2.0) the tallest sock collar
 };
 let PROF = PROFILES.classic;   // the shape being built right now (makeBoot sets it)
 
@@ -698,7 +725,7 @@ function bootPatch(t0, t1, aOf, off, mirror, nt = 24, na = 8) {
   const pos = [], uv = [], idx = [];
   for (let i = 0; i <= nt; i++) for (let j = 0; j <= na; j++) {
     const t = t0 + (t1 - t0) * i / nt;
-    pos.push(...bootSurf(t, aOf(t, j / na), off, mirror)); uv.push(j / na, i / nt);
+    pos.push(...bootSurf(t, aOf(t, j / na), typeof off === 'function' ? off(t) : off, mirror)); uv.push(j / na, i / nt);   // (2.0: off can follow t)
   }
   const row = na + 1;
   for (let i = 0; i < nt; i++) for (let j = 0; j < na; j++) {
@@ -747,7 +774,7 @@ function bootUpperGeometry(mirror) {
 // (0.8) extra parts a design can change: stud colour (+ glow), lace colour, shiny upper
 function paintExtras(u, design) {
   if (u.studMat) {
-    u.studMat.color.set(design.studs ?? (u.shape === 'flow' ? 0xdcd6f0 : 0xf2b705));
+    u.studMat.color.set(design.studs ?? (u.shape === 'flow' ? 0xdcd6f0 : u.shape === 'blaze' ? (u.blazeStuds ?? 0xe11d2a) : 0xf2b705));
     u.studMat.emissive.set(design.studs ?? 0x000000); u.studMat.emissiveIntensity = design.studs ? 0.9 : 0;
   }
   if (u.laceMat) u.laceMat.color.set(design.laces ?? 0xf8fafc);
@@ -772,7 +799,21 @@ export function paintBoot(mesh, hex, design = {}) {
   u.darkMat.color.set(design.panel ?? base.clone().multiplyScalar(light ? 0.75 : 0.55));
   u.plateMat.color.set(design.plate ?? (u.shape === 'flow' ? 0xeae6f6 : 0x0f172a));   // (1.0) Flow: a light soleplate
   if (u.upperMat.userData.u) u.upperMat.userData.u.uFrost.value.set(0xffffff).lerp(base, 0.08);   // (1.0) Flow: a frosted heel with a hint of the colour
+  if (u.shape === 'blaze') paintBlaze(u, base, light, design);
   paintExtras(u, design);
+}
+// (2.0) BLAZE colours: a grey knit sock (dark grey on dark boots), black + a bright flash colour for the heel flames
+// (red — or white on a red boot), studs in the flash colour, a black soleplate
+function paintBlaze(u, base, light, design) {
+  const hsl = {}; base.getHSL(hsl);
+  const reddish = hsl.s > 0.45 && (hsl.h < 0.05 || hsl.h > 0.93);
+  const flash = design.accent ?? (reddish ? 0xffffff : 0xe11d2a);
+  u.upperMat.userData.u.uSock.value.set(design.sock ?? (light ? 0xb9bcc3 : 0x2b2e35));
+  if (u.tongueMat) u.tongueMat.color.copy(u.upperMat.userData.u.uSock.value);
+  if (u.flashMat) u.flashMat.color.set(flash);
+  if (u.inkMat) u.inkMat.color.set(0x0b0b10);
+  u.plateMat.color.set(design.plate ?? 0x0b0b10);
+  u.blazeStuds = design.studs ?? flash;
 }
 
 // A boot to show off (Store displays): right boot in a design / colour
@@ -798,7 +839,7 @@ function buildBoot(side, shape) {
   const grp = new THREE.Group();
   const body = new THREE.Group();
   // (1.0) the picture is projected onto the smooth boot from 3 sides; Flow fades to a frosted heel
-  const upperMat = upperMaterial(shape === 'flow' ? { frost: true, f0: 0.05, f1: 0.1, slope: 0.32 } : {});
+  const upperMat = upperMaterial(shape === 'flow' ? { frost: true, f0: 0.05, f1: 0.1, slope: 0.32 } : shape === 'blaze' ? { sock: true, sockY: 0.084 } : {});
   upperMat.map = bootTexture(0x19c6d0, null, shape);
   const plateMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
   const studMat = new THREE.MeshStandardMaterial({ color: 0xf2b705, roughness: 0.35, metalness: 0.5, envMapIntensity: 0.6 });
@@ -842,7 +883,7 @@ function buildBoot(side, shape) {
   const accentMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, envMapIntensity: 0.4, side: THREE.DoubleSide });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x0e7f86, roughness: 0.6, envMapIntensity: 0.3, side: THREE.DoubleSide });
   const T = Math.PI / 2;
-  let laceMat = null, collarMat = null, frostMat = null;
+  let laceMat = null, collarMat = null, frostMat = null, tongueMat = null, flashMat = null, inkMat = null;
   if (shape === 'classic') {
   laceMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7, side: THREE.DoubleSide });
   const T = Math.PI / 2;
@@ -884,6 +925,36 @@ function buildBoot(side, shape) {
     const rim = new THREE.Mesh(ringG(0.0024), darkMat); rim.position.y = CHT; cg.add(rim);   // a thin, quiet rim
     const tab = new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.0024, 4, 10, Math.PI), accentMat);   // one pull tab at the back
     tab.position.set(0, CHT - 0.002, CR * 1.06 * C.sz); tab.rotation.x = 0.4; cg.add(tab);
+  } else if (shape === 'blaze') {
+    // (2.0) BLAZE: laced speed boot — a knit tongue in the sock's colour with six laces across it, flame slashes
+    // (black + a bright flash colour) streaking back over the heel on both sides, a dark stripe up the back
+    // of the tall sock collar, and bladed studs. No logos.
+    laceMat = new THREE.MeshStandardMaterial({ color: 0xf1f2f4, roughness: 0.7, side: THREE.DoubleSide });
+    tongueMat = new THREE.MeshStandardMaterial({ color: 0xd6d8dd, roughness: 0.85, side: THREE.DoubleSide });
+    flashMat = new THREE.MeshStandardMaterial({ color: 0xe11d2a, roughness: 0.4, envMapIntensity: 0.5, side: THREE.DoubleSide });
+    inkMat = new THREE.MeshStandardMaterial({ color: 0x0b0b10, roughness: 0.45, envMapIntensity: 0.4, side: THREE.DoubleSide });
+    // the smooth upper bulges up a little where it blends into the collar: measure how high its top really is,
+    // so the tongue and laces sit right on it
+    const fld = bootField({ w: PROF.w, h: PROF.h, len: BOOT_LEN, mirror, curl: (t) => insideCurl(t) * 0.7, collar: C });
+    const topAt = (t) => { const z = -BOOT_LEN / 2 + t * BOOT_LEN; let lo = 0, hi = 0.2; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (fld(0, m, z) < 0) lo = m; else hi = m; } return lo; };
+    const lift = (extra) => (t) => Math.min(0.009, Math.max(0, topAt(t) - PROF.h(t))) + extra;   // (the laces stop where the collar starts)
+    det.add(new THREE.Mesh(bootPatch(0.35, 0.635, (t, k) => T - 0.34 + 0.68 * k, lift(0.0018), mirror, 20, 6), tongueMat));
+    for (let i = 0; i < 6; i++) {   // laces, a little rounded (cord), across the tongue
+      const tc = 0.375 + i * 0.047;
+      det.add(new THREE.Mesh(bootPatch(tc - 0.0075, tc + 0.0075, (t, k) => T - 0.42 + 0.84 * k, lift(0.0042), mirror, 2, 8), laceMat));
+    }
+    // heel flames: slanted slashes rising from the lower midfoot to the top of the heel, alternating colours
+    for (const sd of [0, 1]) for (let i = 0; i < 9; i++) {
+      const ts = 0.5 + i * 0.04, a0 = 0.06 + 0.05 * (i % 3), len = 0.995 - ts;
+      det.add(new THREE.Mesh(bootPatch(ts, 0.995, (t, k) => {
+        const f = (t - ts) / len, a = a0 + f * (1.05 - a0) * (0.62 + 0.05 * (i % 4)) + (k - 0.5) * (0.05 + 0.3 * f) * (1 - f * 0.35);
+        return sd === 0 ? a : Math.PI - a;
+      }, 0.0028 + 0.0003 * i, mirror, 22, 3), i % 2 ? inkMat : flashMat));
+    }
+    // a dark stripe up the back of the collar, and a thin dark rim round the top
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.009, CHT * 0.95, 0.004), inkMat);
+    stripe.position.set(0, CHT * 0.5, CR * C.sz + 0.002); cg.add(stripe);
+    const rim = new THREE.Mesh(ringG(0.0022), tongueMat); rim.position.y = CHT; cg.add(rim);
   } else {
     // (1.0) FLOW BOOT: rounder and fuller, laceless — the front in the boot's colour, a FROSTED (light) heel
     // and collar with a slanted edge, a wide band over the midfoot, and a short knit collar
@@ -898,7 +969,7 @@ function buildBoot(side, shape) {
   }
 
   // gold studs (1.0: Knit = more, angled blades · Flow = round studs)
-  const STUDS = shape === 'knit'
+  const STUDS = shape === 'knit' || shape === 'blaze'
     ? [[-0.026, -0.105, 2], [0.026, -0.105, -2], [-0.032, -0.06, 2], [0.032, -0.06, -2], [-0.03, -0.015, 2], [0.03, -0.015, -2], [0, -0.085, 0], [-0.022, 0.085, 0], [0.022, 0.085, 0]]
     : shape === 'flow'
       ? [[-0.025, -0.1, 1], [0.025, -0.1, 1], [-0.031, -0.05, 1], [0.031, -0.05, 1], [0, -0.075, 1], [0, -0.025, 1], [-0.022, 0.085, 1], [0.022, 0.085, 1]]
@@ -924,6 +995,7 @@ function buildBoot(side, shape) {
   grp.userData.accentMat = accentMat; grp.userData.darkMat = darkMat; grp.userData.plateMat = plateMat;
   grp.userData.studMat = studMat; grp.userData.laceMat = laceMat; grp.userData.collarMat = collarMat;
   grp.userData.frostMat = frostMat; grp.userData.shape = shape;
+  grp.userData.tongueMat = tongueMat; grp.userData.flashMat = flashMat; grp.userData.inkMat = inkMat;   // (2.0) Blaze
   return grp;
 }
 // (1.0) free a boot's pieces when it's swapped for another shape

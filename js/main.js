@@ -325,7 +325,7 @@ const menu = new Menu(scene, {
   setMap: (id) => { if (online.active) online.leave(false); loadMap(id); placeForRole(); menuReopen(); },
   setRole: (r) => { prefs.role = r; savePrefs(); applyPrefs(); },
   setBoot: (i) => { prefs.boot = i; prefs.bootDesign = null; savePrefs(); applyPrefs(); },
-  setBootShape: (sh) => { prefs.bootShape = BOOT_SHAPES.includes(sh) ? sh : 'classic'; savePrefs(); applyPrefs(); },   // (1.0) Locker: Classic · Knit · Flow
+  setBootShape: (sh) => { prefs.bootShape = BOOT_SHAPES.includes(sh) ? sh : 'classic'; savePrefs(); applyPrefs(); },   // (1.0) Locker: Classic · Knit · Flow · (2.0) Blaze
   // owner code (typed on the keyboard) → you're A-0: every item, now and in future, is yours
   claimOwner: (code) => checkOwnerCode(code).then((ok) => {
     if (ok) { prefs.owner = true; giveOwnerEverything(); savePrefs(); applyPrefs(); }

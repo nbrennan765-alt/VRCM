@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'NEW BOOT SHAPE — BLAZE: a laced speed boot with a tall knitted sock collar, a faceted upper, flame slashes over the heel and bladed studs · works with every boot colour · pick it in the Locker (SHAPE › Blaze)',
       'FIXED: it no longer says YOU ARE OFFSIDE after you score (the warning only shows when a team-mate passes to you while you\'re offside)',
       'FIXED: you can\'t steal the other team\'s free kick, corner or throw-in any more · you have to stand back 9.15 m (2 m for a throw-in) like everyone else, and they wait until you have',
       'CHEST: the ball can now hit your chest, shoulders and neck (not just your head) · chest it down to control it',
