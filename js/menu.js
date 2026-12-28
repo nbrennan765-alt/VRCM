@@ -1947,7 +1947,7 @@ export class Menu {
         // (0.7) your badge, and a button to turn it off and on
         g.save(); if (!st.badgeOn) g.globalAlpha = 0.35; const bw = drawBadge(g, st.badge, CW - 60, 108, 30, 'right'); g.restore();
         btn(st.badgeOn ? 'Badge: On' : 'Badge: Off', CW - 60 - bw - 14 - 140, 86, 140, 44, () => A.toggleBadge(), { selected: st.badgeOn, size: 20 });
-        if (st.owner) btn('Change badge', CW - 60 - bw - 14 - 140 - 12 - 170, 86, 170, 44, () => A.pickBadge(), { size: 20 });   // (1.0) owner: wear any badge
+        if (st.badgePicks) btn('Change badge', CW - 60 - bw - 14 - 140 - 12 - 170, 86, 170, 44, () => A.pickBadge(), { size: 20 });   // (2.0) owner: any badge · co-owner: co-owner or any below it
       }
       text(st.playerId || st.owner ? '' : 'Getting your ID… (needs internet)', CW - 60, 104, 17, '#93c5fd', 'right', '400');
       // secret owner entrance: tap the Player ID 5 times quickly (no button, so nobody else knows)

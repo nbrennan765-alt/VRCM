@@ -2,6 +2,7 @@
 // badges.js — in-game badges (0.7, new set in 1.0)
 //   OWNER    (red, gold crown): the owner, player ID A-0 (proved with the owner code).
 //   CO-OWNER (purple, silver crown): player IDs in COOWNERS (B-3 = Doxyy).
+//   (2.0) The owner can wear ANY badge (co-owner too); a co-owner can wear co-owner or any badge below it.
 //   CONTENT CREATOR levels, lowest to highest:
 //     SILVER CC → GOLD CC → DIAMOND CC → RUBY CC → VERIFIED (a round seal with a tick)
 //   Player IDs the owner picks, each with its level — add them to CREATORS.
@@ -35,12 +36,15 @@ const norm = (kind) => (OLD[kind] || kind);
 // how high a badge is (0 = no badge): owner, co-owner, verified, ruby, diamond, gold, silver
 export const badgeRank = (kind) => (BADGES[norm(kind)] ? BADGES[norm(kind)].rank : 0);
 
-// (1.0) the OWNER (A-0) can wear any badge except co-owner: owner, verified or any CC level ('pick')
-export const OWNER_PICKS = ['owner', 'verified', 'cc_ruby', 'cc_diamond', 'cc_gold', 'cc_silver'];
+// (2.0) the OWNER (A-0) can wear any badge — owner, CO-OWNER, verified or any CC level ('pick');
+// a CO-OWNER (Doxyy) can wear co-owner, verified or any CC level (every badge below co-owner)
+export const OWNER_PICKS = ['owner', 'coowner', 'verified', 'cc_ruby', 'cc_diamond', 'cc_gold', 'cc_silver'];
+export const COOWNER_PICKS = ['coowner', 'verified', 'cc_ruby', 'cc_diamond', 'cc_gold', 'cc_silver'];
+export const picksFor = (base) => (base === 'owner' ? OWNER_PICKS : base === 'coowner' ? COOWNER_PICKS : null);
 export function badgeFor(pid, pick) {
-  const base = badgeOf(pid);
+  const base = badgeOf(pid), P = picksFor(base);
   pick = norm(pick);
-  return base === 'owner' && OWNER_PICKS.includes(pick) ? pick : base;
+  return P && P.includes(pick) ? pick : base;
 }
 
 export function badgeOf(pid) {

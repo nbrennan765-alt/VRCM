@@ -32,7 +32,7 @@ import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } f
 import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS, bubbleTexture, pushOutOfBox } from './match.js';
 import { managerOf, buildManager, teamTalk, halfTimeTalk } from './managers.js';
 import { pressQuestions, pressDue, reaction as pressReaction, TONES as PRESS_TONES, PROMISES } from './press.js';
-import { badgeOf, badgeFor, OWNER_PICKS } from './badges.js';
+import { badgeOf, badgeFor, picksFor } from './badges.js';
 import { GIFTS } from './gifts.js';
 import { fetchMyGifts } from './giftnet.js';
 import { Presence, MAX_FRIENDS, FRIEND_LEN } from './presence.js';
@@ -299,6 +299,7 @@ const menu = new Menu(scene, {
     mapId: world.id, mapName: mapLabel(world.id),
     ball: prefs.ball, balls: [...BALLS, ...SHOP_BALLS.filter((b) => prefs.owned.balls.includes(b.id))], teams: TEAMS, name: prefs.name,
     coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, badge: badgeFor(prefs.owner ? OWNER_ID : prefs.playerId, prefs.badgePick), badgeOn: prefs.showBadge !== false,
+    badgePicks: !!picksFor(badgeOf(prefs.owner ? OWNER_ID : prefs.playerId)),   // (2.0) owner + co-owners can change their badge
     gift: prefs.giftShow && prefs.giftShow.length ? giftById(prefs.giftShow[0]) : null, idIndex: indexFromId, bootDesign: prefs.bootDesign, bootShape: prefs.bootShape || 'classic', hat: prefs.hat, shopBoots: SHOP_BOOTS, shopBalls: SHOP_BALLS, shopHats: SHOP_HATS, shopGloves: SHOP_GLOVES, glove: prefs.glove, bundles: BUNDLES, currency: localCurrency(), paymentsOn: PAYMENTS_ON, coinPacks: billing.ready ? billing.packs() : [],
     levels: DIFFICULTY,
     loading: G.load ? { p: G.load.p, text: G.load.text || 'Loading…' } : null,
@@ -390,7 +391,8 @@ const menu = new Menu(scene, {
   micAnswer: (yes) => micAnswer(yes),   // (0.9) the "allow your microphone?" question
   // (0.7) turn your badge off and on: others see the change within a few seconds
   // (1.0) the owner picks which badge to wear: Owner or any content creator badge
-  pickBadge: () => { if (!prefs.owner) return; const i = OWNER_PICKS.indexOf(prefs.badgePick || 'owner'); prefs.badgePick = OWNER_PICKS[(i + 1) % OWNER_PICKS.length]; prefs.showBadge = true; savePrefs(); },
+  // (2.0) the owner and co-owners can change which badge they wear
+  pickBadge: () => { const pid = prefs.owner ? OWNER_ID : prefs.playerId, base = badgeOf(pid), P = picksFor(base); if (!P) return; const i = P.indexOf(badgeFor(pid, prefs.badgePick)); prefs.badgePick = P[(i + 1) % P.length]; prefs.showBadge = true; savePrefs(); },
   toggleBadge: () => { prefs.showBadge = prefs.showBadge === false; savePrefs(); flash(prefs.showBadge ? 'Your badge is ON' : 'Your badge is OFF · nobody can see it', '#facc15', 2.5); },
   toggleMuteAll: () => { voice.setMuteAll(!voice.muteAll); },
   toggleMute: (key) => { voice.toggleMute(key); },
@@ -496,7 +498,7 @@ voice.setEnabled(prefs.voice !== false);
 var online = new Online({
   voice,
   scene, get ball() { return ball; }, get feet() { return feet; },
-  me: () => ({ name: prefs.name || 'Player', pid: prefs.owner ? OWNER_ID : (prefs.playerId || ''), nb: prefs.showBadge === false, ovr: ratings.overall(), bd: prefs.owner ? (prefs.badgePick || 'owner') : undefined,
+  me: () => ({ name: prefs.name || 'Player', pid: prefs.owner ? OWNER_ID : (prefs.playerId || ''), nb: prefs.showBadge === false, ovr: ratings.overall(), bd: picksFor(badgeOf(prefs.owner ? OWNER_ID : prefs.playerId)) ? (prefs.badgePick || undefined) : undefined,
     look: { boot: prefs.boot, bootDesign: prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? prefs.bootDesign : null, sock: prefs.sock, hat: prefs.hat && prefs.owned.hats.includes(prefs.hat) ? prefs.hat : null,
       bootShape: prefs.bootShape || 'classic', reach: +legReach(calib.data, 'right').toFixed(2) } }),   // (1.0) boot shape + how long your legs are
   head: (out) => { if (fullReplay && fullReplay.active) return out.copy(FRZ.head); rig.updateMatrixWorld(true); return camera.getWorldPosition(out); },
