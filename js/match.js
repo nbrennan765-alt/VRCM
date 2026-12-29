@@ -223,9 +223,9 @@ const BEARD = (lo) => {
 // a sleeve: open at the elbow, straight, then a rounded dome over the shoulder (the cuff is painted at the open end)
 function sleeveGeo(segs, dome) {
   const pts = [new THREE.Vector2(0.066, -0.22), new THREE.Vector2(0.069, -0.15), new THREE.Vector2(0.072, -0.06), new THREE.Vector2(0.073, 0)];
-  for (let i = 1; i <= dome; i++) { const a = (i / dome) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-4, 0.073 * Math.cos(a)), 0.028 * Math.sin(a))); }
+  for (let i = 1; i <= dome; i++) { const a = (i / dome) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-4, 0.073 * Math.cos(a)), 0.044 * Math.sin(a))); }   // (2.0: a rounder shoulder)
   const g = new THREE.LatheGeometry(pts, segs), p = g.attributes.position, uv = g.attributes.uv;
-  for (let i = 0; i < p.count; i++) uv.setY(i, (p.getY(i) + 0.22) / 0.248);   // (so the cuff stripe stays a thin band at the end)
+  for (let i = 0; i < p.count; i++) uv.setY(i, (p.getY(i) + 0.22) / 0.264);   // (so the cuff stripe stays a thin band at the end)
   return g;
 }
 const MOUSTACHE = (() => { const g = new THREE.CapsuleGeometry(0.006, 0.03, 3, 6); g.rotateZ(Math.PI / 2); g.scale(1, 0.8, 0.6); return g; })();
@@ -295,18 +295,93 @@ function faceMat(skin, stubble) {
   if (!faceMats.has(k)) faceMats.set(k, new THREE.MeshStandardMaterial({ color: skin.color, map: FACE_TEX[stubble ? 1 : 0], roughness: 0.6 }));
   return faceMats.get(k);
 }
+// ---------- (2.0) MORE REALISTIC BODIES ----------
+// Same joints and parts as before (so every animation is the same), but real body shapes: a V-shaped chest
+// (wider at the chest, in at the waist, the loose shirt flaring a little at the hem, a hint of pecs and
+// shoulder blades), sloping shoulders, rounder deltoids, biceps, forearms that taper to the wrist, real hands
+// (palm, fingers and thumb — keepers get the same shape as big gloves), quads at the front of the thigh and
+// calves at the back of the leg. About the same number of triangles as before.
+const knots = (K) => (t) => {   // smooth curve through [t, value] points
+  if (t <= K[0][0]) return K[0][1];
+  for (let i = 1; i < K.length; i++) if (t <= K[i][0]) { const [t0, a] = K[i - 1], [t1, b] = K[i], k = (t - t0) / (t1 - t0); return a + (b - a) * (0.5 - 0.5 * Math.cos(k * Math.PI)); }
+  return K[K.length - 1][1];
+};
+const TORSO_H = 0.52;   // t = 0 at the shirt hem (y 1.04), 1 at the armpits (y 1.56)
+const TW = knots([[0, 0.19], [0.14, 0.18], [0.32, 0.172], [0.56, 0.184], [0.78, 0.196], [0.92, 0.198], [1, 0.192]]);   // half-width
+const TF = knots([[0, 0.138], [0.16, 0.128], [0.34, 0.12], [0.6, 0.128], [0.78, 0.136], [0.92, 0.13], [1, 0.12]]);    // half-depth, front
+const TB = knots([[0, 0.132], [0.3, 0.12], [0.55, 0.128], [0.7, 0.136], [0.86, 0.138], [1, 0.124]]);                  // half-depth, back
+const SUPER = 0.78;   // cross-section between an oval (1) and a rounded box (smaller)
+function torsoPoint(t, th) {   // th = 0 at the front, turning toward +x
+  const sx = Math.sin(th), cz = Math.cos(th), X = Math.sign(sx) * Math.pow(Math.abs(sx), SUPER), Z = Math.sign(cz) * Math.pow(Math.abs(cz), SUPER);
+  let d = cz > 0 ? TF(t) : TB(t);
+  if (cz > 0) d *= 1 + 0.045 * Math.exp(-((t - 0.78) ** 2) / 0.012) * (1 - 0.55 * Math.exp(-(sx * sx) / 0.03));   // pecs (a dip down the middle)
+  else d *= 1 + 0.03 * Math.exp(-((t - 0.8) ** 2) / 0.015) * Math.exp(-((Math.abs(sx) - 0.45) ** 2) / 0.05);       // shoulder blades
+  return [TW(t) * X, d * Z];
+}
+function torsoGeo(rs, hs) {
+  const g = new THREE.CylinderGeometry(1, 1, TORSO_H, rs, hs), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = Math.hypot(x, z), t = (y + TORSO_H / 2) / TORSO_H;
+    const [X, Z] = torsoPoint(t, Math.atan2(x, z)); p.setXYZ(i, X * r, y, Z * r);
+  }
+  g.computeVertexNormals(); return g;
+}
+// how far out the shirt is at height y (relative to the chest centre) and sideways position x — for the numbers
+function torsoDepth(y, x, front) {
+  const t = (y + TORSO_H / 2) / TORSO_H; let best = 0, bd = 1e9;
+  for (let i = 0; i <= 200; i++) { const th = front ? -Math.PI / 2 + (i / 200) * Math.PI : Math.PI / 2 + (i / 200) * Math.PI, [X, Z] = torsoPoint(t, th); if (Math.abs(X - x) < bd) { bd = Math.abs(X - x); best = Math.abs(Z); } }
+  return best;
+}
+// the top of the shirt: slopes down from the neck to the shoulders (no flat lid)
+function yokeGeo(rs, rings) {
+  const g = new THREE.SphereGeometry(1, rs, rings, 0, Math.PI * 2, 0, Math.PI / 2), p = g.attributes.position, t0 = 0.96;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), r = Math.min(1, Math.hypot(x, z)), [X, Z] = torsoPoint(t0, Math.atan2(x, z));
+    p.setXYZ(i, X * r * 1.012, 0.1 * (1 - Math.pow(r, 1.65)), Z * r * 1.012);
+  }
+  g.computeVertexNormals(); return g;
+}
+// push a limb (made along -y from 0 to -len) out at the front / back: f(t) and b(t), t = 0 at the top
+function muscle(geo, len, f, b, side = null) {
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = Math.min(1, Math.max(0, -p.getY(i) / len)), x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z);
+    if (r < 1e-6) continue;
+    const c = z / r; p.setZ(i, z * (1 + f(t) * Math.max(0, c) ** 2 + b(t) * Math.max(0, -c) ** 2));
+    if (side) p.setX(i, x * (1 + side(t) * (x / r) ** 2));
+  }
+  geo.computeVertexNormals(); return geo;
+}
+const bump = (c, w, h) => (t) => h * Math.exp(-((t - c) ** 2) / w);
+// a relaxed hand hanging from the wrist: palm, fingers together, thumb in front (palms face the legs)
+function handGeo(lo = false, k = 1) {
+  const pieces = [];
+  const palm = new THREE.SphereGeometry(1, lo ? 6 : 10, lo ? 4 : 8); palm.scale(0.02 * k, 0.046 * k, 0.037 * k); palm.translate(0, -0.03 * k, 0.002 * k); pieces.push(palm);   // (its top tucks into the wrist)
+  if (!lo) {
+    const fing = new THREE.CapsuleGeometry(0.016 * k, 0.04 * k, 3, 8); fing.scale(1.0, 1, 2.1); fing.rotateX(-0.12); fing.translate(0.001 * k, -0.09 * k, 0.008 * k); pieces.push(fing);
+    const th = new THREE.CapsuleGeometry(0.011 * k, 0.036 * k, 3, 6); th.rotateX(-0.32); th.translate(0, -0.052 * k, 0.034 * k); pieces.push(th);
+  } else { palm.scale(1, 1.4, 1); palm.translate(0, -0.016 * k, 0); }
+  for (const q of pieces) { q.deleteAttribute('uv'); }
+  const out = pieces.length > 1 ? mergeGeometries(pieces) : pieces[0];   // (all indexed, so the baked player stays indexed = light)
+  if (pieces.length > 1) pieces.forEach((q) => q.dispose());
+  const n = out.attributes.position.count; out.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2));
+  return out;
+}
+const thighGeo = (segs = 14, lo = false) => muscle(limb(0.445, 0.082, 0.086, 0.054, 0.26, 0.006, segs, lo), 0.445, bump(0.42, 0.05, 0.14), bump(0.3, 0.06, 0.06), bump(0.35, 0.06, 0.04));   // quads + hamstrings
+const shinGeo = (segs = 14, lo = false) => muscle(limb(0.4, 0.054, 0.062, 0.04, 0.28, 0.004, segs, lo), 0.4, (t) => -0.06 * Math.exp(-((t - 0.4) ** 2) / 0.08), bump(0.26, 0.025, 0.2), bump(0.27, 0.025, 0.07));   // flat shin, calf at the back and sides
+const upperArmGeo = (segs = 14, lo = false) => muscle(limb(0.33, 0.054, 0.06, 0.043, 0.45, 0.005, segs, lo), 0.33, bump(0.55, 0.03, 0.12), bump(0.4, 0.04, 0.06));   // biceps + triceps (a bit past the elbow, so a bent arm looks joined)
+const foreArmGeo = (segs = 14, lo = false) => { const g = limb(0.32, 0.046, 0.05, 0.029, 0.24, 0.032, segs, lo); g.scale(1, 1, 0.9); return g; };   // (starts a little above the elbow)
+
 const GEO = {
   // VRFS-style footballer: slim athletic body, baggy kit, chunky boots and hands, a face
-  chest: (() => { const g = new THREE.CylinderGeometry(0.215, 0.17, 0.52, 20, 4); // roomy shirt, wide shoulders
-    const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i), x = p.getX(i), z = p.getZ(i);
-      const k = 1 + 0.1 * Math.cos((y / 0.52) * Math.PI); p.setXYZ(i, x * k, y, z * k * 0.64); }
-    g.computeVertexNormals(); return g; })(),
-  shoulders: (() => { const g = new THREE.SphereGeometry(0.215, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1.06, 0.45, 0.64); return g; })(),
+  chest: torsoGeo(24, 10),   // (2.0) a real V-shaped chest in a loose shirt
+  shoulders: yokeGeo(24, 6),  // (2.0) sloping shoulders
   vneck: (() => { const g = new THREE.BoxGeometry(0.018, 0.1, 0.012); return g; })(),
+  collar: (() => { const g = new THREE.CylinderGeometry(0.065, 0.07, 0.034, 20, 1, true); g.scale(1, 1, 0.94); return g; })(),
   shorts: (() => { const g = new THREE.CylinderGeometry(0.18, 0.205, 0.2, 20); g.scale(1, 1, 0.72); return g; })(),
   shortLeg: down(new THREE.CylinderGeometry(0.098, 0.112, 0.24, 14), 0.24),   // loose shorts
-  thigh: limb(0.432, 0.074, 0.078, 0.054, 0.3),                                 // 0.8: muscular thigh
-  shin: limb(0.4, 0.056, 0.066, 0.046, 0.3, 0.004),                              // socks pulled up to the knee (0.8: calf shape)
+  thigh: thighGeo(),                                                            // (2.0) quads at the front
+  shin: shinGeo(),                                                              // socks pulled up to the knee (2.0: a real calf at the back)
   sockTop: down(new THREE.CylinderGeometry(0.068, 0.066, 0.05, 14), 0.05),
   sockStripe: down(new THREE.CylinderGeometry(0.0665, 0.065, 0.022, 14), 0.022),
   boot: (() => { const g = cap(0.056, 0.2, 12); g.rotateX(Math.PI / 2); g.scale(1, 0.72, 1);   // (2.0) a boot shape: a low, pointed toe and a higher heel
@@ -315,12 +390,12 @@ const GEO = {
     g.computeVertexNormals(); g.translate(0, -0.035, 0.07); return g; })(),
   sole: (() => { const g = new THREE.BoxGeometry(0.1, 0.018, 0.29); g.translate(0, -0.07, 0.07); return g; })(),
   bootStripe: (() => { const g = new THREE.BoxGeometry(0.114, 0.012, 0.12); g.translate(0, -0.03, 0.04); return g; })(),
-  upperArm: limb(0.31, 0.053, 0.058, 0.042, 0.4, 0.005),
+  upperArm: upperArmGeo(),
   sleeve: sleeveGeo(14, 6),   // (2.0) loose sleeves to the elbow, with a rounded shoulder (no flat top) and open at the end
-  foreArm: limb(0.296, 0.044, 0.046, 0.032, 0.25, 0.008),
-  hand: (() => { const g = new THREE.SphereGeometry(0.052, 12, 10); g.scale(0.72, 1.2, 0.5); return g; })(),   // (2.0) a flatter hand
-  glove: new THREE.SphereGeometry(0.078, 12, 10),
-  neck: new THREE.CylinderGeometry(0.05, 0.058, 0.1, 12),
+  foreArm: foreArmGeo(),
+  hand: handGeo(),            // (2.0) a real hand: palm, fingers, thumb
+  glove: handGeo(false, 1.5), // (2.0) keeper gloves: a big hand shape
+  neck: (() => { const g = new THREE.CylinderGeometry(0.053, 0.062, 0.11, 14); g.scale(1, 1, 0.94); return g; })(),
   head: headGeo(28, 20),                                                     // (2.0) sculpted, with a painted face
   hair: new THREE.SphereGeometry(0.117, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
   hairs: Object.fromEntries(Object.entries(HAIR_STYLES).map(([k, f]) => [k, f(false)])),
@@ -338,25 +413,24 @@ const GEO = {
 // (2.0) FAR-AWAY PLAYERS: the same shapes with fewer triangles (a player ~22 m+ away uses these). Same size, same
 // joints, same kit — from that far it looks the same, and a full match draws about a third of the triangles.
 // Tiny face details (eyes, brows, nose, ears) are left off: they're a few pixels at that distance.
-const LO_SKIP = new Set([GEO.vneck, GEO.ear, GEO.eye, GEO.pupil, GEO.brow, GEO.nose, GEO.moustache]);
+// (2.0) the shirt numbers sit just off the new chest shape
+const NUM_BACK_Z = torsoDepth(1.36 - 1.3, 0, false) + 0.006, NUM_FRONT_Z = torsoDepth(1.45 - 1.3, -0.075, true) + 0.006;
+const LO_SKIP = new Set([GEO.vneck, GEO.collar, GEO.ear, GEO.eye, GEO.pupil, GEO.brow, GEO.nose, GEO.moustache]);
 const GEO_LO = new Map([
-  [GEO.chest, (() => { const g = new THREE.CylinderGeometry(0.215, 0.17, 0.52, 10, 2);
-    const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i), x = p.getX(i), z = p.getZ(i);
-      const k = 1 + 0.1 * Math.cos((y / 0.52) * Math.PI); p.setXYZ(i, x * k, y, z * k * 0.64); }
-    g.computeVertexNormals(); return g; })()],
-  [GEO.shoulders, (() => { const g = new THREE.SphereGeometry(0.215, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1.06, 0.45, 0.64); return g; })()],
+  [GEO.chest, torsoGeo(10, 4)],
+  [GEO.shoulders, yokeGeo(10, 3)],
   [GEO.shorts, (() => { const g = new THREE.CylinderGeometry(0.18, 0.205, 0.2, 10); g.scale(1, 1, 0.72); return g; })()],
   [GEO.shortLeg, down(new THREE.CylinderGeometry(0.098, 0.112, 0.24, 7), 0.24)],
-  [GEO.thigh, limb(0.432, 0.074, 0.078, 0.054, 0.3, 0.006, 7, true)],
-  [GEO.shin, limb(0.4, 0.056, 0.066, 0.046, 0.3, 0.004, 7, true)],
+  [GEO.thigh, thighGeo(7, true)],
+  [GEO.shin, shinGeo(7, true)],
   [GEO.sockTop, down(new THREE.CylinderGeometry(0.068, 0.066, 0.05, 7), 0.05)],
   [GEO.boot, (() => { const g = new THREE.CapsuleGeometry(0.056, 0.2, 2, 6); g.rotateX(Math.PI / 2); g.scale(1, 0.72, 1); g.translate(0, -0.035, 0.07); return g; })()],
-  [GEO.upperArm, limb(0.31, 0.053, 0.058, 0.042, 0.4, 0.005, 6, true)],
+  [GEO.upperArm, upperArmGeo(6, true)],
   [GEO.sleeve, sleeveGeo(7, 3)],
-  [GEO.foreArm, limb(0.296, 0.044, 0.046, 0.032, 0.25, 0.008, 6, true)],
-  [GEO.hand, new THREE.SphereGeometry(0.052, 6, 4)],
-  [GEO.glove, new THREE.SphereGeometry(0.078, 6, 4)],
-  [GEO.neck, new THREE.CylinderGeometry(0.05, 0.058, 0.1, 6)],
+  [GEO.foreArm, foreArmGeo(6, true)],
+  [GEO.hand, handGeo(true)],
+  [GEO.glove, handGeo(true, 1.5)],
+  [GEO.neck, new THREE.CylinderGeometry(0.053, 0.062, 0.11, 6)],
   [GEO.head, headGeo(12, 9)],
   ...Object.keys(HAIR_STYLES).map((k) => [GEO.hairs[k], HAIR_STYLES[k](true)]),
   [GEO.beard, BEARD(true)],
@@ -477,7 +551,7 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
   // body (front of the player faces +z)
   add(root, GEO.chest, m.shirt, 0, 1.3, 0);
   add(root, GEO.shoulders, m.shoulders || m.shirt, 0, 1.54, 0);
-  for (const sx of [-1, 1]) { const v = add(root, GEO.vneck, m.trim || WHITE, sx * 0.022, 1.565, 0.118); v.rotation.z = sx * 0.5; v.rotation.x = -0.25; }
+  add(root, GEO.collar, m.trim || WHITE, 0, 1.607, 0);   // (2.0) a collar round the neck (the old white V stuck out upside down)
   add(root, GEO.shorts, m.shorts, 0, 0.98, 0);
   add(root, GEO.neck, skin, 0, 1.63, 0);
   const head = new THREE.Bone(); head.position.y = 1.77; root.add(head);
@@ -502,8 +576,8 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
   if (!opts.noNumber) {   // (referees have no numbers)
     const numTex = numberTex(opts.num ?? NUMBERS[slot] ?? slot + 1, m.ink, m.edge || 'rgba(0,0,0,0)');   // (opts.num: a sub's own number)
     // back + front numbers in one mesh (0.8: one draw call)
-    const back = GEO.numPlate.clone(); back.rotateY(Math.PI); back.translate(0, 1.36, -0.148);
-    const front = GEO.numFront.clone(); front.translate(-0.075, 1.45, 0.143);
+    const back = GEO.numPlate.clone(); back.rotateY(Math.PI); back.translate(0, 1.36, -NUM_BACK_Z);
+    const front = GEO.numFront.clone(); front.translate(-0.075, 1.45, NUM_FRONT_Z);
     const nums = new THREE.Mesh(mergeGeometries([back, front]), new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
     back.dispose(); front.dispose(); nums.userData.ownGeo = true; root.add(nums);
   }
@@ -522,7 +596,7 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
       add(foot, GEO.boot, boot); add(foot, GEO.sole, SOLE); add(foot, GEO.bootStripe, WHITE);
     }
     legs.push({ hip, knee });
-    const sh = new THREE.Bone(); sh.position.set(s * 0.24, 1.5, 0); root.add(sh);
+    const sh = new THREE.Bone(); sh.position.set(s * 0.232, 1.5, 0); root.add(sh);
     add(sh, GEO.sleeve, m.sleeve || m.shirt); add(sh, GEO.upperArm, opts.jacket || skin);   // (managers: long sleeves)
     const elbow = new THREE.Bone(); elbow.position.y = -0.3; elbow.rotation.x = -0.35; sh.add(elbow);
     bones.push(hip, knee, foot, sh, elbow); elbows.push(elbow);

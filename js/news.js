@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'MORE REALISTIC AI BODIES: a proper chest and waist, sloping shoulders, a real collar, muscles in the arms and legs (biceps, quads, calves), real hands with fingers and a thumb, and keeper gloves shaped like hands',
       'GLOVES: when your gloves are out, your boots and legs are hidden (tap Y to get your feet back). The gloves now line up with your arm, so twisting your wrist turns them like a real hand, and you can\'t see inside them any more',
       'FREE PLAY GLOVES: in Free Play anyone can tap Y to get keeper gloves out (no need to switch to keeper), and catch anywhere on the pitch. Tap Y again for your feet',
       'LOCKER: your keeper gloves are in the Locker now (next to hats), so you can change them there and not just in the Store',
