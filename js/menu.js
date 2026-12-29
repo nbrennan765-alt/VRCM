@@ -1628,6 +1628,8 @@ export class Menu {
       });
       if (hats.length === 1) text('Get hats in the Store', X0 + 180, 550, 20, '#93c5fd', 'left', '600');
       btn('Store', CW - 56 - 240, CH - 96, 240, 68, () => { this.shopTab = 'bundles'; this.go('shop'); }, { icon: 'bag', size: 26, iconSize: 26 });
+      // (2.0) your GOAL CELEBRATION — tap to change it (the mirror shows it); other players see it when you score online
+      btn(`Celebration: ${st.celName}`, 290, CH - 96, 404, 68, () => A.pickCel(1), { size: 24 });
       back();
     }
 

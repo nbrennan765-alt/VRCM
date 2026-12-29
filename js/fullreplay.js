@@ -15,7 +15,7 @@ export const FR_HZ = 15;
 const CH = 900;                        // frames per memory chunk (1 minute)
 const KEEP = FR_HZ * 60 * 30;          // keep the last 30 minutes
 const ACT = 15;                        // per AI player / official: x y z · rx ry rz · visible · hips, knees, arms (8)
-const POSE = 24;                       // per person: visible · head xyz · head quat · facing · left boot xyz+quat · right boot xyz+quat · height
+const POSE = 29;                       // per person: visible · head xyz · head quat · facing · left boot xyz+quat · right boot xyz+quat · height · (2.0) celebration: amount, sleeves ×2, lean, bank
 const CORE = 10;                       // ball xyz + quat · match minute · score
 const XB = 8;                          // a player's own ball: visible · xyz · quat
 
@@ -73,6 +73,7 @@ function writePose(A, o, P) {
     const b = P[s]; A[k] = b.p.x; A[k + 1] = b.p.y; A[k + 2] = b.p.z; A[k + 3] = b.q.x; A[k + 4] = b.q.y; A[k + 5] = b.q.z; A[k + 6] = b.q.w; k += 7;
   }
   A[o + 23] = P.s || 1.6;
+  A[o + 24] = P.c || 0; A[o + 25] = P.sl ?? 0.36; A[o + 26] = P.sx || 0; A[o + 27] = P.bp || 0; A[o + 28] = P.br || 0;
 }
 function readPose(A, oa, B, ob, k, P) {
   const va = A[oa] > 0.5, vb = B[ob] > 0.5;
@@ -89,6 +90,8 @@ function readPose(A, oa, B, ob, k, P) {
     i += 7;
   }
   P.s = B[ob + 23] || 1.6;
+  P.c = Math.max(A[oa + 24], B[ob + 24]); P.sl = lerp(A[oa + 25], B[ob + 25], k) || 0.36; P.sx = lerp(A[oa + 26], B[ob + 26], k);
+  P.bp = lerp(A[oa + 27], B[ob + 27], k); P.br = lerp(A[oa + 28], B[ob + 28], k);
   return true;
 }
 

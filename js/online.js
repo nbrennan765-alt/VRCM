@@ -258,6 +258,7 @@ export class Online {
     room.on('fa', (d, from) => this.onFriendYes(d, from));
     room.on('fd', (d, from) => this.onFriendNo(d, from));
     room.on('xbx', (d, from) => { if (d && d.id === from) this.dropXB(from); });
+    room.on('cel', (d, from) => { const r = this.remotes.get(from); if (r && d && typeof d.id === 'string') r.celebrate(d.id); });   // (2.0) their goal celebration
     room.onJoin((id) => { room.send('hi', this.hello(), id); if (this.voice && this.voice.mic) room.addStream(this.voice.mic, id); });
     room.onLeave((id) => this.dropPeer(id));
     room.onStream((stream, from) => {
@@ -535,6 +536,9 @@ export class Online {
     const a = Math.random() * Math.PI * 2;
     this.h.setPlayer(Math.cos(a) * 4, Math.sin(a) * 3, Math.random() * Math.PI * 2);
   }
+
+  // (2.0) you scored: everyone else sees your avatar do your celebration
+  celebrate(id) { if (this.room && id && id !== 'none') { this.room.send('cel', { id }); return true; } return false; }
 
   onPracticeGoal(d, from) {
     const name = from === this.self ? this.h.me().name : this.info.get(from)?.name || 'Someone';

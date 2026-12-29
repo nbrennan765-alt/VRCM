@@ -152,10 +152,11 @@ export function buildOnlineAvatar(kit, opts = {}) {
     const hole = new THREE.Mesh(LEG_HOLE_GEO, DARK_MAT); hole.position.copy(leg.position); hole.rotation.z = leg.rotation.z; root.add(hole);
   }
   // short sleeves, hanging a little out from the shoulders — no arms inside
+  const sleeves = [];   // (2.0) [left, right]: celebrations move them
   for (const s of [1, -1]) {
     const sl = new THREE.Group(); sl.position.set(s * 0.18, 1.5, -0.005); sl.rotation.z = s * 0.36; sl.scale.z = 0.92;
     sl.add(new THREE.Mesh(SLEEVE_GEO, sleeveMat), new THREE.Mesh(HOLE_GEO, DARK_MAT), new THREE.Mesh(TRIM_GEO, trimMat));
-    root.add(sl);
+    root.add(sl); sleeves.push(sl);
   }
   const collar = new THREE.Mesh(COLLAR_GEO, trimMat); collar.rotation.x = Math.PI / 2; collar.position.y = 1.612; collar.scale.set(1, 0.78, 1); root.add(collar);
   const neck = new THREE.Mesh(NECK_GEO, SKIN_MAT); neck.position.y = 1.668; root.add(neck);
@@ -170,7 +171,7 @@ export function buildOnlineAvatar(kit, opts = {}) {
   const hatAt = new THREE.Group(); hatAt.position.set(0, 0.084, -0.006); head.add(hatAt);   // (sits above the visor)
   if (opts.hat) { opts.hat.scale.setScalar(1.1); hatAt.add(opts.hat); }
 
-  root.userData = { head, face, hatAt, own };
+  root.userData = { head, face, hatAt, own, sleeves };
   return root;
 }
 

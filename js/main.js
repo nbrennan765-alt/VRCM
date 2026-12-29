@@ -56,6 +56,7 @@ import { drawMedBoard, physioLines } from './medical.js';
 import { updateNets } from './goalnet.js';
 import { makeRainBuffer } from './rainsound.js';
 import { FullReplay } from './fullreplay.js';
+import { celebratePose, newScratch, clearCel, startOf, CEL_IDS, CEL_TOTAL, CELEBRATIONS, celName } from './celebrations.js';   // (2.0) goal celebrations
 var fullReplay = null;   // (2.0) full game replays (made below; var: loadMap can run first)
 const NET_BALLS = [];
 
@@ -151,7 +152,7 @@ const legs = new Legs(scene);
 const gloves = new Gloves(scene); // goalkeeper hands (Y to switch)
 
 // ---------- saved player choices + settings ----------
-const prefs = { name: '', owner: false, playerId: null, coins: START_COINS, owned: { boots: [], balls: [], hats: [] }, bootDesign: null, hat: null, boot: 0, sock: 0, ball: 'classic', crowd: true, role: 'outfield', snap: 45, speed: 1, legMode: 'exact', commentary: true, replays: true, reach: CONFIG.feet.heightScale, sound: true, quality: '2k' };
+const prefs = { name: '', owner: false, playerId: null, coins: START_COINS, owned: { boots: [], balls: [], hats: [] }, bootDesign: null, hat: null, boot: 0, sock: 0, ball: 'classic', crowd: true, role: 'outfield', snap: 45, speed: 1, legMode: 'exact', commentary: true, replays: true, reach: CONFIG.feet.heightScale, sound: true, quality: '2k', cel: 'slide' };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('vrcm.prefs')) || {}); } catch (e) { /* ignore */ }
 if (prefs.quality !== 'normal') prefs.quality = '2k'; // older saves said 'sharp'
 if (prefs.name && !checkName(prefs.name).ok) prefs.name = '';
@@ -340,6 +341,7 @@ const menu = new Menu(scene, {
     fulltime: G.fulltime,
     inVR: G.mode === 'vr',
     mapId: world.id, mapName: mapLabel(world.id),
+    cel: prefs.cel || 'none', celName: celName(prefs.cel || 'none'),   // (2.0)
     ball: prefs.ball, balls: [...BALLS, ...SHOP_BALLS.filter((b) => prefs.owned.balls.includes(b.id))], teams: TEAMS, name: prefs.name,
     coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, badge: badgeFor(prefs.owner ? OWNER_ID : prefs.playerId, prefs.badgePick), badgeOn: prefs.showBadge !== false,
     badgePicks: !!picksFor(badgeOf(prefs.owner ? OWNER_ID : prefs.playerId)),   // (2.0) owner + co-owners can change their badge
@@ -504,6 +506,7 @@ const menu = new Menu(scene, {
   // (2.0) LEADERBOARD
   openBoard: () => { G.lb = G.lb || { by: 'ovr' }; menu.go('leaderboard'); loadBoard(); },
   lbSort: (by) => { G.lb.by = by; buildBoard(); menu.draw(); },
+  pickCel: (dir) => { const id = pickCel(dir); flash(CEL_IDS.includes(id) ? `Celebration: ${celName(id)} · look in the mirror` : 'No celebration', '#fde047', 2); menu.draw(); },   // (2.0)
   // (2.0) How to play: shown once, the first time the menu opens on the home screen (not mid-match)
   firstHowto: () => { if (prefs.seenHowto || G.match || G.mode !== 'vr') return false; prefs.seenHowto = true; savePrefs(); return true; },   // (in the headset only)
   // (2.0) full game replays
@@ -568,7 +571,7 @@ var online = new Online({
   // (1.0) players' own balls in public practice (one each)
   newBall: (style) => { const b = new Ball(scene, { material: xbMaterial(style) }); b.setLights(world.ballLights); b.sync(); return b; },
   myBallStyle: () => ballStyleNow(),
-  myGoal: (kind) => { if (kind !== 'empty') { ratings.add('shooting', 1, 'goal', 1.5); prefs.onlineGoals = (prefs.onlineGoals || 0) + 1; savePrefs(); } },   // (1.0) you scored online (not into an empty net) · (2.0) counts for the leaderboard
+  myGoal: (kind) => { if (kind !== 'empty') { ratings.add('shooting', 1, 'goal', 1.5); prefs.onlineGoals = (prefs.onlineGoals || 0) + 1; savePrefs(); myCelebrate(true); } },   // (2.0) + your celebration (the others see it)   // (1.0) you scored online (not into an empty net) · (2.0) counts for the leaderboard
   myDefend: () => { if (!gloves.on) ratings.add('defending', 1, 'tackle', 1); },          // (1.0) you won it back from the other team
   myPass: () => ratings.add('passing', 2, 'pass', 0.8),                                   // (1.0) your pass reached a team-mate
   // (1.0) add friends in a lobby
@@ -632,6 +635,7 @@ function replaySource() {
   rig.updateMatrixWorld(true); camera.getWorldPosition(P.h); camera.getWorldQuaternion(P.q); P.y = G.bodyYaw;
   P.l.p.copy(feet.left.center); P.l.q.copy(feet.left.bootQ); P.r.p.copy(feet.right.center); P.r.q.copy(feet.right.bootQ);
   P.s = G.mode === 'vr' ? (calib.data.headY || 1.6) : 1.7;
+  celOn(P, G.myCel, 'myCel');   // (2.0) your goal celebration, as the others saw it
   FRZ.lookT -= 1;
   if (!FRZ.look || FRZ.lookT <= 0) {   // your look (boots, socks, hat, name) — refreshed now and then
     FRZ.lookT = 300;
@@ -799,6 +803,33 @@ window.__online = online;
 function menuReopen() { const sc = menu.screen; headInfo(); menu.open(sc, headWorld, G.bodyYaw); }
 function openMenu(screen = 'main') { headInfo(); menu.open(screen, headWorld, G.bodyYaw); }
 
+// ---------- (2.0) GOAL CELEBRATIONS ----------
+// you scored: online, everyone else's game plays your celebration on your avatar (celebrations.js);
+// it's also kept in the full replay. Your own view never moves.
+const celScratch = newScratch();
+function myCelebrate(online_) {
+  const id = prefs.cel || 'none';
+  if (!CEL_IDS.includes(id)) return;
+  if (online_ && online.active) online.celebrate(id);
+  G.myCel = { id, t0: performance.now(), t: 0, a: null, m: 1 };
+}
+// P: a pose to change (if a celebration is playing) · key: where it's kept in G (cleared when it ends)
+function celOn(P, c, key) {
+  clearCel(P);
+  if (!c) return;
+  c.t = (performance.now() - c.t0) / 1000;
+  if (c.t > CEL_TOTAL) { G[key] = null; return; }
+  if (!c.a) c.a = startOf(P, c.m);
+  celebratePose(c, P, celScratch);
+}
+function pickCel(dir = 1) {
+  const ids = CELEBRATIONS.map((c) => c[0]);
+  const i = Math.max(0, ids.indexOf(prefs.cel || 'none'));
+  prefs.cel = ids[(i + dir + ids.length) % ids.length]; savePrefs();
+  G.celPreview = CEL_IDS.includes(prefs.cel) ? { id: prefs.cel, t0: performance.now(), t: 0, a: null, m: 0 } : null;   // show it in the mirror
+  return prefs.cel;
+}
+
 // ---------- mirror (Hub): you, the way OTHER PLAYERS see you online ----------
 // (0.8) your online player model (avatar.js, through remote.js) stands in the mirror world
 // (world.js) and copies your real head and boots every frame — sharp in VR, and cheap.
@@ -866,6 +897,7 @@ function updateMenuMirror() {
   P.s = G.mode === 'vr' ? (calib.data.headY || 1.6) : 1.7;
   P.l.p.copy(feet.left.center); P.l.q.copy(feet.left.bootQ);
   P.r.p.copy(feet.right.center); P.r.q.copy(feet.right.bootQ);
+  celOn(P, G.celPreview, 'celPreview');   // (2.0) trying a celebration in the Locker: the mirror shows it
   menuAvatar.apply();
 }
 menu.onOpen = () => placeMenuMirror();
@@ -1916,7 +1948,7 @@ function beginMatch(keepWorld = false) {
     offsets: [club, opp].map((t) => career.squad(t.id).map((p) => p.rating - D.strengths[t.id])),
     ratings: [club, opp].map((t) => career.squad(t.id).map((p) => p.rating)),
     onGoal: (team, sc, late, info = {}) => {
-      if (team === 0 && info.you) ratings.add('shooting', 1, 'goal', 1.5);       // (1.0) your goal (2 goals = +1)
+      if (team === 0 && info.you) { ratings.add('shooting', 1, 'goal', 1.5); myCelebrate(false); }   // (1.0) your goal (2 goals = +1) · (2.0) your celebration (seen in the full replay)
       if (team === 0 && info.assist) ratings.add('passing', 5, 'assist', 1.5);   // (1.0) your assist (half a point)
       commentary.say(team === 0 ? (info.you ? 'goalYou' : info.assist ? 'goalAssist' : 'goalUs') : 'goalThem', 3);   // (0.9)
       if (sc[0] === sc[1]) setTimeout(() => commentary.say('equaliser', 2), 4200); else if (late) setTimeout(() => commentary.say('late', 2), 4200);

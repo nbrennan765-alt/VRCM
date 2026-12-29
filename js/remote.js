@@ -16,6 +16,7 @@ import { LegRig, legSizes } from './legrig.js';
 import { makeHat } from './hats.js';
 import { bootDesignById } from './shop.js';
 import { badgeOf, badgeFor, drawBadge } from './badges.js';
+import { celebratePose, newScratch, clearCel, startOf, CEL_IDS, CEL_TOTAL } from './celebrations.js';
 
 // online kits (original VRCM colours): team 0 blue, team 1 red, practice white
 export const ONLINE_KITS = [
@@ -29,6 +30,7 @@ const SOCK_COLS = [0x17181c, 0x5b2bb5, 0x2d2f34, 0xf1f5f9, 0xb91c1c, 0x1d4ed8, 0
 const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 const FLIP = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI);
 const t1 = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
+const e1 = new THREE.Euler(), HIP_Y = 0.95;   // (2.0) celebrations lean the body round the hips
 const SHORTS_BOTTOM = 0.5;   // (1.0) a standing player's floating leg stops here (just under their shorts)
 const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 
@@ -82,6 +84,14 @@ export class RemotePlayer {
     this.pose = { h: new THREE.Vector3(0, 1.6, 0), q: new THREE.Quaternion(), y: 0,
       l: { p: new THREE.Vector3(-0.15, 0.06, 0), q: new THREE.Quaternion() }, r: { p: new THREE.Vector3(0.15, 0.06, 0), q: new THREE.Quaternion() }, s: 1.6 };
     this.visible = false;
+    this.cel = null; this.celS = newScratch();   // (2.0) a goal celebration that's playing
+  }
+
+  // (2.0) they scored: play their celebration for ~3 s (then back to their real movement)
+  celebrate(id, m = 1) {
+    if (!CEL_IDS.includes(id)) return false;
+    this.cel = { id, t0: performance.now(), t: 0, a: null, m };
+    return true;
   }
 
   // look: { name, pid, boot, bootDesign, sock, hat }, kit: ONLINE_KITS[n] / PRACTICE_KIT
@@ -147,6 +157,12 @@ export class RemotePlayer {
       P[side].p.set(lerp(x[0], y[0], k), lerp(x[1], y[1], k), lerp(x[2], y[2], k));
       P[side].q.set(x[3], x[4], x[5], x[6]).slerp(q1.set(y[3], y[4], y[5], y[6]), k);
     }
+    clearCel(P);
+    if (this.cel) {   // (2.0) celebrating
+      const c = this.cel; c.t = (now - c.t0) / 1000;
+      if (c.t > CEL_TOTAL) this.cel = null;
+      else { if (!c.a) c.a = startOf(P, c.m); celebratePose(c, P, this.celS); }
+    }
     this.apply();
   }
 
@@ -154,9 +170,21 @@ export class RemotePlayer {
     const P = this.pose, body = this.body;
     // body stands under the head, facing where they face; crouching lowers it
     const fx = -Math.sin(P.y), fz = -Math.cos(P.y);
-    const yOff = THREE.MathUtils.clamp(P.h.y - 1.74, -0.8, 0.15);
+    const yOff = THREE.MathUtils.clamp(P.h.y - 1.74, -0.8, P.c > 0 ? 0.8 : 0.15);   // (2.0: a celebration can jump higher)
     body.position.set(P.h.x - fx * 0.06, yOff, P.h.z - fz * 0.06);
     body.rotation.set(0, P.y + Math.PI, 0);
+    // (2.0) celebrations: the body leans (bow / knee slide) and banks (aeroplane) round the hips, and the sleeves move
+    const bp = P.bp || 0, br = P.br || 0, U = body.userData;
+    if (bp || br) {
+      body.rotation.set(bp, P.y + Math.PI, br, 'YXZ');
+      t1.set(0, HIP_Y, 0).applyEuler(e1.set(bp, 0, br, 'YXZ'));
+      t1.set(-t1.x, HIP_Y - t1.y, -t1.z).applyAxisAngle(Y, P.y + Math.PI);   // keep the hips where they were
+      body.position.add(t1);
+    } else body.rotation.order = 'XYZ';
+    if (U.sleeves) {
+      const z = P.sl ?? 0.36, x = P.sx || 0;
+      U.sleeves[0].rotation.set(x, 0, z); U.sleeves[1].rotation.set(x, 0, -z);
+    }
     body.updateMatrixWorld(true);
     // head turns where they look (relative to the body)
     const head = body.userData.head;
