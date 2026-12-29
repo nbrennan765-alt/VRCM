@@ -676,7 +676,7 @@ function replaySource() {
   } else { const t = online.teamOf(online.self); kit = t >= 0 ? ONLINE_KITS[t] : PRACTICE_KIT; }
   const S = FRZ.src || (FRZ.src = {});   // (one object, reused every frame: no garbage)
   S.key = key; S.mapId = world.id; S.ball = ball; S.match = G.match || null; S.names = names; S.minute = G.match ? G.match.minute : 0; S.score = G.match ? G.match.score : null;
-  S.me = G.watch && G.match ? null : P; S.meLook = FRZ.look;   // (2.0: you came off: you're not in the replay any more) S.meKit = kit; S.remotes = online.active ? online.remotes : null; S.xb = online.xb.size ? online.xb : null;
+  S.me = G.watch && G.match ? null : P; S.meLook = FRZ.look; S.meKit = kit; S.remotes = online.active ? online.remotes : null; S.xb = online.xb.size ? online.xb : null;   // (2.0: you came off: you're not in the replay any more)
   return S;
 }
 function startFullReplay() {
@@ -3307,7 +3307,7 @@ window.__ceremony = (T) => startCeremony(T);
 window.__trophyWon = (res) => trophyWon(res);
 window.__sceneAction = () => sceneAction();
 window.__hurt = (kind) => hurtYou(rollInjury(kind || 'contact'));   // (0.8 tests)
-window.__hurtChoice = (off) => hurtChoice(off); window.__invitePoll = () => invitePoll(); window.__inviteCheck = (f) => inviteCheck(f);   // (tests, 2.0) window.__hurtYou = (days, name = 'Test injury') => hurtYou({ name, days });   // (tests, 2.0)
+window.__hurtChoice = (off) => hurtChoice(off); window.__invitePoll = () => invitePoll(); window.__inviteCheck = (f) => inviteCheck(f); window.__hurtYou = (days, name = 'Test injury') => hurtYou({ name, days });   // (tests, 2.0)
 window.__med = { start: () => startMedical(), action: () => medAction(), near: () => medNear(), line: () => medLine(), view: () => bodyView() };
 window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, menu, camera, renderer, scene, flares };
 Object.defineProperty(window.VRCM, 'world', { get: () => world });   // (tests)

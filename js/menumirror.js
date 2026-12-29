@@ -144,7 +144,7 @@ export class MenuMirror {
     if (key === this.plateKey) return;
     this.plateKey = key;
     if (this.plateMat.map) this.plateMat.map.dispose();
-    this.plateMat.map = plateTexture(String(name || 'Player'), sub);   // (2.0: your name exactly as you typed it, capitals and all) this.plateMat.needsUpdate = true;
+    this.plateMat.map = plateTexture(String(name || 'Player'), sub); this.plateMat.needsUpdate = true;   // (2.0: your name exactly as you typed it, capitals and all)
   }
 
   // put the card at (x, z) facing yaw, next to the menu; headY = your eye height (sets how high the glass is)
