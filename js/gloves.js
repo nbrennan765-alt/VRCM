@@ -14,6 +14,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { drawCrownPatch, splatterCanvas } from './hats.js';
 
 const PALM_R = 0.085;            // contact sphere of each glove
+// (2.0) the controller's grip pose points along the HANDLE (up and forward), not along your arm. The
+// gloves used to point that way too, so twisting your wrist swung the fingers round in a circle.
+// Now the fingers tip down to run along your forearm (a little raised, like a keeper's hand), so a
+// twist turns the glove on the spot like a real hand.
+const GLOVE_TILT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.62);
 const GRAB_RANGE = 0.17;         // palm-to-ball-surface distance you can catch from
 const v = new THREE.Vector3(), n = new THREE.Vector3(), rel = new THREE.Vector3();
 
@@ -151,6 +156,9 @@ export function makeGlove(side, design = DEFAULT_GLOVE) {
   // short fitted cuff: a soft sleeve that tapers to the wrist, with a rolled rim
   bodyParts.push(paint(tube([[0.033, -0.004], [0.0385, 0.004], [0.0402, 0.028], [0.0418, 0.054], [0.043, 0.062], [0.0415, 0.0668], [0.037, 0.068], [0.034, 0.064]]),
     (nx, ny, nz, x, y, z) => (z > 0.0605 ? COL.accent : COL.cuff)));
+  // (2.0) the cuff is closed inside (a lining), so you can't see into an empty glove when you turn your hand
+  { const lin = COL.cuff.clone().multiplyScalar(0.55);
+    bodyParts.push(paint(part(new THREE.CircleGeometry(0.0412, 28), new THREE.Vector3(0, 0, 0.05)), () => lin)); }
   // wide wrist strap crossing the back of the wrist (not all the way round), with dark edges
   {
     const strap = new THREE.CylinderGeometry(0.0458, 0.0458, 0.03, 32, 1, true, 0, Math.PI * 1.35);
@@ -193,14 +201,14 @@ class Glove {
   }
   update(ctrlPos, ctrlQuat, dt) {
     this.prev.copy(this.started ? this.pos : ctrlPos);
-    this.pos.copy(ctrlPos); this.quat.copy(ctrlQuat); this.started = true;
+    this.pos.copy(ctrlPos); this.quat.copy(ctrlQuat).multiply(GLOVE_TILT); this.started = true;
     v.subVectors(this.pos, this.prev).divideScalar(Math.max(dt, 1e-4));
     if (v.length() > 25) v.set(0, 0, 0); // teleport / snap turn
     this.vel.lerp(v, 0.6);
     const s = this.side === 'left' ? 1 : -1;
-    this.palm.set(s * 0.02, 0, -0.08).applyQuaternion(ctrlQuat).add(ctrlPos);
-    this.normal.set(s, 0, 0).applyQuaternion(ctrlQuat);
-    this.mesh.position.copy(ctrlPos); this.mesh.quaternion.copy(ctrlQuat);
+    this.palm.set(s * 0.02, 0, -0.08).applyQuaternion(this.quat).add(ctrlPos);
+    this.normal.set(s, 0, 0).applyQuaternion(this.quat);
+    this.mesh.position.copy(ctrlPos); this.mesh.quaternion.copy(this.quat);
   }
 }
 

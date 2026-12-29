@@ -10,7 +10,7 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
-      'GLOVES: when your gloves are out, your boots and legs are hidden (tap Y to get your feet back)',
+      'GLOVES: when your gloves are out, your boots and legs are hidden (tap Y to get your feet back). The gloves now line up with your arm, so twisting your wrist turns them like a real hand, and you can\'t see inside them any more',
       'FREE PLAY GLOVES: in Free Play anyone can tap Y to get keeper gloves out (no need to switch to keeper), and catch anywhere on the pitch. Tap Y again for your feet',
       'LOCKER: your keeper gloves are in the Locker now (next to hats), so you can change them there and not just in the Store',
       'VIPER SET (owner items): black and neon green Viper boots, Viper keeper gloves with a green hexagon on the back, and a backwards Viper Cap — only AJayy and Doxyy have them',
