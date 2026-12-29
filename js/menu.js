@@ -87,13 +87,26 @@ function drawBootIcon(g, d, cx, cy, s) {
     g.restore();
     g.strokeStyle = red; g.lineWidth = 2.6; g.beginPath(); g.moveTo(-40, -6); g.quadraticCurveTo(-12, -16, 14, -22); g.stroke();   // the piped top
     g.fillStyle = red; g.beginPath(); g.arc(44, -30, 3.4, 0, Math.PI * 2); g.fill();   // heel tab
+  } else if (d.pattern === 'viper') {   // (2.0) Viper: black, neon green blade flashes along the side, a deep green heel, a hex crest
+    const lime = hex(d.accent), deep = hex(d.second || 0x0c6b4e);
+    g.save(); g.beginPath(); g.moveTo(-48, 14); g.quadraticCurveTo(-52, -6, -30, -10); g.lineTo(10, -18); g.quadraticCurveTo(26, -44, 42, -34); g.lineTo(46, 14); g.closePath(); g.clip();
+    g.fillStyle = deep; g.beginPath(); g.moveTo(10, 14); g.quadraticCurveTo(30, 6, 46, -6); g.lineTo(48, 14); g.closePath(); g.fill();
+    g.fillStyle = lime;
+    g.beginPath(); g.moveTo(-40, 10); g.quadraticCurveTo(0, 4, 38, -12); g.lineTo(40, -6); g.quadraticCurveTo(4, 8, -40, 12); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(-18, 2); g.quadraticCurveTo(8, -4, 30, -18); g.lineTo(32, -14); g.quadraticCurveTo(10, 0, -18, 4); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(-4, -6); g.quadraticCurveTo(10, -10, 22, -20); g.lineTo(23, -17); g.quadraticCurveTo(12, -7, -4, -4); g.closePath(); g.fill();
+    g.restore();
+    g.strokeStyle = '#2a2c31'; g.lineWidth = 2.2; for (let i = 0; i < 4; i++) { const x = -22 + i * 8; g.beginPath(); g.moveTo(x, -10 - i * 1.6); g.lineTo(x + 4, -12 - i * 1.6); g.stroke(); }   // black laces
+    g.save(); g.translate(34, -24); g.scale(0.7, 1);   // the crest on the collar
+    g.lineJoin = 'round'; g.strokeStyle = lime; g.lineWidth = 1.6; g.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; g.lineTo(Math.cos(a) * 5, Math.sin(a) * 5.6); } g.closePath(); g.stroke();
+    g.fillStyle = lime; g.beginPath(); g.moveTo(0, -3); g.lineTo(2.4, 0); g.lineTo(0, 3); g.lineTo(-2.4, 0); g.closePath(); g.fill(); g.restore();
   } else {
   g.fillStyle = hex(d.panel); g.beginPath(); g.moveTo(-6, -15); g.lineTo(14, -20); g.lineTo(18, -10); g.lineTo(-4, -6); g.closePath(); g.fill();
   g.strokeStyle = hex(d.accent); g.lineWidth = 4; g.beginPath(); g.moveTo(-34, 4); g.quadraticCurveTo(0, -4, 40, -8); g.stroke();
   g.lineWidth = 2.5; g.beginPath(); g.moveTo(-30, 9); g.quadraticCurveTo(0, 2, 41, -1); g.stroke();
   }
   g.fillStyle = hex(d.plate); g.fillRect(-50, 14, 98, 7);
-  g.fillStyle = d.studs ? '#' + d.studs.toString(16).padStart(6, '0') : d.pattern === 'edge' ? hex(d.accent) : '#facc15'; for (let i = 0; i < 5; i++) g.fillRect(-42 + i * 20, 21, 7, 5);
+  g.fillStyle = d.studs ? '#' + d.studs.toString(16).padStart(6, '0') : d.pattern === 'edge' || d.pattern === 'viper' ? hex(d.accent) : '#facc15'; for (let i = 0; i < 5; i++) g.fillRect(-42 + i * 20, 21, 7, 5);
   g.restore();
 }
 
@@ -102,15 +115,21 @@ function drawGloveIcon(g, d, cx, cy, s) {
   g.save(); g.translate(cx, cy); g.scale(s / 100, s / 100);
   const cap = (x, y, w, h, col) => { g.fillStyle = col; g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, w / 2); g.fill(); };
   // fingers (with accent tips) + thumb
-  [[-15, -26, 44], [-5, -30, 50], [5, -29, 47], [15, -24, 40]].forEach(([x, y, h]) => { cap(x, y, 11, h, d.back); g.save(); g.beginPath(); g.rect(x - 7, y - h / 2 - 1, 14, 12); g.clip(); cap(x, y, 11, h, d.accent); g.restore(); });
-  g.save(); g.translate(-22, 4); g.rotate(-0.7); cap(0, -8, 12, 32, d.back); g.beginPath(); g.rect(-7, -25, 14, 10); g.clip(); cap(0, -8, 12, 32, d.accent); g.restore();
+  const vip = d.pattern === 'viper';   // (2.0) Viper: black fingers with thin green edges, a hexagon on the back
+  [[-15, -26, 44], [-5, -30, 50], [5, -29, 47], [15, -24, 40]].forEach(([x, y, h]) => { if (vip) cap(x, y, 12.5, h + 1.5, d.accent); cap(x, y, 11, h, d.back); if (vip) return; g.save(); g.beginPath(); g.rect(x - 7, y - h / 2 - 1, 14, 12); g.clip(); cap(x, y, 11, h, d.accent); g.restore(); });
+  g.save(); g.translate(-22, 4); g.rotate(-0.7); if (vip) cap(0, -8, 13.5, 33.5, d.accent); cap(0, -8, 12, 32, d.back); if (!vip) { g.beginPath(); g.rect(-7, -25, 14, 10); g.clip(); cap(0, -8, 12, 32, d.accent); } g.restore();
   // back of the hand + chevron stripes
   g.fillStyle = d.back; g.beginPath(); g.roundRect(-21, -12, 42, 38, 10); g.fill();
   g.strokeStyle = d.accent; g.lineWidth = 4; g.lineCap = 'round';
-  for (const y of [2, 13]) { g.beginPath(); g.moveTo(-13, y + 6); g.lineTo(0, y); g.lineTo(13, y + 6); g.stroke(); }
+  if (vip) {
+    g.lineJoin = 'round'; g.lineWidth = 3; g.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; g.lineTo(Math.cos(a) * 11, 7 + Math.sin(a) * 12); } g.closePath(); g.stroke();
+    g.fillStyle = d.accent; g.beginPath(); g.moveTo(0, 0); g.lineTo(6, 7); g.lineTo(0, 14); g.lineTo(-6, 7); g.closePath(); g.fill();
+    g.fillStyle = d.back; g.beginPath(); g.moveTo(0, 4); g.lineTo(2.8, 7); g.lineTo(0, 10); g.lineTo(-2.8, 7); g.closePath(); g.fill();
+  } else for (const y of [2, 13]) { g.beginPath(); g.moveTo(-13, y + 6); g.lineTo(0, y); g.lineTo(13, y + 6); g.stroke(); }
   // cuff + strap with the VRCM tab
   g.fillStyle = d.cuff; g.beginPath(); g.roundRect(-19, 24, 38, 26, 6); g.fill();
   g.fillStyle = d.strap; g.fillRect(-20, 28, 40, 13);
+  if (d.tabBg) { g.fillStyle = d.tabBg; g.fillRect(-15, 30.5, 30, 8); }
   g.fillStyle = d.ink; g.font = 'italic 900 9px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('VRCM', 0, 35);
   g.fillStyle = d.accent; g.fillRect(-19, 47, 38, 3);
   if (d.pattern === 'crownstorm') drawCrownPatch(g, 0, 6, 9);   // (0.8) crown patch on the back

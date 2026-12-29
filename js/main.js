@@ -177,6 +177,8 @@ function keepExclusive() {
     prefs.owned[k] = prefs.owned[k].filter((id) => exclusiveOK(list.find((x) => x.id === id), me));
   }
   if (prefs.bootDesign && !prefs.owned.boots.includes(prefs.bootDesign)) prefs.bootDesign = null;
+  if (prefs.hat && !(prefs.owned.hats || []).includes(prefs.hat)) prefs.hat = null;   // (2.0: owner hats + gloves too)
+  if (prefs.glove && prefs.owned.gloves && !prefs.owned.gloves.includes(prefs.glove)) prefs.glove = 'classic';
 }
 keepExclusive();
 if (!Number.isFinite(prefs.coins)) prefs.coins = START_COINS;

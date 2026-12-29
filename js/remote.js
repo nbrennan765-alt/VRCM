@@ -14,7 +14,7 @@ import { buildOnlineAvatar, disposeAvatar, SKIN_DARK } from './avatar.js';
 import { makeBoot, paintBoot, ANKLE } from './feet.js';
 import { LegRig, legSizes } from './legrig.js';
 import { makeHat } from './hats.js';
-import { bootDesignById, exclusiveOK } from './shop.js';
+import { bootDesignById, exclusiveOK, hatById } from './shop.js';
 import { teamById, homeKit } from './teams.js';
 import { badgeOf, badgeFor, drawBadge } from './badges.js';
 import { celebratePose, newScratch, clearCel, startOf, CEL_IDS, CEL_TOTAL } from './celebrations.js';
@@ -114,7 +114,7 @@ export class RemotePlayer {
     this.clear();
     const h = hash(this.id);
     const sockHex = SOCK_COLS[look.sock ?? 0] ?? SOCK_COLS[0];
-    this.body = buildOnlineAvatar(kit, { name: look.name || '', num: look.num ?? [7, 8, 9, 10, 11][h % 5], hat: look.hat ? makeHat(look.hat) : null });
+    this.body = buildOnlineAvatar(kit, { name: look.name || '', num: look.num ?? [7, 8, 9, 10, 11][h % 5], hat: look.hat && (look.self || exclusiveOK(hatById(look.hat), look.pid)) ? makeHat(look.hat) : null });   // (2.0: owner-only hats only show on their owners)
     this.group.add(this.body);
     // boots: same model as yours, in their colour / Store design
     let design = look.bootDesign ? bootDesignById(look.bootDesign) : null;

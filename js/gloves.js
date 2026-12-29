@@ -56,7 +56,7 @@ function tube(profile, segs = 32) {
 }
 function logoTex(D) {
   const c = document.createElement('canvas'); c.width = 128; c.height = 64; const g = c.getContext('2d');
-  g.fillStyle = D.strap; g.fillRect(0, 0, 128, 64);
+  g.fillStyle = D.tabBg || D.strap; g.fillRect(0, 0, 128, 64);
   g.font = 'italic 900 40px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillStyle = D.ink || '#111'; g.fillText('VRCM', 64, 34);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
@@ -76,12 +76,26 @@ function crownTex() {
   g.fillStyle = fy; g.fillRect(0, 0, W, H);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
+// (2.0) Viper gloves: the patch on the back of the hand — a neon green hexagon frame round a green diamond,
+// with fine raised ribs (VRCM's own design)
+function viperTex(col) {
+  const W = 256, H = 288, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const hex = (r, cx = 128, cy = 150) => { g.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; g.lineTo(cx + Math.cos(a) * r * 0.92, cy + Math.sin(a) * r * 1.08); } g.closePath(); };
+  g.strokeStyle = 'rgba(255,255,255,0.06)'; g.lineWidth = 3;   // ribs
+  for (let y = 20; y < H; y += 14) { g.beginPath(); g.moveTo(20, y); g.lineTo(128, y + 10); g.lineTo(236, y); g.stroke(); }
+  g.lineJoin = 'round';
+  g.strokeStyle = '#0a0b0d'; g.lineWidth = 34; hex(96); g.stroke();   // a dark outline so it pops
+  g.strokeStyle = col; g.lineWidth = 20; hex(96); g.stroke();
+  g.fillStyle = col; g.beginPath(); g.moveTo(128, 92); g.lineTo(176, 150); g.lineTo(128, 208); g.lineTo(80, 150); g.closePath(); g.fill();
+  g.fillStyle = '#0a0b0d'; g.beginPath(); g.moveTo(128, 122); g.lineTo(152, 150); g.lineTo(128, 178); g.lineTo(104, 150); g.closePath(); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
 // splatter noise (smooth enough for vertex colours): > 0 in blotches
 const splat = (x, y, z) => Math.sin(x * 310 + y * 170) * Math.sin(y * 260 - z * 190) * Math.sin(z * 280 + x * 150);
 
 export function makeGlove(side, design = DEFAULT_GLOVE) {
   const D = { ...DEFAULT_GLOVE, ...design };
-  const storm = D.pattern === 'crownstorm';
+  const storm = D.pattern === 'crownstorm', viper = D.pattern === 'viper';
   const WHITE = new THREE.Color('#f1f1f3');
   const COL = { latex: new THREE.Color(D.latex), back: new THREE.Color(D.back), accent: new THREE.Color(D.accent),
     cuff: new THREE.Color(D.cuff), strap: new THREE.Color(D.strap), dark: new THREE.Color('#0d0e11') };
@@ -123,15 +137,15 @@ export function makeGlove(side, design = DEFAULT_GLOVE) {
   const lens = [0.076, 0.084, 0.078, 0.064], ys = [0.0345, 0.0118, -0.0118, -0.0345];
   for (let i = 0; i < 4; i++) {
     const a = new THREE.Vector3(s * 0.002, ys[i], -0.086), dir = new THREE.Vector3(s * 0.12, Math.sign(ys[i]) * Math.abs(ys[i]) * 0.9, -1).normalize();
-    two(capsule(0.0128, lens[i], a, dir, new THREE.Vector3(1.1, 1, 0.95)), -0.1, 0.18, COL.back,
-      (nx, ny, nz, x, y, z) => ((new THREE.Vector3(x, y, z).sub(a).dot(dir)) > lens[i] - 0.022 ? COL.accent : null));
+    two(capsule(0.0128, lens[i], a, dir, new THREE.Vector3(1.1, 1, 0.95)), -0.1, viper ? 0.3 : 0.18, COL.back,
+      viper ? null : (nx, ny, nz, x, y, z) => ((new THREE.Vector3(x, y, z).sub(a).dot(dir)) > lens[i] - 0.022 ? COL.accent : null));   // (Viper: black fingers with neon green edges)
   }
   // thumb: up and forward, curling in toward the palm
   const ta = new THREE.Vector3(s * 0.01, 0.044, -0.018), tdir = new THREE.Vector3(s * 0.34, 0.26, -0.9).normalize();
-  two(capsule(0.0142, 0.066, ta, tdir, new THREE.Vector3(1.05, 1, 1)), -0.05, 0.18, COL.back,
-    (nx, ny, nz, x, y, z) => ((new THREE.Vector3(x, y, z).sub(ta).dot(tdir)) > 0.066 - 0.022 ? COL.accent : null));
+  two(capsule(0.0142, 0.066, ta, tdir, new THREE.Vector3(1.05, 1, 1)), -0.05, viper ? 0.3 : 0.18, COL.back,
+    viper ? null : (nx, ny, nz, x, y, z) => ((new THREE.Vector3(x, y, z).sub(ta).dot(tdir)) > 0.066 - 0.022 ? COL.accent : null));
   // two chevron stripes across the back of the hand (accent)
-  if (!storm) for (const [z0, w] of [[-0.02, 0.0062], [-0.052, 0.0055]]) for (const sy of [-1, 1]) {
+  if (!storm && !viper) for (const [z0, w] of [[-0.02, 0.0062], [-0.052, 0.0055]]) for (const sy of [-1, 1]) {
     bodyParts.push(paint(capsule(w, 0.058, new THREE.Vector3(-s * 0.0255, sy * 0.002, z0), new THREE.Vector3(0, sy * 0.86, -0.5), new THREE.Vector3(0.35, 1, 1)), () => COL.accent));
   }
   // short fitted cuff: a soft sleeve that tapers to the wrist, with a rolled rim
@@ -142,7 +156,7 @@ export function makeGlove(side, design = DEFAULT_GLOVE) {
     const strap = new THREE.CylinderGeometry(0.0458, 0.0458, 0.03, 32, 1, true, 0, Math.PI * 1.35);
     strap.rotateX(Math.PI / 2); strap.rotateZ(s > 0 ? Math.PI * 0.32 : Math.PI * 0.32 + Math.PI * 0.35);
     const sg = part(strap, new THREE.Vector3(0, 0, 0.027), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.12 * s));
-    bodyParts.push(paint(sg, (nx, ny, nz, x, y, z) => (Math.abs(z - 0.027) > 0.0125 ? COL.dark : COL.strap)));
+    bodyParts.push(paint(sg, (nx, ny, nz, x, y, z) => (Math.abs(z - 0.027) > 0.0125 ? COL.dark : viper && Math.abs(z - 0.027) < 0.0068 ? COL.dark : COL.strap)));   // (Viper: a green frame round a black panel)
   }
   // latex mesh (a little shiny) + body mesh (matt)
   const g = new THREE.Group();
@@ -153,6 +167,10 @@ export function makeGlove(side, design = DEFAULT_GLOVE) {
   // the VRCM tab on the strap (back of the wrist)
   const tab = new THREE.Mesh(new THREE.PlaneGeometry(0.036, 0.018), new THREE.MeshStandardMaterial({ map: logoTex(D), roughness: 0.5 }));
   tab.position.set(-s * 0.0468, 0, 0.027); tab.rotation.y = -s * Math.PI / 2; tab.rotateZ(Math.PI / 2 * s); g.add(tab);   // (reads across the wrist)
+  if (viper) {   // the hexagon patch on the back of the hand
+    const vp = new THREE.Mesh(new THREE.PlaneGeometry(0.066, 0.06), new THREE.MeshStandardMaterial({ map: viperTex(D.accent), transparent: true, depthWrite: false, roughness: 0.55 }));
+    vp.position.set(-s * 0.0257, 0, -0.047); vp.rotation.y = -s * Math.PI / 2; vp.rotateZ(Math.PI / 2 * s); g.add(vp);
+  }
   if (storm) {   // the crown patch on the back of the hand
     const cp = new THREE.Mesh(new THREE.PlaneGeometry(0.064, 0.058), new THREE.MeshStandardMaterial({ map: crownTex(), transparent: true, depthWrite: false, roughness: 0.7 }));
     cp.position.set(-s * 0.0256, 0, -0.047); cp.rotation.y = -s * Math.PI / 2; cp.rotateZ(Math.PI / 2 * s); g.add(cp);

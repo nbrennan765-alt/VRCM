@@ -27,4 +27,9 @@ export const GIFTS = [
     items: { boots: ['crimsonedge'] } },
   { id: 'crimsonedge-b3', to: 'B-3', from: 'AJayy', fromBadge: 'owner', message: 'Crimson Edge: only you and AJayy have these boots!',
     items: { boots: ['crimsonedge'] } },
+  // (2.0) the Viper set: boots, keeper gloves and a backwards cap — owner items, only for AJayy and Doxyy
+  { id: 'viperset-a0', to: 'A-0', from: 'AJayy', fromBadge: 'owner', message: 'Viper set: boots, gloves and a backwards cap. Only you and Doxyy have it!',
+    items: { boots: ['viperboot'], gloves: ['viperglove'], hats: ['vipercap'] } },
+  { id: 'viperset-b3', to: 'B-3', from: 'AJayy', fromBadge: 'owner', message: 'Viper set: boots, gloves and a backwards cap. Only you and AJayy have it!',
+    items: { boots: ['viperboot'], gloves: ['viperglove'], hats: ['vipercap'] } },
 ];

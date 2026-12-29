@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'VIPER SET (owner items): black and neon green Viper boots, Viper keeper gloves with a green hexagon on the back, and a backwards Viper Cap — only AJayy and Doxyy have them',
       'NICER KITS: darker side panels with piping, proper collars (V-neck or crew), a printed pattern in the fabric, double cuffs and hems, a shirt sponsor (made-up names) and the club badge — on the AI players and online players',
       'YOUR CLUB KIT ONLINE: in a public lobby you wear your career club\'s home kit, and everyone sees it (team matches are still Blue v Red)',
       'TACKLES: you can now take the ball off someone when it\'s sitting at their feet (it used to snap straight back to them) — in lobbies and online matches',

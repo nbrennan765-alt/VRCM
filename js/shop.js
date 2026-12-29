@@ -40,6 +40,9 @@ export const SHOP_BOOTS = [
   { id: 'edgeroyal', name: 'Edge Royal', price: 1500, shape: 'edge', pattern: 'edge', upper: 0x4c1d95, accent: 0xfacc15, panel: 0x4c1d95, plate: 0x1e1b4b },
   // (2.0) ONLY FOR AJayy (A-0) and Doxyy (B-3): never in the Store, never on the Helper Dashboard, can't be gifted to
   // anyone else (main.js takes it away from any other player ID). It comes with its own shape (Edge).
+  // (2.0) VIPER set — also only for AJayy and Doxyy (with the Viper gloves and the Viper backwards cap)
+  { id: 'viperboot', name: 'Viper', price: 0, giftOnly: true, exclusive: ['A-0', 'B-3'], shape: 'viper', pattern: 'viper',
+    upper: 0x0e0f12, accent: 0x39d353, second: 0x0c6b4e, panel: 0x0e0f12, plate: 0x0b0b10, laces: 0x16171a },
   { id: 'crimsonedge', name: 'Crimson Edge', price: 0, giftOnly: true, exclusive: ['A-0', 'B-3'], shape: 'edge', pattern: 'edge',
     upper: 0x0d0d10, accent: 0xe8262b, panel: 0x0d0d10, plate: 0x0b0b10 },
   // OG Bundle only (not sold for coins)
@@ -79,6 +82,8 @@ export const SHOP_HATS = [
   { id: 'nightcamo', name: 'Night Camo', desc: 'Dark camo · cyan', price: 450 },
   // Crown Storm set (GIFT ONLY for now)
   { id: 'crownhat', name: 'Crown Storm', desc: 'Black & purple · crown', price: 500, giftOnly: true },
+  // (2.0) VIPER set — only for AJayy and Doxyy: a backwards cap
+  { id: 'vipercap', name: 'Viper Cap', desc: 'Backwards cap · black & neon green', price: 0, giftOnly: true, exclusive: ['A-0', 'B-3'] },
 ];
 
 // 0.8: goalkeeper GLOVE designs (the Classic pair is free). Colours: latex palm, backhand, accent
@@ -93,6 +98,8 @@ export const SHOP_GLOVES = [
   { id: 'goldglove', name: 'Midnight Gold', price: 1000, latex: '#fef3c7', back: '#111111', accent: '#facc15', cuff: '#111111', strap: '#ca8a04', ink: '#111111' },
   // Crown Storm set (GIFT ONLY for now): black, purple + white streaks, crown patch, black palm with purple splatter
   { id: 'crownglove', name: 'Crown Storm', price: 700, giftOnly: true, latex: '#16161b', back: '#0b0b0e', accent: '#7c3aed', cuff: '#0b0b0e', strap: '#7c3aed', ink: '#ffffff', pattern: 'crownstorm' },
+  // (2.0) VIPER set — only for AJayy and Doxyy: black with neon green edges, a green hexagon on the back, green strap
+  { id: 'viperglove', name: 'Viper', price: 0, giftOnly: true, exclusive: ['A-0', 'B-3'], latex: '#f1f3ec', back: '#0d0e11', accent: '#5cff1f', cuff: '#0d0e11', strap: '#5cff1f', ink: '#5cff1f', tabBg: '#0d0e11', pattern: 'viper' },
   { id: 'chromeglove', name: 'Chrome', price: 1500, latex: '#f8fafc', back: '#cbd5e1', accent: '#111111', cuff: '#334155', strap: '#94a3b8', ink: '#111111' },
 ];
 export const gloveById = (id) => SHOP_GLOVES.find((g) => g.id === id) || SHOP_GLOVES[0];
@@ -115,4 +122,5 @@ export const PAYMENTS_ON = false; // no payment account yet — never pretend to
 export const bootDesignById = (id) => SHOP_BOOTS.find((b) => b.id === id) || null;
 
 // (2.0) an item only some player IDs may have (null = anyone)
+export const hatById = (id) => SHOP_HATS.find((h) => h.id === id) || null;
 export function exclusiveOK(item, pid) { return !item || !item.exclusive || (!!pid && item.exclusive.includes(String(pid).toUpperCase())); }

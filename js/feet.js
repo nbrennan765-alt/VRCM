@@ -524,6 +524,7 @@ function plainBootTexture(baseHex, shape) {
   if (shape === 'flow') return nebulaTexture(baseHex);
   if (shape === 'blaze') return facetTexture(baseHex);
   if (shape === 'edge') return edgeTexture(baseHex);
+  if (shape === 'viper') return edgeTexture(baseHex, true);
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   const base = new THREE.Color(baseHex);
@@ -675,7 +676,7 @@ function bootHeight(t) {
 //   blaze (2.0): a laced speed boot with a TALL knitted sock collar in its own colour, a faceted upper and
 //   flame slashes over the heel (no logos)
 export const BOOT_SHAPES = ['classic', 'knit', 'flow', 'blaze'];   // (the shapes in the Locker's SHAPE picker)
-export const ALL_SHAPES = [...BOOT_SHAPES, 'edge'];                  // (2.0) + shapes that come with one special boot
+export const ALL_SHAPES = [...BOOT_SHAPES, 'edge', 'viper'];                  // (2.0) + shapes that come with one special boot
 function knitHalfW(t) {
   let w = 0.028 + 0.016 * sstep(0.05, 0.34, t) - 0.009 * sstep(0.55, 0.95, t);
   if (t < 0.2) w *= Math.pow(Math.max(0, 1 - Math.pow(1 - t / 0.2, 2)), 0.62);     // longer, slimmer toe
@@ -701,13 +702,14 @@ function flowHeight(t) {
   if (t > 0.93) h *= 0.6 + 0.4 * Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.93) / 0.07, 2)));
   return Math.max(h, 0.001);
 }
-const PROFILES = { classic: { w: bootHalfW, h: bootHeight }, knit: { w: knitHalfW, h: knitHeight }, flow: { w: flowHalfW, h: flowHeight }, blaze: { w: knitHalfW, h: knitHeight }, edge: { w: knitHalfW, h: knitHeight } };
+const PROFILES = { classic: { w: bootHalfW, h: bootHeight }, knit: { w: knitHalfW, h: knitHeight }, flow: { w: flowHalfW, h: flowHeight }, blaze: { w: knitHalfW, h: knitHeight }, edge: { w: knitHalfW, h: knitHeight }, viper: { w: knitHalfW, h: knitHeight } };
 // (1.0 smooth boots) each shape's sock collar: a tube from inside the boot (y0) up to its top (y1), blended
 // smoothly into the upper (k), with an opening for the leg. rb/rt = radius at the bottom/top, sx/sz = oval.
 const COLLARS = {
   classic: { y0: 0.03, y1: 0.106, z: 0.078, rb: 0.041, rt: 0.0345, sx: 0.9, sz: 1.08, tilt: 0.22, wall: 0.0045, depth: 0.05, k: 0.014 },
   knit: { y0: 0.03, y1: 0.128, z: 0.076, rb: 0.04, rt: 0.036, sx: 0.88, sz: 1.08, tilt: 0.14, wall: 0.012, depth: 0.055, k: 0.018, lipO: 0.013, lipI: 0.012 },   // (2.0) a soft ROUNDED top
   flow: { y0: 0.03, y1: 0.09, z: 0.078, rb: 0.043, rt: 0.037, sx: 0.92, sz: 1.08, tilt: 0.24, wall: 0.0045, depth: 0.045, k: 0.014 },
+  viper: { y0: 0.03, y1: 0.118, z: 0.076, rb: 0.041, rt: 0.037, sx: 0.88, sz: 1.08, tilt: 0.15, wall: 0.012, depth: 0.054, k: 0.018, lipO: 0.013, lipI: 0.012 },   // (2.0) Viper: a mid knit collar
   edge: { y0: 0.03, y1: 0.114, z: 0.076, rb: 0.041, rt: 0.037, sx: 0.88, sz: 1.08, tilt: 0.16, wall: 0.012, depth: 0.052, k: 0.018, lipO: 0.013, lipI: 0.012 },   // (2.0) Crimson Edge: a mid sock collar
   blaze: { y0: 0.03, y1: 0.134, z: 0.076, rb: 0.041, rt: 0.037, sx: 0.88, sz: 1.08, tilt: 0.12, wall: 0.012, depth: 0.055, k: 0.018, lipO: 0.013, lipI: 0.012 },   // (2.0) a soft ROUNDED top   // (2.0) the tallest sock collar
 };
@@ -777,7 +779,7 @@ function bootUpperGeometry(mirror) {
 // (0.8) extra parts a design can change: stud colour (+ glow), lace colour, shiny upper
 function paintExtras(u, design) {
   if (u.studMat) {
-    u.studMat.color.set(design.studs ?? (u.shape === 'flow' ? 0xdcd6f0 : u.shape === 'blaze' ? (u.blazeStuds ?? 0xe11d2a) : u.shape === 'edge' ? (design.accent ?? 0xe8262b) : 0xf2b705));
+    u.studMat.color.set(design.studs ?? (u.shape === 'flow' ? 0xdcd6f0 : u.shape === 'blaze' ? (u.blazeStuds ?? 0xe11d2a) : u.shape === 'edge' || u.shape === 'viper' ? (design.accent ?? 0xe8262b) : 0xf2b705));
     u.studMat.emissive.set(design.studs ?? 0x000000); u.studMat.emissiveIntensity = design.studs ? 0.9 : 0;
   }
   if (u.laceMat) u.laceMat.color.set(design.laces ?? 0xf8fafc);
@@ -804,6 +806,7 @@ export function paintBoot(mesh, hex, design = {}) {
   if (u.upperMat.userData.u) u.upperMat.userData.u.uFrost.value.set(0xffffff).lerp(base, 0.08);   // (1.0) Flow: a frosted heel with a hint of the colour
   if (u.shape === 'blaze') paintBlaze(u, base, light, design);
   if (u.shape === 'edge') paintEdge(u, design);
+  if (u.shape === 'viper') paintViper(u, design);
   paintExtras(u, design);
 }
 // (2.0) BLAZE colours: a grey knit sock (dark grey on dark boots), black + a bright flash colour for the heel flames
@@ -820,6 +823,30 @@ function paintBlaze(u, base, light, design) {
   u.blazeStuds = design.studs ?? flash;
 }
 
+// (2.0) VIPER colours: black knit collar, tongue + laces, bright green flashes, a deep green band, green studs
+function paintViper(u, design) {
+  const green = design.accent ?? 0x39d353;
+  u.upperMat.userData.u.uSock.value.set(design.sock ?? 0x141518);
+  if (u.flashMat) u.flashMat.color.set(green);
+  if (u.inkMat) u.inkMat.color.set(design.second ?? 0x0c6b4e);
+  if (u.laceMat) u.laceMat.color.set(0x16171a);
+  if (u.tongueMat) u.tongueMat.color.set(0x0f1012);
+  u.plateMat.color.set(design.plate ?? 0x0b0b10);
+}
+// (2.0) the Viper heel crest: a green shield with a white V and a star (VRCM's own, not a real logo)
+let viperCrestTex = null;
+function viperCrest() {
+  if (viperCrestTex) return viperCrestTex;
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  const shield = (k) => { g.beginPath(); g.moveTo(64, 12 + k); g.lineTo(108 - k, 28 + k * 0.6); g.lineTo(104 - k, 70); g.quadraticCurveTo(96, 100, 64, 118 - k); g.quadraticCurveTo(32, 100, 24 + k, 70); g.lineTo(20 + k, 28 + k * 0.6); g.closePath(); };
+  g.fillStyle = '#ffffff'; shield(0); g.fill();
+  g.fillStyle = '#1fa64a'; shield(7); g.fill();
+  g.fillStyle = '#ffffff'; g.font = '900 62px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('V', 64, 70);
+  g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 4 : 9; g.lineTo(64 + Math.cos(a) * r, 30 + Math.sin(a) * r); } g.closePath(); g.fill();
+  viperCrestTex = new THREE.CanvasTexture(c); viperCrestTex.colorSpace = THREE.SRGBColorSpace; viperCrestTex.anisotropy = 4;
+  return viperCrestTex;
+}
+
 // (2.0) CRIMSON EDGE colours: red sock collar, red piping / bands / tab, red studs, black soleplate
 function paintEdge(u, design) {
   const red = design.accent ?? 0xe8262b;
@@ -829,20 +856,21 @@ function paintEdge(u, design) {
   if (u.studMat) { u.studMat.color.set(design.studs ?? red); }
 }
 // (2.0) the Crimson Edge upper: black with a fine pressed-in pattern of little curved marks (it tiles)
-function edgeTexture(baseHex) {
+function edgeTexture(baseHex, fine = false) {   // (fine: just a soft grain — the Viper's matt upper)
   const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d'), base = new THREE.Color(baseHex);
   g.fillStyle = '#' + base.getHexString(); g.fillRect(0, 0, S, S);
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   g.lineWidth = 1.6; g.lineCap = 'round';
   const lum = base.r * 0.3 + base.g * 0.59 + base.b * 0.11, dk = lum > 0.6 ? 0.1 : lum > 0.3 ? 0.2 : 0.35;   // (light colours: softer marks)
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < (fine ? 0 : 260); i++) {
     const x = rnd() * S, y = rnd() * S, r = 3 + rnd() * 6, a0 = rnd() * Math.PI * 2;
     for (const [dx, dy] of [[0, 0], [S, 0], [-S, 0], [0, S], [0, -S]]) {   // (wraps round, so it tiles)
       g.strokeStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.07)' : `rgba(0,0,0,${dk})`;
       g.beginPath(); g.arc(x + dx, y + dy, r, a0, a0 + 2.2); g.stroke();
     }
   }
+  if (fine) for (let i = 0; i < 4000; i++) { g.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.25)'; g.fillRect(rnd() * S, rnd() * S, 1.5, 1.5); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
@@ -855,6 +883,7 @@ export function bootModel(design) {
   u.upperMat.map = bootTexture(design.upper, design.pattern, u.shape);
   u.accentMat.color.set(design.accent); u.darkMat.color.set(design.panel); u.plateMat.color.set(design.plate);
   if (u.shape === 'edge') paintEdge(u, design);
+  if (u.shape === 'viper') paintViper(u, design);
   paintExtras(u, design);
   grp.userData.body.position.y = 0;
   return grp;
@@ -889,7 +918,7 @@ function buildBoot(side, shape) {
   const grp = new THREE.Group();
   const body = new THREE.Group();
   // (1.0) the picture is projected onto the smooth boot from 3 sides; Flow fades to a frosted heel
-  const upperMat = upperMaterial(shape === 'flow' ? { frost: true, f0: 0.05, f1: 0.1, slope: 0.32 } : shape === 'blaze' ? { sock: true, sockY: 0.084 } : shape === 'edge' ? { sock: true, sockY: 0.079 } : {});
+  const upperMat = upperMaterial(shape === 'flow' ? { frost: true, f0: 0.05, f1: 0.1, slope: 0.32 } : shape === 'blaze' ? { sock: true, sockY: 0.084 } : shape === 'edge' ? { sock: true, sockY: 0.079 } : shape === 'viper' ? { sock: true, sockY: 0.082 } : {});
   upperMat.map = bootTexture(0x19c6d0, null, shape);
   const plateMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
   const studMat = new THREE.MeshStandardMaterial({ color: 0xf2b705, roughness: 0.35, metalness: 0.5, envMapIntensity: 0.6 });
@@ -1010,6 +1039,42 @@ function buildBoot(side, shape) {
     // a red pull tab at the back of the collar
     const tab = new THREE.Mesh(new THREE.TorusGeometry(0.0085, 0.0028, 4, 10, Math.PI), flashMat);
     tab.position.set(0, CHT - 0.008, CR * 1.02 * C.sz); tab.rotation.x = 0.4; cg.add(tab);
+  } else if (shape === 'viper') {
+    // (2.0) VIPER (a special boot for AJayy + Doxyy): a black laced boot with a black knit collar, black tongue
+    // and laces, bright green lightning flashes sweeping back along both sides (over a deep green band low
+    // down), a green heel crest (VRCM's own) and green studs. No real logos.
+    laceMat = new THREE.MeshStandardMaterial({ color: 0x16171a, roughness: 0.7, side: THREE.DoubleSide });
+    tongueMat = new THREE.MeshStandardMaterial({ color: 0x0f1012, roughness: 0.9, side: THREE.DoubleSide });
+    flashMat = new THREE.MeshStandardMaterial({ color: 0x39d353, roughness: 0.35, envMapIntensity: 0.55, side: THREE.DoubleSide });
+    inkMat = new THREE.MeshStandardMaterial({ color: 0x0c6b4e, roughness: 0.35, envMapIntensity: 0.55, side: THREE.DoubleSide });
+    const fld = bootField({ w: PROF.w, h: PROF.h, len: BOOT_LEN, mirror, curl: (t) => insideCurl(t) * 0.7, collar: C });
+    const topAt = (t) => { const z = -BOOT_LEN / 2 + t * BOOT_LEN; let lo = 0, hi = 0.2; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (fld(0, m, z) < 0) lo = m; else hi = m; } return lo; };
+    const lift = (extra) => (t) => Math.min(0.009, Math.max(0, topAt(t) - PROF.h(t))) + extra;
+    det.add(new THREE.Mesh(bootPatch(0.33, 0.64, (t, k) => T - 0.34 + 0.68 * k, lift(0.0018), mirror, 20, 6), tongueMat));
+    for (let i = 0; i < 6; i++) {   // laces across the tongue
+      const tc = 0.36 + i * 0.05;
+      det.add(new THREE.Mesh(bootPatch(tc - 0.0075, tc + 0.0075, (t, k) => T - 0.42 + 0.84 * k, lift(0.0042), mirror, 2, 8), laceMat));
+    }
+    // the flashes, both sides: angle a goes up the side (0 = sole, T = top); t along the boot (0 = toe, 1 = heel)
+    for (const sd of [0, 1]) {
+      const side = (a) => (sd === 0 ? a : Math.PI - a);
+      // a deep green band low down, from the midfoot to the heel (wider at the back)
+      det.add(new THREE.Mesh(surfPatch((u, v) => { const t = 0.24 + 0.7 * u; return [t, side(0.07 + (0.05 + 0.3 * u * u) * v)]; }, 0.0016, mirror, 28, 3), inkMat));
+      // big bright green flashes sweeping back and up: pointed at the front, wide at the back (kept below the collar)
+      for (const [t0, t1, a0, a1, w0, w1] of [[0.18, 0.86, 0.3, 0.52, 0.02, 0.38], [0.34, 0.66, 0.82, 1.0, 0.02, 0.2], [0.5, 0.82, 0.62, 0.74, 0.02, 0.14]]) {
+        det.add(new THREE.Mesh(surfPatch((u, v) => {
+          const t = t0 + (t1 - t0) * u, f = u * u * (3 - 2 * u), a = a0 + (a1 - a0) * f;
+          return [t, side(a + (v - 0.5) * (w0 + (w1 - w0) * Math.pow(u, 0.8)))];
+        }, 0.0024, mirror, 30, 4), flashMat));
+      }
+    }
+    // the crest on both sides of the knit collar, near the back
+    const crestMat = new THREE.MeshStandardMaterial({ map: viperCrest(), transparent: true, alphaTest: 0.4, roughness: 0.5 });
+    for (const sx of [-1, 1]) {
+      const crest = new THREE.Mesh(new THREE.PlaneGeometry(0.024, 0.024), crestMat), ang = 0.35, rH = C.rb + (C.rt - C.rb) * 0.42;   // (a little round toward the back)
+      crest.position.set(sx * Math.cos(ang) * (rH * C.sx + 0.004), CHT * 0.42, Math.sin(ang) * (rH * C.sz + 0.004));
+      crest.rotation.y = sx * (Math.PI / 2 - ang * 0.9); cg.add(crest);
+    }
   } else if (shape === 'blaze') {
     // (2.0) BLAZE: laced speed boot — a knit tongue in the sock's colour with six laces across it, flame slashes
     // (black + a bright flash colour) streaking back over the heel on both sides, a dark stripe up the back
@@ -1053,7 +1118,7 @@ function buildBoot(side, shape) {
   }
 
   // gold studs (1.0: Knit = more, angled blades · Flow = round studs)
-  const STUDS = shape === 'knit' || shape === 'blaze' || shape === 'edge'
+  const STUDS = shape === 'knit' || shape === 'blaze' || shape === 'edge' || shape === 'viper'
     ? [[-0.026, -0.105, 2], [0.026, -0.105, -2], [-0.032, -0.06, 2], [0.032, -0.06, -2], [-0.03, -0.015, 2], [0.03, -0.015, -2], [0, -0.085, 0], [-0.022, 0.085, 0], [0.022, 0.085, 0]]
     : shape === 'flow'
       ? [[-0.025, -0.1, 1], [0.025, -0.1, 1], [-0.031, -0.05, 1], [0.031, -0.05, 1], [0, -0.075, 1], [0, -0.025, 1], [-0.022, 0.085, 1], [0.022, 0.085, 1]]
