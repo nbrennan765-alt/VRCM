@@ -30,6 +30,11 @@ export const GIFTS = [
   // (2.0) the Viper set: boots, keeper gloves and a backwards cap — owner items, only for AJayy and Doxyy
   { id: 'viperset-a0', to: 'A-0', from: 'AJayy', fromBadge: 'owner', message: 'Viper set: boots, gloves and a backwards cap. Only you and Doxyy have it!',
     items: { boots: ['viperboot'], gloves: ['viperglove'], hats: ['vipercap'] } },
+  // (3.0) the Viper ball joins the owner set
+  { id: 'viperball-a0', to: 'A-0', from: 'AJayy', fromBadge: 'owner', message: 'Owner set: the Viper ball! Only you and Doxyy have it.',
+    items: { balls: ['viperball'] } },
+  { id: 'viperball-b3', to: 'B-3', from: 'AJayy', fromBadge: 'owner', message: 'Owner set: the Viper ball! Only you and AJayy have it.',
+    items: { balls: ['viperball'] } },
   { id: 'viperset-b3', to: 'B-3', from: 'AJayy', fromBadge: 'owner', message: 'Viper set: boots, gloves and a backwards cap. Only you and AJayy have it!',
     items: { boots: ['viperboot'], gloves: ['viperglove'], hats: ['vipercap'] } },
 ];

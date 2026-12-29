@@ -142,6 +142,16 @@ function drawBallIcon(g, b, cx, cy, r) {
   g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.clip();
   g.fillStyle = b.base; g.fillRect(cx - r, cy - r, r * 2, r * 2);
   if (b.pattern === 'ogcamo') { g.beginPath(); g.rect(cx - r, cy - r, r * 2, r * 2); camoFill(g, cx - r, cy - r, r * 2, r * 2, 9); }
+  if (b.pattern === 'viper') {   // (3.0) black ball, fans of wide neon green spikes + splatter
+    const [nc, dc] = b.blades.cols;
+    const spike = (bx, by, tx, ty, w, col) => { const dx = tx - bx, dy = ty - by, l = Math.hypot(dx, dy), nx = -dy / l * w, ny = dx / l * w;
+      g.fillStyle = col; g.beginPath(); g.moveTo(cx + (bx + nx) * r, cy + (by + ny) * r); g.lineTo(cx + tx * r, cy + ty * r); g.lineTo(cx + (bx - nx) * r, cy + (by - ny) * r); g.closePath(); g.fill(); };
+    [[-1.0, -0.5, 0.55, -0.85, 0.2], [-1.0, -0.15, 0.7, -0.35, 0.19], [-0.95, 0.2, 0.45, 0.15, 0.17], [-0.9, -0.85, 0.1, -1.1, 0.14]].forEach(([a, b2, c, d, w]) => spike(a, b2, c, d, w, nc));
+    [[1.0, 0.95, -0.4, 0.4, 0.2], [1.0, 0.55, -0.2, 0.05, 0.17], [1.05, 0.2, 0.15, -0.1, 0.13]].forEach(([a, b2, c, d, w]) => spike(a, b2, c, d, w, dc));
+    g.fillStyle = nc; for (let k = 0; k < 46; k++) { const a = k * 2.399, rr = r * (0.2 + ((k * 37) % 11) / 12); g.beginPath(); g.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, r * (0.02 + (k % 3) * 0.01), 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = '#0c0d0f'; g.strokeStyle = '#2a2c30'; g.lineWidth = Math.max(1, r * 0.04); g.beginPath();   // a black panel in the middle, like a real ball
+    for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * Math.PI * 2 / 5; g.lineTo(cx + Math.cos(a) * r * 0.3, cy + Math.sin(a) * r * 0.3); } g.closePath(); g.fill(); g.stroke();
+  }
   if (b.pattern === 'blades') {   // white ball, three swirling blades (dark, mid, light)
     const bc = Array.isArray(b.blades) ? b.blades : b.blades.cols;
     for (let k = 0; k < 3; k++) {

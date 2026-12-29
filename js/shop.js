@@ -70,6 +70,9 @@ export const SHOP_BALLS = [
   // matches the Crown Storm boots: black with purple paint-splatter blades, white blades and white crowns
   { id: 'crownball', name: 'Crown Storm', desc: 'Black & purple · crowns', price: 700, giftOnly: true, base: '#141416', panel: '#141416', seam: '#2e2e34',
     pattern: 'blades', blades: { cols: ['#6d28d9', '#f1f1f3', '#a855f7'], speckle: true, crowns: true } },
+  // (3.0) VIPER — part of AJayy's and Doxyy's owner set (with the Viper boots, gloves and cap): only theirs
+  { id: 'viperball', name: 'Viper', desc: 'Black & neon green', price: 0, giftOnly: true, exclusive: ['A-0', 'B-3'], base: '#0c0d0f', panel: '#0c0d0f', seam: '#020203',
+    pattern: 'viper', blades: { cols: ['#12cf00', '#088a00'] } },
   // OG Bundle only (not sold for coins)
   { id: 'ogball', name: 'OG Ball', desc: 'OG camo · red', bundle: 'og', base: '#e9e9e9', panel: '#c8101b', seam: '#141414', pattern: 'ogcamo' },
 ];

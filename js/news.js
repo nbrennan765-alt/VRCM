@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 3.0',
     items: [
+      'OWNER SET: the Viper ball joins the Viper boots, gloves and cap — black with sharp neon green spikes and splatter · only AJayy and Doxyy have it',
       'CORNERS + THROW-INS FIX: an AI player running onto a corner, throw or pass now cushions it instead of it bouncing off him and straight out · a ball that goes out off someone\'s body counts as his touch (off a defender = a corner, not a goal kick) · your team-mates only cross it to you if you\'re in the box (they used to aim at you wherever you were)',
       'GIVEAWAY ITEMS: Golden Touch boots + Golden Touch Cap, and Aurora boots + Aurora Bucket · you can\'t buy them: they only come as gifts',
       'BETTER CORNERS: the AI now whips corners into the box (near post, penalty spot or far post) instead of short or out of play · the taker waits for his players to get in the box · the one it\'s meant for reads the flight and attacks it, the others hold their runs, defenders mark and fight for it · headers with a defender on you miss more often',

@@ -401,6 +401,64 @@ function bladePainter(spec) {
   };
 }
 
+// (3.0) VIPER (the owner set): a black ball with fans of long, sharp neon green spikes (like claw marks or
+// lightning) sweeping round it, sprayed at the edges — green splatter flies off the spikes, black splatter
+// eats into them. spec = { cols: [neon, darker neon] }
+function viperPainter(spec) {
+  const cols = (Array.isArray(spec) ? spec : spec.cols).map((h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
+  const norm = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  // a fan of spikes (sharp triangles: base centre, half-width, tip) in a group's own flat space
+  const FAN = (flip) => [[-0.9, -0.05, 0.32, 1.35, 0.55], [-0.75, -0.42, 0.28, 1.2, -0.3], [-0.55, 0.38, 0.26, 0.95, 1.05], [-0.4, -0.75, 0.22, 0.75, -0.95], [-0.2, 0.1, 0.2, 0.62, 0.2],
+    [0.6, 0.55, 0.22, -0.55, 1.05], [0.75, -0.55, 0.2, -0.35, -1.0]].map(([bx, by, w, tx, ty]) => {
+    if (flip) { by = -by; ty = -ty; }
+    const dx = tx - bx, dy = ty - by, l = Math.hypot(dx, dy), nx = -dy / l * w, ny = dx / l * w;
+    return [bx + nx, by + ny, tx, ty, bx - nx, by - ny];
+  });
+  const groups = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1], [1, 1, -1], [1, -1, 1], [-1, 1, 1], [-1, -1, -1]].map((c, gi) => {
+    c = norm(c); const e1 = norm(cross(c, Math.abs(c[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), e2 = cross(c, e1);
+    return { c, e1, e2, rot: gi * 2.17 + 0.3, tris: FAN(gi % 2 === 1), S: 0.5 };
+  });
+  const triTest = (x, y, t) => {   // inside? + distance to its nearest edge
+    let pos = false, neg = false, dmin = 1e9;
+    for (let i = 0; i < 6; i += 2) {
+      const ax = t[i], ay = t[i + 1], bx = t[(i + 2) % 6], by = t[(i + 3) % 6], ex = bx - ax, ey = by - ay;
+      const cr = ex * (y - ay) - ey * (x - ax); if (cr > 0) pos = true; else if (cr < 0) neg = true;
+      const k = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey)));
+      dmin = Math.min(dmin, Math.hypot(x - ax - ex * k, y - ay - ey * k));
+    }
+    return [!(pos && neg), dmin];
+  };
+  // splatter: random dots on a 3D grid (each cell: maybe a dot, at a random spot, a random size)
+  const hash = (a, b, c) => { const h = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return h - Math.floor(h); };
+  const splat = (vx, vy, vz, K) => {
+    const X = vx * K, Y = vy * K, Z = vz * K, ix = Math.floor(X), iy = Math.floor(Y), iz = Math.floor(Z);
+    const h = hash(ix, iy, iz), cx = ix + hash(ix + 7, iy, iz), cy = iy + hash(ix, iy + 7, iz), cz = iz + hash(ix, iy, iz + 7);
+    return Math.hypot(X - cx, Y - cy, Z - cz) < 0.18 + 0.3 * hash(ix + 3, iy + 5, iz + 1) ? h : -1;   // the dot's own random number, or -1 (no dot here)
+  };
+  return (vx, vy, vz) => {
+    let best = null, bd = 1e9;
+    for (const G of groups) {
+      const dc = vx * G.c[0] + vy * G.c[1] + vz * G.c[2];
+      if (dc < 0.45) continue;
+      const px0 = (vx * G.e1[0] + vy * G.e1[1] + vz * G.e1[2]) / dc / G.S, py0 = (vx * G.e2[0] + vy * G.e2[1] + vz * G.e2[2]) / dc / G.S;
+      const ca = Math.cos(G.rot), sa = Math.sin(G.rot), px = px0 * ca + py0 * sa, py = -px0 * sa + py0 * ca;
+      if (Math.abs(px) > 1.9 || Math.abs(py) > 1.9) continue;
+      for (const t of G.tris) {
+        const [ins, d] = triTest(px, py, t);
+        if (ins) {
+          const s = d < 0.1 ? splat(vx, vy, vz, 60) : -1;
+          if (s >= 0 && s < 0.75 - d * 5) return null;                          // black splatter eating into the edge
+          return (px * 0.7 + py) > 0.8 ? cols[1] : cols[0];                       // (a darker neon toward one side)
+        }
+        if (d < bd) bd = d;
+      }
+    }
+    if (bd < 0.22) { const s = splat(vx, vy, vz, 55); if (s >= 0 && s > 0.3 + bd * 3.2) return cols[0]; }   // green splatter flying off
+    return null;
+  };
+}
+
 export function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9ca3af', accent = null, pattern = null, blades = null) {
   const W = 1024, H = 512, c = document.createElement('canvas'); // 2K-class ball texture
   c.width = W; c.height = H;
@@ -418,7 +476,7 @@ export function makeBallTexture(base = '#f7f7f7', panel = '#1c1c1c', seam = '#9c
   const cB = hexRGB(base), cP = hexRGB(panel), cS = hexRGB(seam), cA = accent ? hexRGB(accent) : cB;
   // OG ball: the white panels become OG camo (same colours as the OG hat)
   const camo = pattern === 'ogcamo' ? camoCanvas(W, H, ['#141414', '#4b4b4b', '#e9e9e9', '#c8101b'], 23).g.getImageData(0, 0, W, H).data : null;
-  const blade = pattern === 'blades' && blades ? bladePainter(blades) : null;
+  const blade = pattern === 'blades' && blades ? bladePainter(blades) : pattern === 'viper' && blades ? viperPainter(blades) : null;
   for (let y = 0; y < H; y++) {
     const th = ((y + 0.5) / H) * Math.PI, st = Math.sin(th), ct = Math.cos(th);
     for (let x = 0; x < W; x++) {

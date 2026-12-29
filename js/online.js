@@ -24,6 +24,9 @@ import { openRoom } from './net.js';
 import { RemotePlayer, ONLINE_KITS, PRACTICE_KIT, clubKit } from './remote.js';
 import { arenaGoal } from './arena.js';
 import { badgeOf, badgeFor, badgeRank } from './badges.js';
+import { SHOP_BALLS, exclusiveOK } from './shop.js';
+// (3.0) a ball style someone says they have: an owner-only ball only shows if their player ID owns it
+const ownBallStyle = (style, pid) => { const b = SHOP_BALLS.find((x) => x.id === style); return b && b.exclusive && !exclusiveOK(b, pid) ? 'classic' : style; };
 
 export const MODES = { '1v1': 2, '2v2': 4, '3v3': 6 };
 export const REGIONS = { eu: 'Europe', na: 'North America' };
@@ -677,7 +680,7 @@ export class Online {
     if (!X) {
       // only a ball whose player is here (and never one of mine I just put away)
       if (d.id === this.self || !this.info.has(d.id) || this.xb.size >= XB_MAX) return;
-      X = this.makeXB(d.id, typeof d.s === 'string' ? d.s.slice(0, 24) : 'classic');
+      X = this.makeXB(d.id, ownBallStyle(typeof d.s === 'string' ? d.s.slice(0, 24) : 'classic', (this.info.get(d.id) || {}).pid));   // (3.0: owner balls only show for their owners)
       X.epoch = -1; X.fresh = true;
     }
     const newer = d.e > X.epoch || (d.e === X.epoch && (d.o === X.owner || d.o < X.owner));
