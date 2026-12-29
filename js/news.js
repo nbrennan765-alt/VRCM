@@ -2,23 +2,28 @@
 // news.js — the version number and "What's new" for players.
 // Add the newest update at the TOP. Plain words, no code.
 // ============================================================
-export const VERSION = '2.0';
+export const VERSION = '3.0';
 
 const AWARDS_AT = Date.UTC(2026, 11, 23, 13, 0, 0);   // (awards night switches on at 1 pm Irish / UK time, 23 Dec 2026)
 
 export const NEWS = [
   {
+    title: 'Version 3.0',
+    items: [
+      'MORE REALISTIC AI BODIES: a proper chest and waist, sloping shoulders, a real collar, muscles in the arms and legs (biceps, quads, calves), real hands with fingers and a thumb, and keeper gloves shaped like big hands',
+      'GLOVES TURN LIKE REAL HANDS: the gloves now line up with your arm, so twisting your wrist turns them over like a real hand · you can\'t see inside them any more · your boots are hidden while your gloves are out',
+      'FREE PLAY GLOVES: in Free Play anyone can tap Y to get keeper gloves out (no need to switch to keeper) and catch anywhere on the pitch · tap Y again for your feet',
+      'LOCKER: your keeper gloves are in the Locker now (next to hats), so you can change them there and not just in the Store',
+      'VIPER SET (owner items): black and neon green Viper boots, Viper keeper gloves with a green hexagon on the back, and a backwards Viper Cap · only AJayy and Doxyy have them',
+      'NICER KITS: darker side panels with piping, proper collars (V-neck or crew), a printed pattern in the fabric, double cuffs and hems, a shirt sponsor (made-up names) and the club badge · on the AI players and online players',
+      'YOUR CLUB KIT ONLINE: in a public lobby you wear your career club\'s home kit, and everyone sees it (team matches are still Blue v Red)',
+      'TACKLES: you can now take the ball off someone when it\'s sitting at their feet (it used to snap straight back to them) · in lobbies and online matches',
+      'FIXES: full replays show the other online players again · your name on the mirror updates straight away when you change it',
+    ],
+  },
+  {
     title: 'Version 2.0',
     items: [
-      'MORE REALISTIC AI BODIES: a proper chest and waist, sloping shoulders, a real collar, muscles in the arms and legs (biceps, quads, calves), real hands with fingers and a thumb, and keeper gloves shaped like hands',
-      'GLOVES: when your gloves are out, your boots and legs are hidden (tap Y to get your feet back). The gloves now line up with your arm, so twisting your wrist turns them like a real hand, and you can\'t see inside them any more',
-      'FREE PLAY GLOVES: in Free Play anyone can tap Y to get keeper gloves out (no need to switch to keeper), and catch anywhere on the pitch. Tap Y again for your feet',
-      'LOCKER: your keeper gloves are in the Locker now (next to hats), so you can change them there and not just in the Store',
-      'VIPER SET (owner items): black and neon green Viper boots, Viper keeper gloves with a green hexagon on the back, and a backwards Viper Cap — only AJayy and Doxyy have them',
-      'NICER KITS: darker side panels with piping, proper collars (V-neck or crew), a printed pattern in the fabric, double cuffs and hems, a shirt sponsor (made-up names) and the club badge — on the AI players and online players',
-      'YOUR CLUB KIT ONLINE: in a public lobby you wear your career club\'s home kit, and everyone sees it (team matches are still Blue v Red)',
-      'TACKLES: you can now take the ball off someone when it\'s sitting at their feet (it used to snap straight back to them) — in lobbies and online matches',
-      'FIX: full replays show the other online players again',
       'INVITES: AJayy and Doxyy can now invite every player to their public lobby — you get a message with a JOIN button that takes you straight there (an invite lasts 10 minutes)',
       'MORE REALISTIC PLAYERS: the AI players have real faces now (eyebrows, eyes, a nose, lips, a proper jaw and chin), hairstyles with a hairline (short, buzz cut, quiff, curly, afro, shaved), beards and stubble, more skin tones, rounded sleeves, hands and boot-shaped boots · far-away players still use the lighter model, so it stays smooth',
       'EXPERT IS HARDER: on Expert the other team is a bit better — a little quicker, sharper passing and shooting, harder tackles, faster thinking, they fall for your skills less and their keeper is sharper',
