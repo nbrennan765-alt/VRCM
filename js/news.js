@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'FREE PLAY GLOVES: in Free Play anyone can tap Y to get keeper gloves out (no need to switch to keeper), and catch anywhere on the pitch. Tap Y again for your feet',
       'LOCKER: your keeper gloves are in the Locker now (next to hats), so you can change them there and not just in the Store',
       'VIPER SET (owner items): black and neon green Viper boots, Viper keeper gloves with a green hexagon on the back, and a backwards Viper Cap — only AJayy and Doxyy have them',
       'NICER KITS: darker side panels with piping, proper collars (V-neck or crew), a printed pattern in the fabric, double cuffs and hems, a shirt sponsor (made-up names) and the club badge — on the AI players and online players',

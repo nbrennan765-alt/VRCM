@@ -2545,7 +2545,10 @@ function stepVR(dt) {
   if (nearStore() && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) openMenu('shop');
 
   // --- goalkeepers: Y switches between gloves and feet ---
-  if (!isKeeper) { if (gloves.held) gloves.release(ball); gloves.on = false; }
+  // (2.0) FREE PLAY (on your own, no match, not online): anyone can tap Y for gloves, and catch anywhere
+  G.freeGloves = !G.match && !online.active && !G.room && !G.ceremony && !G.tunnel && !G.medical && !replay.playing && !(fullReplay && fullReplay.active) && !world.arena && !['press', 'locker', 'medical'].includes(world.id);
+  const handsOK = inBox || G.freeGloves;
+  if (!isKeeper && !G.freeGloves) { if (gloves.held) gloves.release(ball); gloves.on = false; }
   else if (G.yTap && !menu.isOpen) {
     if (gloves.held) gloves.release(ball);
     gloves.on = !gloves.on;
@@ -2584,7 +2587,7 @@ function stepVR(dt) {
       // gloves: trigger near the ball = catch it, release = let go / throw; otherwise dash
       if (h.pressed(BTN.TRIGGER)) {
         if (gloves.near(side, ball)) {
-          if (!inBox) flash('Hands only in your box', '#fca5a5', 1.2);
+          if (!handsOK) flash('Hands only in your box', '#fca5a5', 1.2);
           else { const pre = ball.vel.length(), other = shotFromOther();
             if (gloves.tryGrab(side, ball, true)) { onTouch(1, false, true); sound.kick(0.25); if (other && pre > 6) rateSave(); } }
         } else dashPressed = true;
@@ -2825,7 +2828,7 @@ function physics(dt, withFeet) {
       }
       if (gloves.on) {
         const pre = ball.vel.length(), other = pre > 6 && shotFromOther();
-        const sp = gloves.collide(ball, rigVel, inOwnBox(headWorld.x, headWorld.z));
+        const sp = gloves.collide(ball, rigVel, G.freeGloves || inOwnBox(headWorld.x, headWorld.z));
         if (sp > 0) { onTouch(sp, false); if (sp > 4) { flash('Save!', '#b9f6ca', 0.8); if (other) rateSave(); if (G.match && sp > 8) commentary.say('saveYou', 2); } }
       }
       bodyCollide();

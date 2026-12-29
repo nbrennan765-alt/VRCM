@@ -1941,7 +1941,7 @@ export class Menu {
       const { kind, it } = this.buyItem;
       title(`Buy ${it.name}?`, `🪙 ${it.price} coins · you have ${st.coins}`);
       if (kind === 'boots') drawBootIcon(g, it, CW / 2, 300, 360); else if (kind === 'hats') drawHatIcon(g, it.id, CW / 2, 320, 300); else if (kind === 'gloves') drawGloveIcon(g, it, CW / 2, 300, 230); else drawBallIcon(g, it, CW / 2, 300, 100);
-      if (kind === 'gloves') text('Goalkeepers only: tap Y to switch between gloves and feet', CW / 2, 470, 21, '#93c5fd', 'center', '500');
+      if (kind === 'gloves') text('Keepers (or anyone in Free Play): tap Y to switch between gloves and feet', CW / 2, 470, 21, '#93c5fd', 'center', '500');
       if (kind === 'hats') text('Other players see it on you online · try it on in the Hub mirror', CW / 2, 470, 21, '#93c5fd', 'center', '500');
       if (it.until) text(`LIMITED · only for players with an ID before ${it.until}`, CW / 2, 505, 21, '#fca5a5', 'center', '800');
       btn('Buy', CW - 56 - 300, CH - 104, 300, 72, () => {
