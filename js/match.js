@@ -733,7 +733,7 @@ export function bubbleTexture(text, good = false) {
 }
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
-const _fightT = new THREE.Vector3(), _shM = new THREE.Matrix4();
+const _fightT = new THREE.Vector3(), _shM = new THREE.Matrix4(), _fightU = new THREE.Vector3();
 
 export class Match {
   // opts: { scene, teams:[clubA, clubB], kits:[kitA, kitB], strengths:[sA, sB], userSlot, minutes, homeIs: 0|1, onGoal, onWhistle }
@@ -820,6 +820,9 @@ export class Match {
     this.subPlan = opts.teams ? [0, 1].map(() => [rnd(56, 64), rnd(65, 74), rnd(75, 84)].map(Math.round)) : [[], []];
     // FIGHTS (0.7): in some matches a bad foul turns into pushing and shoving between the two teams
     this.fightPlan = opts.fight ? { min: rnd(18, 70) } : null; this.fight = null; this.fightDone = false;
+    // (3.0) FIGHTS WITH YOU: after a bad foul on you, the player who did it can square up to you.
+    // Hit him with your gloves and the ref punishes you: 1st hit a warning, 2nd a yellow, 3rd a red.
+    this.userFightN = 0; this.userHits = 0; this.userYellows = 0; this.punchCool = 0;
     // MARKING (0.4): how well each team marks — from how good the team is (and the difficulty).
     // 1 = tight man-marking that sticks to you, 0.1 = loose, lazy and late.
     this.markQ = [0, 1].map((team) => {
@@ -1032,6 +1035,8 @@ export class Match {
     // the referee might book him: about 1 foul in 3 is a yellow card, 1 in 50 is a straight red
     // FIGHT (0.7): this foul starts it (the cards come when the ref has split them up)
     if (victimIsUser) this.o.onUserFouled?.(offender);   // (0.8) main decides if you're hurt
+    // (3.0) he squares up to YOU now and then (not if you're hurt; at most twice a match)
+    if (victimIsUser && !this.fight && this.userFightN < 2 && (this.o.canFight ? this.o.canFight() : true) && Math.random() < (this.o.userFightP ?? 0.35) && this.startUserFight(offender, spot)) return;
     if (this.fightPlan && !this.fightDone && this.gameMin >= this.fightPlan.min && this.startFight(offender, victim, victimIsUser, spot)) return;
     const r = Math.random();
     if (r < 0.02) this.book(offender, 'red'); else if (r < 0.34) this.book(offender, 'yellow');
@@ -1088,9 +1093,81 @@ export class Match {
     this.o.onFight?.(F);
     return true;
   }
+  // (3.0) a fight with YOU: the player who fouled you comes chest to chest with you, shouting, a few from
+  // each team run in round you. The ref whistles, comes in and splits it up, and books him. If YOU hit
+  // anyone from the other team (your gloves: tap Y), the ref punishes you too (see userPunch).
+  startUserFight(off, spot) {
+    const U = this.lastUser; if (!U || !U.pos) return false;
+    const ok = (q) => !q.gk && !(q.fallT > 0) && !this.leaving.some((o) => o.p === q);
+    if (!ok(off)) return false;
+    const c = new THREE.Vector3(U.pos.x, 0, U.pos.z), byDist = (a, b) => a.pos.distanceTo(c) - b.pos.distanceTo(c);
+    const near = (team) => this.players.filter((q) => q.team === team && ok(q) && q !== off && q.pos.distanceTo(c) < 26).sort(byDist).slice(0, team === 0 ? 2 : 3);
+    const ring = [...near(0), ...near(1)];
+    const F = { user: true, t: 0, dur: 9, splitAt: 5.4, c, a: off, b: null, ring, who: new Set([off, ...ring]), slots: new Map(), booked: false, whistled: false, hits: 0 };
+    const toHim = new THREE.Vector3().subVectors(off.pos, c).setY(0); const ah = Math.atan2(toHim.x, toHim.z) || 0;
+    ring.forEach((q, i) => { const ang = ah + 0.9 + (i / Math.max(1, ring.length)) * (Math.PI * 2 - 1.8) + rnd(-0.2, 0.2), r = rnd(1.6, 2.3); F.slots.set(q, new THREE.Vector3(Math.sin(ang) * r, 0, Math.cos(ang) * r)); });   // (leaves the gap between you and him)
+    this.fight = F; this.fightDone = true; this.userFightN++;
+    if (this.restart) this.restart.t = Math.max(this.restart.t, 10);
+    this.mood(off, 'push', 'user', pick(['Come on then!', 'What?!', 'You dived!', 'Get up!', 'What you gonna do?']), 4.8, 0.6);
+    const calm = ['Leave it!', 'Calm down!', 'Walk away!', 'Not worth it!'], angry = ['Ref!', 'Off! Off!', 'Get off him!', 'Leave him alone!'];
+    ring.forEach((q, i) => this.mood(q, pick(['arms', 'point', 'wave', 'arms']), 'user', pick(q.team === 0 || Math.random() < 0.5 ? calm : angry), 2.6, 1.4 + i * 0.4));
+    for (const M of this.managers || []) this.mood(M, 'arms', 'ref', pick(['Ref! Do something!', 'Break it up!', 'Get in there, ref!']), 3, 1.2);
+    this.say('FIGHT! He wants a go at you!'); this.msgT = 3.5;
+    this.o.onFight?.(F);
+    return true;
+  }
+  userFightUpdate(dt) {
+    const F = this.fight, U = this.lastUser;
+    if (U && U.pos) F.c.lerp(_fightU.set(U.pos.x, 0, U.pos.z), Math.min(1, dt * 3));   // (it follows you round)
+    if (!F.whistled && F.t > 2.0) { F.whistled = true; this.whistle('foul'); this.say('The ref is coming in!'); }
+    if (!F.booked && F.t > F.splitAt + 0.6) { F.booked = true; if (this.players.includes(F.a)) this.book(F.a, Math.random() < 0.2 ? 'red' : 'yellow'); }
+    const away = U && U.pos && F.a && F.a.pos.distanceTo(U.pos) > 7 && F.t > 3;   // you walked away from it
+    if (F.t > F.dur || !this.restart || this.youOff || away) {
+      for (const p of F.who) { p.cool = Math.max(p.cool, 0.6); p.knockT = 0; if (p.emote && p.emote.kind === 'push') this.endMood(p); }
+      this.fight = null; this.o.onFightEnd?.(F);
+    }
+  }
+  // you swung a glove: did it hit someone from the other team in the fight? (hand + its speed, world space)
+  userPunch(hand, vel) {
+    const F = this.fight; if (!F || !F.user || this.youOff || F.t < 0.4 || this.punchCool > 0) return null;
+    const sp = vel.length(); if (sp < 2.2) return null;
+    for (const p of F.who) {
+      if (p.team === 0 || p.fallT > 0 || !this.players.includes(p)) continue;
+      const dx = p.pos.x - hand.x, dz = p.pos.z - hand.z, h = Math.hypot(dx, dz);
+      if (hand.y < 0.9 || hand.y > 1.95 || h > 0.38) continue;
+      if ((vel.x * dx + vel.z * dz) / (h || 1) < 1.0) continue;   // (moving at him, not away)
+      this.punchCool = 0.9;
+      const k = 1 / (h || 1); p.knockV = new THREE.Vector3(dx * k, 0, dz * k).multiplyScalar(Math.min(2, 0.5 + sp * 0.28)); p.knockT = 0.32;
+      if (sp > 5) { p.fallT = 1.5; p.fallDir = Math.random() < 0.5 ? -1 : 1; p.vel.set(0, 0, 0); }   // a hard one: he goes down
+      else this.mood(p, 'arms', 'ref', pick(['Ref!', 'Did you see that?!', 'He hit me!', 'Ow!']), 2, 0.2);
+      for (const q of F.ring) if (q.team === 1 && Math.random() < 0.6) this.mood(q, 'point', 'user', pick(['Off! Off!', 'Red card!', 'Ref!!']), 2.2, 0.3 + Math.random() * 0.5);
+      this.userHits++; F.hits++;
+      if (this.userHits === 1) {
+        this.whistle('foul'); this.say("REF: That's your warning! Hit him again and you're booked"); this.msgT = 4;
+        F.splitAt = Math.min(F.splitAt, F.t + 1.2); F.dur = Math.max(F.dur, F.t + 4);
+        this.o.onUserWarn?.();
+      } else if (this.userHits === 2) { F.splitAt = Math.min(F.splitAt, F.t + 0.6); this.bookUser('yellow'); }
+      else if (this.userHits === 3) this.bookUser('red');
+      return { p, n: this.userHits, hard: sp > 5 };
+    }
+    return null;
+  }
+  // (3.0) the ref books YOU (he walks up to you and shows the card); a red = you're sent off
+  bookUser(card) {
+    const U = this.lastUser; if (!U || !U.pos || this.youOff) return;
+    this.userYellows += card === 'yellow' ? 1 : 0;
+    const kind = card === 'red' ? 'red' : this.userYellows >= 2 ? 'second' : 'yellow';
+    this.cards.push({ team: 0, slot: this.o.userSlot, kind, minute: this.minute || 0, user: true }); this.halfEvents.cards++;
+    this.o.onCard?.(0, kind);
+    if (this.restart) this.restart.t = Math.max(this.restart.t, 5.2);
+    this.ref.showCard({ pos: U.pos, team: 0, user: true }, kind,
+      () => { this.say(kind === 'yellow' ? 'YELLOW CARD · you, for fighting' : 'RED CARD! You are sent off for fighting'); this.msgT = 4; this.o.onUserCard?.(kind, 'show'); },
+      () => { if (kind !== 'yellow') this.o.onUserCard?.(kind, 'off'); });
+  }
   fightUpdate(dt) {
     const F = this.fight; F.t += dt;
     if (this.restart) this.restart.t = Math.max(this.restart.t, 2.5);
+    if (F.user) { this.userFightUpdate(dt); return; }
     if (!F.whistled && F.t > 2.2) { F.whistled = true; this.whistle('foul'); this.say('The ref is coming in!'); }
     if (!F.booked && F.t > 5.4) {
       F.booked = true;
@@ -1106,6 +1183,20 @@ export class Match {
   }
   fightStep(p, dt, ball) {
     const F = this.fight, T = _fightT;
+    if (F.user) {   // (3.0) a fight with you
+      const U = this.lastUser, up = U && U.pos ? U.pos : F.c;
+      const apart = F.t > F.splitAt ? Math.min(1, (F.t - F.splitAt) / 0.8) : 0;
+      if (p === F.a) {
+        T.subVectors(p.pos, up).setY(0); const d = T.length(); if (d > 1e-3) T.divideScalar(d); else T.set(1, 0, 0);
+        const jos = F.t > 1.0 && F.t < F.splitAt ? Math.sin(F.t * 4.2) * 0.1 : 0;
+        T.multiplyScalar(0.62 + apart * 2.2 + jos).add(up); T.y = 0;   // chest to chest with you, then pulled away
+      } else T.copy(F.c).addScaledVector(F.slots.get(p), 1 + apart * 0.5);
+      if (p.knockT > 0) { p.knockT -= dt; p.pos.addScaledVector(p.knockV, dt * 2.6); }   // you hit him: he staggers back
+      this.steer(p, T, p.pos.distanceTo(T) > 2.5 ? p.speed * 1.1 : 2.4, dt);
+      this.animate(p, ball, dt);
+      if (p === F.a && !(p.knockT > 0)) p.mesh.rotation.y = Math.atan2(up.x - p.pos.x, up.z - p.pos.z);   // in your face
+      return;
+    }
     const apart = F.t > 4.8 ? Math.min(1, (F.t - 4.8) / 0.8) : 0;   // the ref splits them up
     if (p === F.a || p === F.b) {
       const s = p === F.a ? -1 : 1, jos = F.t > 1.2 && F.t < 4.8 ? Math.sin(F.t * 4.6) * 0.24 : 0;   // shoving back and forth
@@ -1588,13 +1679,14 @@ export class Match {
   }
   // (2.0) YOU CAME OFF INJURED and chose to watch: a sub runs on in your place (from the bench, by the
   // halfway line) and the match goes on without you — main.js then passes no user to update().
-  userOff() {
+  userOff(why = 'hurt') {
     if (this.youOff) return null;
     const slot = this.o.userSlot, team = 0, gk = slot === 0;
     this.youOff = true; this.o.userSlot = -1;
     this.cameOff = Math.max(1, Math.floor(this.gameMin));
     if (this.lastTouch.user) this.lastTouch = { ...this.lastTouch, user: false, p: null };   // (your last touch can't count any more)
     this.offside = null; this.callT = 0;
+    if (why === 'red') { this.sentOffUser = true; this.say('Sent off! Your team plays on with 10'); this.msgT = 3.5; return null; }   // (3.0) a red card: no sub
     const s = this.o.strengths[0] + rnd(-3, 3), ai = (this.o.ai || DIFFICULTY.expert).mine;
     const used = this.usedNums[team];
     let num; do num = pick([12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28, 29, 30]); while (used.has(num) && used.size < 15); used.add(num);
@@ -1915,6 +2007,7 @@ export class Match {
   // ---------- main update (call before ball physics) ----------
   update(dt, ball, user, time) {
     this.lastUser = user; this.ballRef = ball;
+    this.punchCool = Math.max(0, (this.punchCool || 0) - dt);
     if (this.finished) { this.ref.update(dt, ball, user); this.updateManagers(dt, ball); this.applyMoods(dt); this.drawShadows(); return; }
     if (this.so) { this.shootout(dt, ball, user, time); this.drawShadows(); return; }
     this.msgT = Math.max(0, this.msgT - dt);

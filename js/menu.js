@@ -1010,6 +1010,15 @@ export class Menu {
         btn('Quick sim', CW - 56 - 440, 350, 440, 128, () => A.hurtPick('sim'), { sub: 'Straight to the final score' });
       }
     }
+    // (3.0) RED CARD: you were sent off for fighting — watch the rest (your team has 10) or quick sim it
+    if (this.screen === 'redcard') {
+      title('RED CARD!', 'You were sent off for fighting');
+      g.fillStyle = '#dc2626'; round(g, CW / 2 - 38, 186, 76, 104, 10); g.fill();   // the card
+      g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = 3; round(g, CW / 2 - 38, 186, 76, 104, 10); g.stroke();
+      text('Your team plays the rest of the match with 10.', CW / 2, 318, 26, '#fca5a5', 'center', '700');
+      btn('Watch the match', 56, 350, 440, 128, () => A.redPick('watch'), { primary: true, sub: 'From the touchline · skip any time' });
+      btn('Quick sim', CW - 56 - 440, 350, 440, 128, () => A.redPick('sim'), { sub: 'Straight to the final score' });
+    }
 
     if (this.screen === 'quitconfirm') {
       title('Quit this match?', 'It won\'t count — you can play it again');

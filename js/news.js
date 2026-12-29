@@ -10,6 +10,9 @@ export const NEWS = [
   {
     title: 'Version 3.0',
     items: [
+      'FIGHTS: after a bad foul on you, the player who did it can square up to you (in your face, shouting, players from both teams run in) · tap Y to get your gloves out · if you hit him the ref punishes you: 1st time a WARNING, 2nd a YELLOW card, 3rd a RED card · sent off: your team plays with 10, and you watch from the touchline or quick sim · the ref books him too',
+      'GLOVES WHEN YOU SCORE: after you score, tap Y to get your gloves out and celebrate · they go away at the kick-off',
+      'MORE REALISTIC GLOVES: the fingers bend at the knuckles, get thinner at the tips and sit a little apart, creases in the latex at the joints, a cupped palm and a padded back',
       'MORE REALISTIC AI BODIES: a proper chest and waist, sloping shoulders, a real collar, muscles in the arms and legs (biceps, quads, calves), real hands with fingers and a thumb, and keeper gloves shaped like big hands',
       'GLOVES TURN LIKE REAL HANDS: the gloves now line up with your arm, so twisting your wrist turns them over like a real hand · you can\'t see inside them any more · your boots are hidden while your gloves are out',
       'FREE PLAY GLOVES: in Free Play anyone can tap Y to get keeper gloves out (no need to switch to keeper) and catch anywhere on the pitch · tap Y again for your feet',

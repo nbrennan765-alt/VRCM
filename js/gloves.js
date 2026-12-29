@@ -59,6 +59,48 @@ function tube(profile, segs = 32) {
   geo.rotateX(Math.PI / 2);
   return part(geo, new THREE.Vector3());
 }
+// (3.0) a FINGER: a tube along a bent path (base → knuckles → tip) with an oval cross-section that tapers,
+// closed with a rounded tip. pts = the path, r(t) = radius (t 0 → 1), wx/wy = how oval (x thick, y wide).
+function finger(pts, r, wx = 1, wy = 1, ring = 12, along = 14, curlAxis = null) {
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), L = curve.getLength(), pos = [], idx = [];
+  const T = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3(), P = new THREE.Vector3();
+  const side = curlAxis ? curlAxis.clone().normalize() : new THREE.Vector3(0, 1, 0);
+  const rows = [];
+  const TIP = 4;   // rows that round off the tip
+  for (let j = 0; j <= along + TIP; j++) {
+    let t, rr;
+    if (j <= along) { t = (j / along) * (1 - r(1) / L); rr = r(t); }
+    else { const a = ((j - along) / TIP) * Math.PI / 2; t = (1 - r(1) / L) + (r(1) / L) * Math.sin(a); rr = r(1) * Math.cos(a); }
+    curve.getPointAt(Math.min(1, t), P); curve.getTangentAt(Math.min(1, t), T);
+    B.copy(side).addScaledVector(T, -side.dot(T)).normalize(); N.crossVectors(B, T).normalize();   // N ~ the palm-to-back direction
+    const row = [];
+    for (let i = 0; i < ring; i++) {
+      const a = (i / ring) * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a);
+      row.push(pos.length / 3); pos.push(P.x + N.x * c * rr * wx + B.x * sn * rr * wy, P.y + N.y * c * rr * wx + B.y * sn * rr * wy, P.z + N.z * c * rr * wx + B.z * sn * rr * wy);
+    }
+    rows.push(row);
+  }
+  const tip = pos.length / 3; curve.getPointAt(1, P); pos.push(P.x, P.y, P.z);
+  for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < ring; i++) {
+    const a = rows[j][i], b = rows[j][(i + 1) % ring], c = rows[j + 1][i], d = rows[j + 1][(i + 1) % ring];
+    idx.push(a, c, b, b, c, d);
+  }
+  const last = rows[rows.length - 1]; for (let i = 0; i < ring; i++) idx.push(last[i], tip, last[(i + 1) % ring]);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  g.computeVertexNormals();
+  // which way the normals face depends on the winding: make them point outward
+  const n0 = new THREE.Vector3().fromBufferAttribute(g.attributes.normal, rows[2][0]), p0 = new THREE.Vector3().fromBufferAttribute(g.attributes.position, rows[2][0]);
+  curve.getPointAt((2 / along) * (1 - r(1) / L), P);
+  if (n0.dot(p0.sub(P)) < 0) { g.setIndex(idx.map((v, k) => idx[k - (k % 3) + (2 - (k % 3))])); g.computeVertexNormals(); }
+  return part(g, new THREE.Vector3());
+}
+// a path that starts at `a`, heads along `dir` and bends toward `curl` at the knuckles (lengths in metres)
+function bentPath(a, dir, curl, segs, bends) {
+  const pts = [a.clone()], d = dir.clone().normalize(), ax = new THREE.Vector3().crossVectors(d, curl).normalize();
+  let p = a.clone(), cur = d.clone();
+  segs.forEach((len, i) => { p = p.clone().addScaledVector(cur, len); pts.push(p); cur.applyAxisAngle(ax, bends[i] || 0); });
+  return pts;
+}
 function logoTex(D) {
   const c = document.createElement('canvas'); c.width = 128; c.height = 64; const g = c.getContext('2d');
   g.fillStyle = D.tabBg || D.strap; g.fillRect(0, 0, 128, 64);
@@ -107,7 +149,7 @@ export function makeGlove(side, design = DEFAULT_GLOVE) {
   const s = side === 'left' ? 1 : -1;   // palm faces inward: +x on the left hand, -x on the right
   const latexParts = [], bodyParts = [];
   // a piece of glove: latex where it faces the palm, the design colour elsewhere (+ a thin accent seam)
-  const two = (geo, latexFrom, trim, backCol = COL.back, extra = null) => {
+  const two = (geo, latexFrom, trim, backCol = COL.back, extra = null, shade = null) => {
     const Lg = geo.clone(), Bg = geo;
     // split by face: triangles facing the palm → latex mesh, the rest → body mesh
     const keep = (g, wantLatex) => {
@@ -124,7 +166,11 @@ export function makeGlove(side, design = DEFAULT_GLOVE) {
       }
       return out;
     };
-    latexParts.push(paint(keep(Lg, true), storm ? (nx, ny, nz, x, y, z) => (splat(x, y, z) > 0.32 ? COL.accent : COL.latex) : () => COL.latex));
+    const lc = new THREE.Color();
+    latexParts.push(paint(keep(Lg, true), (nx, ny, nz, x, y, z) => {
+      const base = storm && splat(x, y, z) > 0.32 ? COL.accent : COL.latex;
+      return shade ? lc.copy(base).multiplyScalar(shade(x, y, z)) : base;
+    }));
     bodyParts.push(paint(keep(Bg, false), (nx, ny, nz, x, y, z) => {
       if (extra) { const e = extra(nx, ny, nz, x, y, z); if (e) return e; }
       return nx * s > latexFrom - trim ? COL.accent : backCol;
@@ -132,26 +178,41 @@ export function makeGlove(side, design = DEFAULT_GLOVE) {
   };
   // hand: a padded rounded block, a little wider at the knuckles (x = thickness, y = width, z = length; fingers point -z)
   const hand = part(new RoundedBoxGeometry(0.048, 0.098, 0.1, 6, 0.02), new THREE.Vector3(0, -0.002, -0.046));
-  { const P = hand.attributes.position; for (let i = 0; i < P.count; i++) { const z = P.getZ(i); P.setY(i, P.getY(i) * (1 + 0.09 * Math.min(1, Math.max(0, (-z - 0.01) / 0.08)))); } }   // (its own smooth normals are kept)
+  { const P = hand.attributes.position; for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = Math.min(1, Math.max(0, (-z - 0.01) / 0.08));
+      P.setY(i, y * (1 + 0.09 * k));
+      const bell = Math.exp(-(y * y) / 0.0012) * Math.exp(-((z + 0.05) ** 2) / 0.0015);
+      if (x * s > 0.012) P.setX(i, x - s * 0.006 * bell);                                     // (3.0) a cupped palm
+      else if (x * s < -0.012) P.setX(i, x - s * 0.004 * Math.exp(-(y * y) / 0.002) * (1 - k * 0.3));   // a rounder, padded back
+    }
+    }   // (keeps its own smooth normals: the changes are only a few mm)
   // (Crown Storm: diagonal purple + white streaks across the back)
   two(hand, 0.42, 0.14, COL.back, storm ? (nx, ny, nz, x, y, z) => {
     const b = ((y * 0.9 + z * 1.1) * 38 + splat(x, y, z) * 0.25) % 1, k = b < 0 ? b + 1 : b;
     return k < 0.2 ? COL.accent : k > 0.55 && k < 0.63 ? WHITE : null;
   } : null);
-  // four fat padded fingers, gently curled toward the palm; ACCENT fingertips on the back
-  const lens = [0.076, 0.084, 0.078, 0.064], ys = [0.0345, 0.0118, -0.0118, -0.0345];
+  // (3.0) four padded fingers like real ones: they bend a little at each knuckle (curling toward the palm),
+  // get thinner toward the tip, sit a little apart, and the latex has creases at the joints.
+  // ACCENT fingertips on the back.
+  const lens = [0.08, 0.088, 0.082, 0.067], ys = [0.036, 0.012, -0.012, -0.036], toPalm = new THREE.Vector3(s, 0, 0);
   for (let i = 0; i < 4; i++) {
-    const a = new THREE.Vector3(s * 0.002, ys[i], -0.086), dir = new THREE.Vector3(s * 0.12, Math.sign(ys[i]) * Math.abs(ys[i]) * 0.9, -1).normalize();
-    two(capsule(0.0128, lens[i], a, dir, new THREE.Vector3(1.1, 1, 0.95)), -0.1, viper ? 0.3 : 0.18, COL.back,
-      viper ? null : (nx, ny, nz, x, y, z) => ((new THREE.Vector3(x, y, z).sub(a).dot(dir)) > lens[i] - 0.022 ? COL.accent : null));   // (Viper: black fingers with neon green edges)
+    const a = new THREE.Vector3(s * 0.003, ys[i] * 0.98, -0.084), dir = new THREE.Vector3(s * 0.06, ys[i] * 1.1, -1).normalize(), Lf = lens[i];
+    const pts = bentPath(a, dir, toPalm, [Lf * 0.42, Lf * 0.32, Lf * 0.26], [0.16, 0.2, 0.12]);
+    const geo = finger(pts, (t) => 0.0128 - 0.0024 * t + 0.0006 * Math.exp(-((t - 0.42) ** 2) / 0.004), 0.92, 0.96, 12, 14, new THREE.Vector3(0, 1, 0));
+    const joints = [Lf * 0.42, Lf * 0.74];
+    two(geo, -0.1, viper ? 0.3 : 0.18, COL.back,
+      viper ? null : (nx, ny, nz, x, y, z) => ((new THREE.Vector3(x, y, z).sub(a).dot(dir)) > Lf - 0.024 ? COL.accent : null),   // (Viper: black fingers with neon green edges)
+      (x, y, z) => { const d = new THREE.Vector3(x, y, z).sub(a).dot(dir); return joints.some((j) => Math.abs(d - j) < 0.0024) ? 0.72 : 1; });   // creases
   }
   // thumb: up and forward, curling in toward the palm
-  const ta = new THREE.Vector3(s * 0.01, 0.044, -0.018), tdir = new THREE.Vector3(s * 0.34, 0.26, -0.9).normalize();
-  two(capsule(0.0142, 0.066, ta, tdir, new THREE.Vector3(1.05, 1, 1)), -0.05, viper ? 0.3 : 0.18, COL.back,
-    viper ? null : (nx, ny, nz, x, y, z) => ((new THREE.Vector3(x, y, z).sub(ta).dot(tdir)) > 0.066 - 0.022 ? COL.accent : null));
+  const ta = new THREE.Vector3(s * 0.008, 0.042, -0.016), tdir = new THREE.Vector3(s * 0.34, 0.3, -0.89).normalize();
+  { const pts = bentPath(ta, tdir, new THREE.Vector3(s * 0.4, -1, 0).normalize(), [0.032, 0.028, 0.016], [0.2, 0.18]);
+    two(finger(pts, (t) => 0.0148 - 0.0026 * t, 0.94, 1.02, 12, 12, new THREE.Vector3(s, 0, 0)), -0.05, viper ? 0.3 : 0.18, COL.back,
+      viper ? null : (nx, ny, nz, x, y, z) => ((new THREE.Vector3(x, y, z).sub(ta).dot(tdir)) > 0.07 - 0.024 ? COL.accent : null),
+      (x, y, z) => (Math.abs(new THREE.Vector3(x, y, z).sub(ta).dot(tdir) - 0.032) < 0.0024 ? 0.8 : 1)); }
   // two chevron stripes across the back of the hand (accent)
   if (!storm && !viper) for (const [z0, w] of [[-0.02, 0.0062], [-0.052, 0.0055]]) for (const sy of [-1, 1]) {
-    bodyParts.push(paint(capsule(w, 0.058, new THREE.Vector3(-s * 0.0255, sy * 0.002, z0), new THREE.Vector3(0, sy * 0.86, -0.5), new THREE.Vector3(0.35, 1, 1)), () => COL.accent));
+    bodyParts.push(paint(capsule(w * 0.85, 0.056, new THREE.Vector3(-s * 0.0284, sy * 0.002, z0), new THREE.Vector3(0, sy * 0.86, -0.5), new THREE.Vector3(0.2, 1, 1)), () => COL.accent));
   }
   // short fitted cuff: a soft sleeve that tapers to the wrist, with a rolled rim
   bodyParts.push(paint(tube([[0.033, -0.004], [0.0385, 0.004], [0.0402, 0.028], [0.0418, 0.054], [0.043, 0.062], [0.0415, 0.0668], [0.037, 0.068], [0.034, 0.064]]),
@@ -177,11 +238,11 @@ export function makeGlove(side, design = DEFAULT_GLOVE) {
   tab.position.set(-s * 0.0468, 0, 0.027); tab.rotation.y = -s * Math.PI / 2; tab.rotateZ(Math.PI / 2 * s); g.add(tab);   // (reads across the wrist)
   if (viper) {   // the hexagon patch on the back of the hand
     const vp = new THREE.Mesh(new THREE.PlaneGeometry(0.066, 0.06), new THREE.MeshStandardMaterial({ map: viperTex(D.accent), transparent: true, depthWrite: false, roughness: 0.55 }));
-    vp.position.set(-s * 0.0257, 0, -0.047); vp.rotation.y = -s * Math.PI / 2; vp.rotateZ(Math.PI / 2 * s); g.add(vp);
+    vp.position.set(-s * 0.0294, 0, -0.047); vp.rotation.y = -s * Math.PI / 2; vp.rotateZ(Math.PI / 2 * s); g.add(vp);   // (3.0: out a little: the back of the hand is rounder now)
   }
   if (storm) {   // the crown patch on the back of the hand
     const cp = new THREE.Mesh(new THREE.PlaneGeometry(0.064, 0.058), new THREE.MeshStandardMaterial({ map: crownTex(), transparent: true, depthWrite: false, roughness: 0.7 }));
-    cp.position.set(-s * 0.0256, 0, -0.047); cp.rotation.y = -s * Math.PI / 2; cp.rotateZ(Math.PI / 2 * s); g.add(cp);
+    cp.position.set(-s * 0.0294, 0, -0.047); cp.rotation.y = -s * Math.PI / 2; cp.rotateZ(Math.PI / 2 * s); g.add(cp);
   }
   g.scale.setScalar(1.2); // keeper gloves are big
   return g;

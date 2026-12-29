@@ -526,6 +526,7 @@ const menu = new Menu(scene, {
   medical: () => { if (online.active || online.phase === 'searching') online.leave(true); startMedical(); },
   resume: () => menu.close(),
   hurtPick: (k) => hurtPick(k),                       // (2.0) the injury question
+  redPick: (k) => redPick(k),                         // (3.0) sent off: 'watch' or 'sim'
   inviteAsk: () => inviteAsk(), inviteSend: () => inviteSend(),   // (2.0) public invites
   inviteText: () => { IV.text = (IV.text + 1) % INVITE_TEXTS.length; menu.draw(); },
   inviteJoin: () => inviteJoin(), inviteLater: () => { G.invite = null; G.inviteShow = false; menu.go('main'); },
@@ -1329,7 +1330,7 @@ function frame(dt, cam = camera, draw = true) {
     feet.left.mesh.visible = feet.right.mesh.visible = false; legs.visible = false;
   }
   // (2.0) gloves out: no boots or legs either — your controllers are your hands
-  if (gloves.on && G.mode === 'vr') { feet.left.mesh.visible = feet.right.mesh.visible = false; legs.visible = false; }
+  if (gloves.on && G.mode === 'vr') { feet.left.mesh.visible = feet.right.mesh.visible = false; legs.group.visible = false; }   // (3.0: the drawn legs themselves — legs.visible only counts on the next update)
   // (2.0) full game replays: remember this moment / while watching, hide the live game
   if (fullReplay) { if (fullReplay.active) hideLiveForReplay(); else fullReplay.record(dt, replaySource()); }
   if (draw) renderer.render(scene, cam);
@@ -2099,7 +2100,15 @@ function beginMatch(keepWorld = false) {
     fight: fightThisMatch,
     injRate: AI_HURT,                     // (0.8) players can get hurt
     onUserFouled: () => userFouled(),
-    onFight: () => { sound.roar(); flash('FIGHT! Pushing and shoving · the ref is on his way', '#f87171', 3); world.screen.show('FIGHT!', 'Pushing and shoving'); G.screenHoldT = 5; },
+    onFight: (F) => {
+      sound.roar(); G.screenHoldT = 5;
+      if (F && F.user) { flash(G.mode === 'vr' ? 'He\'s squaring up to you! · tap Y for your gloves · hit him: warning, then yellow, then RED' : 'He\'s squaring up to you! Walk away…', '#f87171', 4.5); world.screen.show('FIGHT!', 'He wants a go at you'); }
+      else { flash('FIGHT! Pushing and shoving · the ref is on his way', '#f87171', 3); world.screen.show('FIGHT!', 'Pushing and shoving'); }
+    },
+    // (3.0) fights with you: you can't get in one while you're hurt; the ref's warning; your cards
+    canFight: () => !G.hurt && !G.watch && !G.sentOff,
+    onUserWarn: () => { flash('REF: last warning! Hit him again = YELLOW CARD', '#fde047', 3.5); },
+    onUserCard: (kind, phase) => userCard(kind, phase),
     onSub: (team, off, on) => { world.screen.show('SUBSTITUTION', `${team === 0 ? career.club.short : opp.short}: #${on} ON · #${off} OFF`); G.screenHoldT = 4; },
     // HALF-TIME (0.6): a few seconds of the whistle, then back to the locker room for the team talk
     onHalfTime: () => {
@@ -2156,7 +2165,7 @@ function goalFx(side, late = false, who = null) {
   if (side) flares.burst(side, world.flare, late ? 11 : 7, late ? 12 : 9);   // late goal: the whole end lights up
 }
 function stopMatch() {
-  G.htT = 0; G.hurt = null; G.body = null; G.watch = null; CONFIG.move.fitScale = 1;
+  G.htT = 0; G.hurt = null; G.body = null; G.watch = null; G.sentOff = null; CONFIG.move.fitScale = 1;
   replay.reset(); G.replayAt = 0;   // (0.9)
   clearWeather(); G.weather = null;
   if (G.halfMatch) { if (G.match) G.halfMatch.dispose(); else G.match = G.halfMatch; G.halfMatch = null; }   // quit at half-time
@@ -2300,6 +2309,7 @@ function bodyStep(dt) {
   if (B.muscle && !B.injury && !G.hurt && !m.so && !m.finished && !(G.htT > 0) && !m.restart && m.gameMin >= B.muscle.at &&
       (loco.state === 'sprinting' || m.gameMin >= B.muscle.at + 8)) { B.muscle = null; hurtYou(rollInjury('muscle')); }
   if (G.hurt && !menu.isOpen) openMenu('hurt');   // (2.0) the question stays until you answer it
+  if (G.sentOff === true && !menu.isOpen) openMenu('redcard');   // (3.0) the same for a red card
   return !G.match;
 }
 function userFouled() {
@@ -2333,19 +2343,47 @@ function hurtPick(k) {
 function hurtChoice(off) { hurtPick(off ? 'off' : 'on'); }   // (the old A / B buttons, and tests)
 // (2.0) WATCH: a sub comes on for you, and you watch the rest from the touchline by our dugout.
 // Your boots don't touch the ball any more; walk anywhere you like. Menu › Quick sim skips to the end.
-function startWatching() {
+function startWatching(why = 'hurt') {
   const m = G.match; if (!m) return;
-  m.userOff();
-  G.watch = { from: m.cameOff };
+  m.userOff(why);
+  G.watch = { from: m.cameOff, red: why === 'red' };
   if (gloves.held) gloves.release(ball);
+  gloves.on = false;
   menu.close();
   toWatchSpot();
-  flash('You came off · a sub is on for you · watch from the touchline (menu › Quick sim to skip)', '#93c5fd', 6);
+  flash(why === 'red' ? 'Sent off · your team plays with 10 · watch from the touchline (menu › Quick sim to skip)' : 'You came off · a sub is on for you · watch from the touchline (menu › Quick sim to skip)', '#93c5fd', 6);
+}
+// (3.0) YOUR CARDS (fighting): a yellow is a warning on the big screen; a red = you're sent off — then
+// watch the rest from the touchline (your team has 10) or quick sim it
+function userCard(kind, phase) {
+  if (phase === 'show') {
+    const red = kind !== 'yellow';
+    flash(red ? 'RED CARD! You\'re sent off for fighting' : 'YELLOW CARD! One more hit and you\'re off', red ? '#f87171' : '#fde047', 4);
+    world.screen.show(red ? 'RED CARD' : 'YELLOW CARD', `${(prefs.name || 'You').slice(0, 16)} · fighting`); G.screenHoldT = 5;
+    sound.whistle(false);
+    return;
+  }
+  if (phase === 'off' && G.match && !G.watch) {
+    G.sentOff = true;
+    if (gloves.held) gloves.release(ball);
+    gloves.on = false;
+    openMenu('redcard');   // the match waits for your answer
+  }
+}
+function redPick(k) {
+  if (!G.sentOff || !G.match) return;
+  G.sentOff = 'done';
+  if (k === 'sim') quickSimRest('red'); else startWatching('red');
 }
 function toWatchSpot() { setPlayer(-6.2, -(CONFIG.pitch.width / 2 + 2.1), Math.PI); loco.stop(); }
 // QUICK SIM: the rest of the match is played for you (straight to the final score)
-function quickSimRest() {
+function quickSimRest(why = null) {
   const m = G.match; if (!m) return;
+  if ((why === 'red' || m.sentOffUser) && !m.so) {   // (3.0) sent off: your team plays the rest with 10
+    m.userOff('red'); const D0 = career.data, off = m.cameOff;
+    m.simulateRest((D0.strengths[D0.club] || 70) - 7 - (D0.strengths[m.opponent.id] || 70)); m.cameOff = off;
+    endMatch(); flash(`Sent off (${off}') · your team played the rest with 10`, '#fca5a5', 4); return;
+  }
   const D = career.data, off = m.cameOff;
   if (m.so) { m.so = null; if (m.score[0] === m.score[1]) m.score[Math.random() < 0.5 ? 0 : 1]++; m.finished = true; m.frozen = true; }   // (in a shootout: it's decided)
   else m.simulateRest((D.strengths[D.club] || 70) - 2 - (D.strengths[m.opponent.id] || 70));
@@ -2549,8 +2587,10 @@ function stepVR(dt) {
   // --- goalkeepers: Y switches between gloves and feet ---
   // (2.0) FREE PLAY (on your own, no match, not online): anyone can tap Y for gloves, and catch anywhere
   G.freeGloves = !G.match && !online.active && !G.room && !G.ceremony && !G.tunnel && !G.medical && !replay.playing && !(fullReplay && fullReplay.active) && !world.arena && !['press', 'locker', 'medical'].includes(world.id);
-  const handsOK = inBox || G.freeGloves;
-  if (!isKeeper && !G.freeGloves) { if (gloves.held) gloves.release(ball); gloves.on = false; }
+  // (3.0) and in a match: when YOU have just scored (the celebration), or in a fight with you
+  const M0 = G.match, handsOut = G.freeGloves || (!!M0 && !G.watch && !G.sentOff && ((M0.celeb && M0.celeb.user) || (M0.fight && M0.fight.user)));
+  const handsOK = G.freeGloves || (isKeeper && inBox);   // (only keepers in their box, or free play, can handle the ball)
+  if (!isKeeper && !handsOut) { if (gloves.on && !G.freeGloves && G.match) flash('Gloves away · back to your feet', '#b9f6ca', 1.4); if (gloves.held) gloves.release(ball); gloves.on = false; }
   else if (G.yTap && !menu.isOpen) {
     if (gloves.held) gloves.release(ball);
     gloves.on = !gloves.on;
@@ -2638,7 +2678,11 @@ function stepVR(dt) {
       // gloves follow the controllers; boots stand still under you
       // (1.0) the same while the menu is open: your boots never fly up in front of the menu when you
       // point at it, and the mirror shows you standing (no swing speed, so they can't kick the ball)
-      if (gloves.on) gloves[side].update(v, h.quat, dt);
+      if (gloves.on) {
+        gloves[side].update(v, h.quat, dt);
+        // (3.0) a fight with you: a glove swung into one of them counts as a hit (the ref sees it)
+        if (G.match && G.match.fight && G.match.fight.user) { const hit = G.match.userPunch(gloves[side].palm, gloves[side].vel); if (hit) { sound.kick(hit.hard ? 0.5 : 0.3, gloves[side].palm); if (hit.n === 2) flash('That\'s a YELLOW coming…', '#fde047', 1.6); } }
+      }
       const sg = side === 'left' ? -1 : 1, rx = Math.cos(G.bodyYaw), rz = -Math.sin(G.bodyYaw);
       tgt.set(headWorld.x + rx * 0.12 * sg, CONFIG.feet.radius, headWorld.z + rz * 0.12 * sg);
       if (menu.isOpen) f.teleport(tgt, yawQuat(G.bodyYaw, qTmp), dt, false);
@@ -2830,7 +2874,7 @@ function physics(dt, withFeet) {
       }
       if (gloves.on) {
         const pre = ball.vel.length(), other = pre > 6 && shotFromOther();
-        const sp = gloves.collide(ball, rigVel, G.freeGloves || inOwnBox(headWorld.x, headWorld.z));
+        const sp = gloves.collide(ball, rigVel, G.freeGloves || (CONFIG.role === 'keeper' && inOwnBox(headWorld.x, headWorld.z)));
         if (sp > 0) { onTouch(sp, false); if (sp > 4) { flash('Save!', '#b9f6ca', 0.8); if (other) rateSave(); if (G.match && sp > 8) commentary.say('saveYou', 2); } }
       }
       bodyCollide();
