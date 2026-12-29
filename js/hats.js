@@ -93,6 +93,9 @@ export const HAT_STYLES = {
   crownhat: { splatter: ['#0b0b0e', '#7c3aed', '#9333ea', '#f1f1f3', '#7c3aed'], crown: true, edge: 0x7c3aed },
   // (2.0) Viper set: a BACKWARDS CAP — black with neon green angular panels, a dark green middle, green button
   vipercap: { cap: true, base: '#0d0e11', lime: '#5cff1f', deep: '#0c6b4e', bill: '#2a2c31' },
+  // (3.0) giveaway hats
+  goldcap: { cap: true, base: '#111214', lime: '#e8b931', deep: '#6b4e0a', bill: '#1d1e21', badge: 'star' },
+  aurorahat: { splatter: ['#0f1a2e', '#2dd4bf', '#a78bfa', '#f472b6', '#2dd4bf'], edge: 0x2dd4bf, stitch: 'rgba(45,212,191,0.75)' },
 };
 const hatPattern = (st, w, h, seed) => st.splatter ? splatterCanvas(w, h, st.splatter, seed) : camoCanvas(w, h, st.camo, seed);
 
@@ -145,6 +148,12 @@ const CAP_BILL = (() => {
 })();
 const CAP_BUTTON = new THREE.SphereGeometry(0.0085, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2);
 // the little hexagon badge of the Viper set
+// (3.0) a star badge (the Golden Touch cap)
+function starBadge(g, cx, cy, r, col, dark) {
+  const star = (rr) => { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? rr * 0.45 : rr; g.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q); } g.closePath(); };
+  g.lineJoin = 'round'; g.strokeStyle = dark; g.lineWidth = r * 0.3; star(r * 1.05); g.stroke(); g.fillStyle = col; star(r * 1.05); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = r * 0.06; star(r * 0.6); g.stroke();
+}
 function viperHex(g, cx, cy, r, col, dark) {
   const hex = (rr) => { g.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; g.lineTo(cx + Math.cos(a) * rr * 0.92, cy + Math.sin(a) * rr * 1.08); } g.closePath(); };
   g.lineJoin = 'round'; g.strokeStyle = dark; g.lineWidth = r * 0.36; hex(r); g.stroke(); g.strokeStyle = col; g.lineWidth = r * 0.2; hex(r); g.stroke();
@@ -177,7 +186,7 @@ function capCrownCanvas(st) {
   // little stitched air-holes, one in each panel
   for (let i = 0; i < 6; i++) { const x = X((i + 0.5) / 6), y = Y(0.66); g.fillStyle = 'rgba(0,0,0,0.7)'; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 1.5; g.stroke(); }
   // the badge on the cap's real front — which is at the BACK (over the peak), split over the seam
-  for (const x0 of [0, W]) { g.save(); g.translate(x0, Y(0.36)); g.scale(0.62, 1); viperHex(g, 0, 0, 34, st.lime, st.base); g.restore(); }
+  for (const x0 of [0, W]) { g.save(); g.translate(x0, Y(0.36)); g.scale(0.62, 1); (st.badge === 'star' ? starBadge : viperHex)(g, 0, 0, 34, st.lime, st.base); g.restore(); }
   // the strap opening (an arch) + the strap across it, at the front
   g.fillStyle = '#050506'; g.beginPath(); g.moveTo(X(0.455), Y(0)); g.lineTo(X(0.455), Y(0.2)); g.quadraticCurveTo(X(0.5), Y(0.42), X(0.545), Y(0.2)); g.lineTo(X(0.545), Y(0)); g.closePath(); g.fill();
   g.strokeStyle = st.lime; g.lineWidth = 3; g.beginPath(); g.moveTo(X(0.455), Y(0)); g.lineTo(X(0.455), Y(0.2)); g.quadraticCurveTo(X(0.5), Y(0.42), X(0.545), Y(0.2)); g.lineTo(X(0.545), Y(0)); g.stroke();
@@ -222,7 +231,7 @@ export function makeHat(id = 'og') {
   const ct = new THREE.CanvasTexture(cc); ct.colorSpace = THREE.SRGBColorSpace; ct.anisotropy = 8;
   // brim: the pattern + rows of stitching round it
   const { c: bc, g: bg } = hatPattern(st, 1024, 128, 29);
-  bg.setLineDash([7, 5]); bg.strokeStyle = st.edge ? 'rgba(124,58,237,0.7)' : 'rgba(255,255,255,0.3)'; bg.lineWidth = 1.6;
+  bg.setLineDash([7, 5]); bg.strokeStyle = st.stitch || (st.edge ? 'rgba(124,58,237,0.7)' : 'rgba(255,255,255,0.3)'); bg.lineWidth = 1.6;
   for (let y = 16; y < 128; y += 22) { bg.beginPath(); bg.moveTo(0, y); bg.lineTo(1024, y); bg.stroke(); }
   bg.setLineDash([]);
   const bt = new THREE.CanvasTexture(bc); bt.colorSpace = THREE.SRGBColorSpace; bt.anisotropy = 8;
@@ -257,7 +266,7 @@ export function drawHatIcon(g, id, cx, cy, s) {
     g.beginPath(); g.moveTo(22, 26); g.lineTo(24, -8); g.lineTo(16, -14); g.lineTo(6, 26); g.closePath(); g.fill();
     g.beginPath(); g.moveTo(-6, 26); g.lineTo(0, 6); g.lineTo(-14, 26); g.closePath(); g.fill();
     g.beginPath(); g.moveTo(10, -26); g.lineTo(-4, -18); g.lineTo(6, -14); g.closePath(); g.fill();
-    g.save(); g.translate(-24, 2); g.scale(0.55, 1); viperHex(g, 0, 0, 10, st.lime, st.base); g.restore();
+    g.save(); g.translate(-24, 2); g.scale(0.55, 1); (st.badge === 'star' ? starBadge : viperHex)(g, 0, 0, 10, st.lime, st.base); g.restore();
     g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 1.5; for (const x of [-12, 14]) { g.beginPath(); g.moveTo(x, 26); g.quadraticCurveTo(x * 0.7, -14, 2, -30); g.stroke(); }
     g.restore();
     g.strokeStyle = 'rgba(0,0,0,0.75)'; g.lineWidth = 2; dome(); g.stroke();
@@ -277,6 +286,6 @@ export function drawHatIcon(g, id, cx, cy, s) {
   g.strokeStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.moveTo(-38, 8); g.quadraticCurveTo(0, 18, 38, 8); g.stroke();
   if (st.logo) drawOG(g, 0, -8, 0.26);
   if (st.crown) drawCrownPatch(g, 0, -12, 12);
-  if (st.edge) { g.strokeStyle = '#7c3aed'; g.lineWidth = 3; g.beginPath(); g.moveTo(62, 30); g.quadraticCurveTo(0, 46, -62, 30); g.stroke(); }
+  if (st.edge) { g.strokeStyle = st.stitch || '#7c3aed'; g.lineWidth = 3; g.beginPath(); g.moveTo(62, 30); g.quadraticCurveTo(0, 46, -62, 30); g.stroke(); }
   g.restore();
 }

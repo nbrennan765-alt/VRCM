@@ -1102,7 +1102,8 @@ var G = {
 const flash = (t, col = '#fff', secs = 2.2) => { G.msg = t; G.msgT = secs; G.msgColor = col; };
 
 const v = new THREE.Vector3(), headWorld = new THREE.Vector3(), headLocal = new THREE.Vector3(),
-  fwd = new THREE.Vector3(), tgt = new THREE.Vector3(), rigVel = new THREE.Vector3();
+  fwd = new THREE.Vector3(), tgt = new THREE.Vector3(), rigVel = new THREE.Vector3(),
+  _bodyV0 = new THREE.Vector3();   // (3.0) the ball's speed just before it hits a player's body
 const EAR = { pos: headWorld, right: new THREE.Vector3(1, 0, 0) };   // (0.8) your ears, for ball sounds
 sound.ear = EAR;
 
@@ -2881,7 +2882,7 @@ function physics(dt, withFeet) {
       headCollide();
     }
     for (const c of world.colliders) if (ball.collideCapsule(c, c.bounce ?? 0.6) && !c.soft) { sound.post(ball.pos); if (G.match && ball.vel.length() > 7 && !(G.postSaidT > G.time)) { G.postSaidT = G.time + 3; commentary.say('post', 2); } }
-    if (G.match) for (const c of G.match.colliders) if (c.p.cool <= 0) ball.collideCapsule(c, c.bounce);
+    if (G.match) for (const c of G.match.colliders) if (c.p.cool <= 0) { _bodyV0.copy(ball.vel); if (ball.collideCapsule(c, c.bounce)) G.match.bodyTouch(c.p, ball, _bodyV0); }   // (3.0: a body hit counts as his touch)
     if (world.arena) { if (arenaCollide(ball, world.arena)) sound.post(ball.pos); }
     else { ball.collideNets(); boards(); }
   }

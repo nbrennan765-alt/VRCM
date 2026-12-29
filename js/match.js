@@ -1247,7 +1247,7 @@ export class Match {
     const userTakes = !!R.userTakes;
     if (R.plan && R.plan.userTakes === userTakes) return R.plan;
     const att = R.team, def = 1 - att, d = this.dir(att), gx = d * L / 2, zs = Math.sign(R.spot.z) || 1;
-    const userIn = att === 0 && !!user && !userTakes && this.o.userSlot !== 0;   // you go up for it (not if you're our keeper)
+    const userIn = att === 0 && !!user && !userTakes && this.o.userSlot !== 0 && Math.abs(user.pos.x - gx) < 30;   // you go up for it (not if you're our keeper, or far away: 3.0)
     const ok = (p) => !p.gk && !p.hurt && !(p.fallT > 0) && !p.subOn;
     const air = (p) => (p.line === 'FWD' ? 2 : p.line === 'DEF' ? 1.6 : 1) + (p.skill || 70) / 100;
     const takerAI = userTakes ? null : R.taker;
@@ -1797,6 +1797,22 @@ export class Match {
     this.registerTouch(0, true, null, time);
     this.userStats.touches++;
     if (this.frozen && this.restart && this.restart.team === 0) { this.frozen = false; this.restart = null; }
+  }
+  // (3.0) the ball hit a player's BODY (main.js tells us). It counts as his touch — so if it goes out off a
+  // defender it's a corner, not a goal kick (body hits used to count for nobody, so the last kicker got the
+  // blame). And a ball from a team-mate that he runs onto (a throw, a corner, a pass) doesn't bounce away
+  // off his chest any more: he cushions it and it drops in front of him. Hard shots at him still rebound.
+  bodyTouch(p, ball, v0) {
+    if (!this.players.includes(p) || this.restart) return;   // (the ref: just a bounce)
+    const rel = Math.hypot(v0.x - p.vel.x, v0.y, v0.z - p.vel.z), mates = this.lastTouch && !this.lastTouch.user && this.lastTouch.team === p.team && this.lastTouch.p !== p;
+    const fromUser = this.lastTouch && this.lastTouch.user && p.team === 0;
+    if (((mates || fromUser) && rel < 24) || rel < 9) {
+      const yaw = p.mesh ? p.mesh.rotation.y : 0;
+      ball.vel.set(p.vel.x * 0.75 + Math.sin(yaw) * 0.9, Math.min(Math.max(ball.vel.y, -1), 0.6), p.vel.z * 0.75 + Math.cos(yaw) * 0.9);
+      ball.spin.set(0, 0, 0);
+    }
+    const t = this.timeNow ?? 0;
+    if (t - (p.bodyT ?? -9) > 0.3 || !(this.lastTouch && this.lastTouch.p === p)) { p.bodyT = t; this.registerTouch(p.team, false, p, t); }
   }
   registerTouch(team, user, p, t) {
     // OFFSIDE: a team-mate played it, and this player was offside at that moment → free kick to the other team
@@ -2643,7 +2659,7 @@ export class Match {
     let sp;
     if (toGoal < 20 && (p.line !== 'DEF' || toGoal < 12)) {          // header at goal: down into a corner
       // (3.0) a defender right on him: it's a hard header — half the time it goes wide or over
-      const contested = this.players.some((o) => o.team !== p.team && !o.gk && Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z) < 1.2) && Math.random() < 0.5;
+      const contested = this.players.some((o) => o.team !== p.team && !o.gk && Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z) < 1.6) && Math.random() < 0.62;
       const gx = d * (L / 2 + 0.5), tz = contested ? (Math.random() < 0.5 ? -1 : 1) * (GW / 2 + rnd(0.3, 2.5)) : rnd(-GW / 2 + 0.5, GW / 2 - 0.5);
       const dx = gx - ball.pos.x, dz = tz - ball.pos.z, dl = Math.hypot(dx, dz) || 1;
       sp = clamp(11 + (p.skill - 60) * 0.12, 10, 16);
@@ -2836,7 +2852,9 @@ export class Match {
       // far post), or to YOU if you're in there; a proper lofted cross that carries, not one that drops short
       const P = R.plan || this.cornerPlan(R, user), zs = Math.sign(R.spot.z) || 1, gx = d * L / 2;
       const aims = P ? [...P.runs.entries()].filter(([q]) => q !== p).map(([q, spot]) => q.pos.distanceTo(spot) < 4 ? spot.clone().lerp(q.pos, 0.5) : spot.clone()) : [];
-      if (P && P.userIn && user) aims.push(user.pos.clone(), user.pos.clone());   // (you're a bit more likely to get it)
+      // to YOU only if you're really in the box (3.0: it used to be wherever you were — even the halfway line — and flew out)
+      const userHere = R.team === 0 && user && this.o.userSlot !== 0 && Math.abs(user.pos.x - gx) < 17 && Math.abs(user.pos.z) < 21;
+      if (userHere) aims.push(user.pos.clone(), user.pos.clone());   // (you're a bit more likely to get it)
       if (!aims.length) aims.push(new THREE.Vector3(gx - d * rnd(5.5, 11), 0, rnd(-4, 4) * zs));
       const aim = aims[(Math.random() * aims.length) | 0];
       aim.x = clamp(aim.x + rnd(-1, 1), -L / 2 + 2.5, L / 2 - 2.5); aim.z = clamp(aim.z + rnd(-1.2, 1.2), -9, 9);

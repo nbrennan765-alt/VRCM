@@ -10,6 +10,8 @@ export const NEWS = [
   {
     title: 'Version 3.0',
     items: [
+      'CORNERS + THROW-INS FIX: an AI player running onto a corner, throw or pass now cushions it instead of it bouncing off him and straight out · a ball that goes out off someone\'s body counts as his touch (off a defender = a corner, not a goal kick) · your team-mates only cross it to you if you\'re in the box (they used to aim at you wherever you were)',
+      'GIVEAWAY ITEMS: Golden Touch boots + Golden Touch Cap, and Aurora boots + Aurora Bucket · you can\'t buy them: they only come as gifts',
       'BETTER CORNERS: the AI now whips corners into the box (near post, penalty spot or far post) instead of short or out of play · the taker waits for his players to get in the box · the one it\'s meant for reads the flight and attacks it, the others hold their runs, defenders mark and fight for it · headers with a defender on you miss more often',
       'THROW-INS: if you leave your team\'s throw-in, the nearest team-mate now comes and takes it (it used to be someone far away, and it often went straight out) · throws go to a team-mate away from the ball, never right on the line, and don\'t swerve',
       'OVERALL: once a skill is over 99, each point takes a little more (at 150 about 1.25× as much, at 300 about 1.85×) · you keep everything you already have',

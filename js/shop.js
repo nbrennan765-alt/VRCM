@@ -30,6 +30,9 @@ export const SHOP_BOOTS = [
   // GIFT ONLY for now (not in the Store, the owner doesn't get it automatically): send it from the Helper Dashboard
   { id: 'crownstorm', name: 'Crown Storm', price: 900, giftOnly: true, upper: 0x09090d, accent: 0x8b5cf6, panel: 0x111111, plate: 0xe5e7eb,
     pattern: 'crownstorm', studs: 0x9333ea, laces: 0x111111, gloss: true },
+  // (3.0) GIVEAWAY boots (gift only: never in the Store — send them from the Helper Dashboard)
+  { id: 'goldtouch', name: 'Golden Touch', price: 900, giftOnly: true, upper: 0xcf9a1c, accent: 0x111111, panel: 0x8f6611, plate: 0x111111, studs: 0x111111, laces: 0x111111, gloss: true },
+  { id: 'auroraedge', name: 'Aurora', price: 900, giftOnly: true, shape: 'edge', pattern: 'edge', upper: 0x0f3d3e, accent: 0x5eead4, panel: 0x0f3d3e, plate: 0x0b1d2a },
   // (2.0) EDGE BOOTS: the Edge shape (laceless, knit collar, piped top, bands round the front) — only in these
   // Store designs, for coins (it isn't a free shape in the Locker). The black + red one is AJayy's and Doxyy's only.
   { id: 'edgefrost', name: 'Edge Frost', price: 1200, shape: 'edge', pattern: 'edge', upper: 0xf1f5f9, accent: 0x38bdf8, panel: 0xf1f5f9, plate: 0xcbd5e1 },
@@ -82,6 +85,9 @@ export const SHOP_HATS = [
   { id: 'nightcamo', name: 'Night Camo', desc: 'Dark camo · cyan', price: 450 },
   // Crown Storm set (GIFT ONLY for now)
   { id: 'crownhat', name: 'Crown Storm', desc: 'Black & purple · crown', price: 500, giftOnly: true },
+  // (3.0) GIVEAWAY hats (gift only)
+  { id: 'goldcap', name: 'Golden Touch Cap', desc: 'Backwards cap · black & gold', price: 500, giftOnly: true },
+  { id: 'aurorahat', name: 'Aurora Bucket', desc: 'Teal, purple & pink splatter', price: 500, giftOnly: true },
   // (2.0) VIPER set — only for AJayy and Doxyy: a backwards cap
   { id: 'vipercap', name: 'Viper Cap', desc: 'Backwards cap · black & neon green', price: 0, giftOnly: true, exclusive: ['A-0', 'B-3'] },
 ];
