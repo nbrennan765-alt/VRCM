@@ -48,6 +48,7 @@ import { FORMATIONS, formationOf, formationName } from './formations.js';
 import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match, DIFFICULTY, levelStrength, teamStyle } from './match.js';
+import { ManagerCareer, slotPenalty, MENTALITY, PRESSING, SHAPES, TALKS, talkSet, talkResult, talkReaction, applyTactics, MAX_SUBS } from './manager.js';   // (4.0) MANAGER CAREER
 import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf, TIER_STARS, TIER_INFO, groundPoints, ELITE, AWARD_INFO, awardsOn } from './career.js';
 import { TEAMS, teamById, homeKit, awayKit, venueTier, badgeCanvas, stadiumStars, DIV_IDS, COUNTRIES, countryOfDiv, isTopDiv, divById } from './teams.js';
 import { Voice } from './voice.js';
@@ -342,7 +343,15 @@ applyPrefs();
 // ---------- the VR menu ----------
 // (1.0) turning: Smooth · Smooth fast (hold the right stick) or Snap 30° · 45° · 60° · 90° (flick it)
 const SNAPS = ['smooth', 'fast', 30, 45, 60, 90];   // (smooth speeds are set in applyPrefs)
-const career = new Career();
+// (4.0) two saves: your PLAYER career and your MANAGER career. `career` is the one being played right now
+// (most of the game — fixtures, tables, cups, news, matches — works the same for both).
+const playerCareer = new Career(), mgrCareer = new ManagerCareer();
+let career = playerCareer;
+function useMgr(on) {
+  if (G.match || G.halfMatch) return;   // (not in the middle of a game)
+  if (!!G.mgrMode !== !!on && (G.room || G.press || G.tunnel || G.training)) clearScenes();   // (the other career's dressing room / press room goes)
+  career = on ? mgrCareer : playerCareer; G.mgrMode = !!on;
+}
 avatarReady = true;
 buildAvatar();
 const menuMirror = new MenuMirror(scene);   // (1.0) the dressing-room mirror next to the menu
@@ -354,6 +363,8 @@ const menu = new Menu(scene, {
     lb: G.lb || null,   // (2.0) leaderboard
     replay: fullReplay && fullReplay.active ? { line: fullReplay.line(), t: fullReplay.time, len: fullReplay.length, playing: fullReplay.playing, speed: fullReplay.speed } : null,
     career: career.exists ? careerSummary() : null,
+    mgr: G.mgrMode ? mgrView() : null,   // (4.0)
+    hasMgr: mgrCareer.exists ? { club: mgrCareer.club, season: mgrCareer.data.season } : null,
     rating: ratings.view(),   // (1.0)
     fulltime: G.fulltime,
     inVR: G.mode === 'vr',
@@ -503,7 +514,25 @@ const menu = new Menu(scene, {
   },
   exit: () => { menu.close(); toMenu(); },
   // ---- career mode ----
-  openCareer: () => menu.go(career.exists ? 'hub' : 'newlevel'),
+  openCareer: () => { useMgr(false); menu.go(career.exists ? 'hub' : 'newlevel'); },
+  onScreen: (sc) => { if (sc === 'main') useMgr(false); },   // (4.0) back on the home screen: your player career again
+  // ---- (4.0) MANAGER CAREER ----
+  openManager: () => { useMgr(true); menu.go(mgrCareer.exists ? 'mgr' : 'mgrLevel'); },
+  mgrStart: (clubId) => { mgrCareer.startManager(clubId, G.newLevel || 'intermediate'); useMgr(true); G.mgrTalk = null; menu.go('mgr'); },
+  mgrReset: () => { mgrCareer.reset(); menu.go('mgrLevel'); },
+  mgrPlay: () => { if (online.active || online.phase === 'searching') online.leave(true); useMgr(true); G.mgrTalk = { pre: null, ht: null }; startLockerRoom(); },
+  mgrSimAll: () => mgrSimAll(),
+  mgrSwap: (slot, id) => { if (mgrLive()) return; mgrCareer.setSlot(slot, id); },
+  mgrAuto: () => { if (!mgrLive()) mgrCareer.autoPick(); },
+  mgrShape: (sh) => mgrShape(sh),
+  mgrTactic: (k, v) => { mgrCareer.setTactic(k, v); mgrStyle(mgrLive()); },
+  mgrTaker: (kind) => mgrTaker(kind),
+  mgrTalk: (i) => mgrTalk(i),
+  mgrSub: (off, on) => mgrSub(off, on),
+  mgrUnsub: (off) => { const m = mgrLive(); if (m) m.mgrUnsub(off); },
+  mgrGo: () => { menu.close(); leaveRoom(); },
+  mgrSimRest: () => mgrSimRest(),
+  mgrNewSeason: () => { G.seasonEnd = mgrCareer.newSeason(); menu.draw(); },
   pickPos: (id) => { G.newPos = id; },
   startCareer: (clubId) => { career.start(G.newPos || 'ST', clubId, G.newLevel || 'intermediate'); menu.go('hub'); },
   pickLevel: (lv) => { G.newLevel = lv; },
@@ -545,7 +574,7 @@ const menu = new Menu(scene, {
   replaySeek: (fr) => { fullReplay.seekFrac(fr); menu.draw(); },
   replaySpeed: () => { fullReplay.setSpeed(fullReplay.speed === 2 ? 1 : 2); menu.draw(); },
   replayExit: () => endFullReplay(true),
-  quitMatch: () => { stopMatch(); menu.go('hub'); },
+  quitMatch: () => { const mg = G.mgrMode; stopMatch(); menu.go(mg ? 'mgr' : 'hub'); },
   upgrade: (a) => { career.upgrade(a); },
   newSeason: () => { G.seasonEnd = career.newSeason(); payBonus(); menu.draw(); },
   // (0.8) PRESS CONFERENCE
@@ -687,7 +716,7 @@ function startFullReplay() {
   if (!fullReplay || fullReplay.active || !fullReplay.canWatch(world.id, G.match)) return;
   rig.updateMatrixWorld(true); camera.getWorldPosition(FRZ.head); camera.getWorldQuaternion(FRZ.headQ);
   FRZ.bodyYaw = G.bodyYaw; FRZ.rigPos.copy(rig.position); FRZ.rigRot = rig.rotation.y; FRZ.deskYaw = desk.yaw; FRZ.deskPitch = desk.pitch;
-  FRZ.back = G.match ? 'main' : G.fulltime ? 'fulltime' : null;   // where the menu goes back to afterwards
+  FRZ.back = G.match ? 'main' : G.fulltime ? (G.fulltime.mgr ? 'mgrFull' : 'fulltime') : null;   // where the menu goes back to afterwards (4.0: the manager's full time)
   if (gloves.held) gloves.release(ball);
   if (!fullReplay.start(G.match)) return;
   menu.close(); loco.stop(); rigVel.set(0, 0, 0);
@@ -1435,6 +1464,7 @@ function bigGame() {
 // Career matches: LOCKER ROOM first (0.5), then team training (big games only), then the walk out
 // of the TUNNEL (0.6), then the match
 function startMatch(fromRoom = false) {
+  if (G.mgrMode) { if (fromRoom) beginMatch(); else startLockerRoom(); return; }   // (4.0) the manager: no press, training or tunnel
   if (!fromRoom) { if (pressNeeded()) { startPressRoom(); return; } startLockerRoom(); return; }
   if (!G.training) { const big = bigGame(); if (big) { startTraining(big); return; } }
   startTunnel();
@@ -1572,7 +1602,7 @@ function startLockerRoom(ht = null) {   // ht = the match, paused at HALF-TIME (
   const surname = (n) => n.split(' ').slice(1).join(' ') || n;
   const rated = career.squad(club.id, career.myShape);
   const shirts = squadOf(club.id).map((p, slot) => {
-    const you = slot === mySlot, name = you ? (prefs.name || 'You') : surname(rated[slot] ? rated[slot].name : p.name), num = NUMBERS[slot];   // (0.8: an injured team-mate's reserve has his peg)
+    const you = slot === mySlot, name = you ? (prefs.name || 'You') : surname(rated[slot] ? rated[slot].name : p.name), num = (!you && rated[slot] && rated[slot].num) || NUMBERS[slot];   // (4.0: the manager's squad numbers)   // (0.8: an injured team-mate's reserve has his peg)
     return { you, num, name, slot, rating: you ? overall(D.player) : rated[slot].rating, canvas: hangingShirt(slot === 0 ? { ...KEEPER_KIT } : kit, name, num) };
   });
   const opp = fx.opponent, style = TEAM_STYLES[opp.style] || TEAM_STYLES.balanced, trait = TEAM_TRAITS[opp.trait];
@@ -1583,7 +1613,7 @@ function startLockerRoom(ht = null) {   // ht = the match, paused at HALF-TIME (
   const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
   const line = ht ? `HALF-TIME · ${club.short} ${ht.score[0]} – ${ht.score[1]} ${opp.short}` : cupTie ? `${cupTie.compName} · ${cupTie.round}` : `Gameweek ${fx.week} · ${fx.isHome ? 'Home' : 'Away'}`;
   // our shape on the tactics board: [across, up the board, shirt number] for each player
-  const shape = FORMATIONS[career.myShape].slots.map((sl, slot) => [0.5 + sl.p[1] * 0.5, 0.92 - (sl.p[0] + 0.95) * 0.64, NUMBERS[slot]]);
+  const shape = FORMATIONS[career.myShape].slots.map((sl, slot) => [0.5 + sl.p[1] * 0.5, 0.92 - (sl.p[0] + 0.95) * 0.64, (slot !== mySlot && rated[slot] && rated[slot].num) || NUMBERS[slot]]);
   loadMap('locker', false, { team: club, room: { colours: [club.c1, club.c2], clubName: club.name, badge: badgeCanvas(club, 256), shirts, shape, shapeName: formationName(career.myShape),
     oppBadge: badgeCanvas(opp, 256), oppName: opp.name, line, plan, boot: design } });
   CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false;
@@ -1592,13 +1622,24 @@ function startLockerRoom(ht = null) {   // ht = the match, paused at HALF-TIME (
   const seats = world.seats || [], mates = [];
   seats.forEach((seat, i) => {
     const m = buildPlayer(seat.s.slot === 0 ? gkMats : mats, seat.s.slot, seat.s.slot === 0);
-    const sit = i < 6;
+    const sit = i < 6 || !!G.mgrMode;   // (4.0: the manager's team talk — everyone sits down to listen)
     const pos = sit ? new THREE.Vector3(seat.x, 0, seat.z + (seat.dir > 0 ? 0.02 : -0.02)) : new THREE.Vector3(-4.55 + (i % 2) * 0.55, 0, -1.65 + (i - 6) * 1.1);
     m.position.copy(pos);
     m.rotation.y = sit ? (seat.dir > 0 ? 0 : Math.PI) : Math.atan2(-6.4 - pos.x, 0 - pos.z * 0.6);
     scene.add(m);
     mates.push({ mesh: m, pos, sit, ph: Math.random() * 6.28, baseYaw: m.rotation.y });
   });
+  // (4.0) MANAGER CAREER: YOU are the manager — stand by the tactics board, the team talk is on your menu
+  if (G.mgrMode) {
+    G.room = { mates, t: 0, door: world.door, fx, ht: !!ht, mood: ht ? Math.sign(ht.score[0] - ht.score[1]) : 0, boss: null, mgr: true, away: 0 };
+    setPlayer(-4.8, 0, -Math.PI / 2);   // in front of the tactics board, facing your players
+    ball.place(0.9, 0.2); ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);
+    G.fulltime = null; loco.stop();
+    sound.crowd(world.crowd);
+    flash(ht ? `HALF-TIME · ${club.short} ${ht.score[0]} – ${ht.score[1]} ${opp.short} · your team talk` : `DRESSING ROOM · v ${opp.name} · your team talk`, '#fde047', 4);
+    headInfo(); menu.open(ht ? 'mgrHT' : 'mgrRoom', headWorld, G.bodyYaw);
+    return;
+  }
   // the MANAGER (0.6) gives the team talk by the tactics board
   const boss = buildManager({ buildPlayer, kitMats }, club);
   boss.position.set(-5.5, 0, 2.45); boss.rotation.y = Math.PI / 2 - 0.25;   // next to the board, facing the room
@@ -1685,6 +1726,8 @@ function roomStep(dt) {
       head.rotation.set(talking ? Math.sin(R.t * 2) * 0.06 : 0, Math.sin(R.t * 0.5) * 0.4, 0);
     }
   }
+  // (4.0) the manager's menu comes back if it was closed (walk out of the door when you're ready)
+  if (R.mgr) { if (!menu.isOpen) { R.away += dt; if (R.away > 2.5) { R.away = 0; headInfo(); menu.open(R.ht ? 'mgrHT' : 'mgrRoom', headWorld, G.bodyYaw); } } else R.away = 0; }
   // through the door = out to the pitch
   const D = R.door;
   if (D && headWorld.x > D.x && Math.abs(headWorld.z) < D.z) leaveRoom();
@@ -2101,6 +2144,9 @@ function beginMatch(keepWorld = false) {
     onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7, ball.pos),
     fight: fightThisMatch,
     injRate: AI_HURT,                     // (0.8) players can get hurt
+    // (4.0) MANAGER CAREER: our players' own numbers / squad ids / names, your subs and set-piece takers
+    ...(G.mgrMode ? (() => { const S = career.squad(club.id); return { mgr: true, nums: [S.map((p) => p.num), null], mids: [S.map((p) => p.mid), null], pnames: [S.map((p) => p.name), null], takers: career.M.tactics.takers, userFightP: 0,
+      onMgrHurt: (p) => { flash(`#${p.num} ${(p.pname || '').split(' ').slice(1).join(' ')} is hurt · menu › Subs to take him off`, '#fca5a5', 5); } }; })() : {}),
     onUserFouled: () => userFouled(),
     onFight: (F) => {
       sound.roar(); G.screenHoldT = 5;
@@ -2127,6 +2173,15 @@ function beginMatch(keepWorld = false) {
   G.match.venue = { team: homeTeam, tier: career.groundTier(homeTeam.id), away: awayTeam, awayEnd: fx.isHome ? 1 : -1 };   // (to come back after half-time)
   G.match.cup = cupTie && cupTie.knockout ? cupTie.round : null;   // knockout: a draw goes to penalties (Elite Cup group games can be draws)
   G.match.comp = cupTie ? cupTie.comp : null; G.match.compName = cupTie ? cupTie.compName : null;
+  if (G.mgrMode) {   // (4.0) MANAGER CAREER: you watch from your technical area (our AI manager isn't there: that's you)
+    const m = G.match, T = career.M.tactics;
+    m.baseStyle0 = { ...m.style[0] }; m.startMids = career.M.lineup.slice(); m.startShape = T.shape;
+    if (G.mgrTalk && G.mgrTalk.pre) m.setMorale(0, G.mgrTalk.pre.v);
+    mgrStyle(m);
+    const me = m.managers.find((M) => M.team === 0); if (me) me.mesh.visible = false;
+    G.body = null; G.watch = { manager: true, from: 0 };
+    toWatchSpot();
+  } else
   // you start in your position (in your own half for kick-off)
   userToKickoff(0);
   // pre-match atmosphere: flares at both ends
@@ -2136,6 +2191,7 @@ function beginMatch(keepWorld = false) {
   menu.close();
   sound.crowd(1);
   { const os = teamStyle({ style: opp.style, trait: opp.trait, id: opp.id });
+    if (G.mgrMode) flash(`${fx.isHome ? 'Home' : 'Away'} v ${opp.name} · they play: ${os.styleName} · hold Y (menu) for subs + tactics`, '#fde047', 6); else
     flash(fit < 70 ? `Fitness ${fit}%: you're tired · slower, a shorter sprint and more injuries` : `${fx.isHome ? 'Home' : 'Away'} v ${opp.name} · they play: ${os.styleName}${os.traitName ? ' · ' + os.traitName : ''}`, fit < 70 ? '#fdba74' : '#fde047', 5); }
   // (0.9) the weather, after that
   { const W = G.weather; if (W && W.kind !== 'clear') setTimeout(() => { if (G.match) flash(W.kind === 'rain' ? '🌧 RAIN: the wet ball skids and keepers can spill it' : `💨 WINDY: the wind blows ${windWords(W, G.match)} · long balls drift`, '#93c5fd', 5); }, 5200); }
@@ -2185,6 +2241,7 @@ function stopMatch() {
   world.screen.show('VRCM', 'MATCH DAY');
 }
 function endMatch() {
+  if (G.match && G.match.mgr) { endManagerMatch(); return; }   // (4.0)
   const m = G.match, fx = m.fx || career.nextFixture();
   const mine = m.score[0], theirs = m.score[1];
   const hg = fx.isHome ? mine : theirs, ag = fx.isHome ? theirs : mine;
@@ -2285,6 +2342,7 @@ function secondHalf() {
   G.halfMatch = null;
   loadMap('stadium', false, m.venue);
   G.match = m; m.group.visible = true; m.htBreak = false;
+  if (m.mgr) m.mgrSubNow();   // (4.0) your half-time changes come out for the second half
   applyWeather();   // (0.9)
   CONFIG.role = positionById(career.data.player.pos).id === 'GK' ? 'keeper' : 'outfield';
   m.kickoff(1); m.restart.t = 2.5;            // they kick off the second half (puts you back in position)
@@ -2377,7 +2435,11 @@ function redPick(k) {
   G.sentOff = 'done';
   if (k === 'sim') quickSimRest('red'); else startWatching('red');
 }
-function toWatchSpot() { setPlayer(-6.2, -(CONFIG.pitch.width / 2 + 2.1), Math.PI); loco.stop(); }
+function toWatchSpot() {
+  if (G.watch && G.watch.manager) setPlayer(-11, -(CONFIG.pitch.width / 2 + 1.7), Math.PI);   // (4.0) the manager: in your technical area
+  else setPlayer(-6.2, -(CONFIG.pitch.width / 2 + 2.1), Math.PI);
+  loco.stop();
+}
 // QUICK SIM: the rest of the match is played for you (straight to the final score)
 function quickSimRest(why = null) {
   const m = G.match; if (!m) return;
@@ -2405,6 +2467,130 @@ function skipInjured() {
     body: { fit: career.fitness, out: career.injured, injury: before, days: career.body.inj ? Math.max(1, career.body.inj.until - career.body.day) : 0 } };
   G.fulltime.trophy = trophyWon(res);
   if (menu.isOpen) menu.go('fulltime'); else openMenu('fulltime');
+}
+
+// ---------- (4.0) MANAGER CAREER ----------
+const mgrLive = () => { const m = G.match || G.halfMatch; return m && m.mgr ? m : null; };
+const surOf = (n) => (n ? n.split(' ').slice(1).join(' ') || n : '');
+// what the manager's screens show (squad, line-up, bench, tactics, the team talk, subs in a match)
+function mgrView() {
+  const C = mgrCareer; if (!C.exists) return { exists: false };
+  const M = C.M, D = C.data, m = mgrLive(), slots = C.slots, T = M.tactics;
+  let xi, bench;
+  if (m) {   // in a match: who's on the pitch now (a red card = a gap)
+    const on = m.players.filter((p) => p.team === 0);
+    xi = slots.map((sl, i) => { const p = on.find((q) => q.slot === i), sp = p && C.player(p.mid);
+      return p ? { slot: i, mid: p.mid, num: p.num, name: p.pname || '', rating: p.rating, fit: sp ? sp.fit : 100, own: sp ? sp.pos : '', out: !!sp && slotPenalty(sp, sl) > 0, hurt: !!p.hurt, yellow: !!p.yellows, q: m.mgrQ.some((x) => x.off === p.mid) } : { slot: i, empty: true }; });
+    bench = M.squad.filter((p) => !on.some((q) => q.mid === p.id) && !m.mgrOff.includes(p.id) && !(m.startMids || []).filter((id) => !on.some((q) => q.mid === id)).includes(p.id));
+  } else {
+    const S = C.squad(D.club);
+    xi = S.map((p) => { const sp = C.player(p.mid); return { slot: p.slot, mid: p.mid, num: p.num, name: p.name, rating: p.rating, fit: p.fit, own: sp.pos, out: slotPenalty(sp, slots[p.slot]) > 0 }; });
+    bench = C.benchIds.map((id) => C.player(id));
+  }
+  const tk = (k) => { const p = T.takers[k] && C.player(T.takers[k]); return p ? surOf(p.name) : 'Auto'; };
+  const N = M.stats;
+  return { exists: true, live: !!m, ht: !!G.halfMatch, club: C.club, season: D.season, week: D.week, position: C.position(), divName: C.divName, shape: T.shape, shapes: SHAPES,
+    slots: slots.map((sl) => ({ p: sl.p, label: sl.label, line: sl.line })), xi,
+    bench: bench.map((p) => ({ mid: p.id, num: p.num, name: p.name, pos: p.pos, line: p.line, rating: C.rating(p), fit: p.fit, q: !!(m && m.mgrQ.some((x) => x.on.mid === p.id)) })),
+    tactics: { mentality: T.mentality, press: T.press }, mentality: MENTALITY, pressing: PRESSING, takers: { pen: tk('pen'), fk: tk('fk'), corner: tk('corner') },
+    subsLeft: m ? MAX_SUBS - m.mgrSubs - m.mgrQ.length : MAX_SUBS, queue: m ? m.mgrQ.map((q) => ({ off: q.off, on: q.on.mid, offName: surOf((C.player(q.off) || {}).name), onName: surOf(q.on.name) })) : [],
+    subsDone: m ? m.subs.filter((x) => x.team === 0 && x.onMid).map((x) => ({ min: x.minute, on: surOf((C.player(x.onMid) || {}).name), off: surOf((C.player(x.offMid) || {}).name) })) : [],
+    talk: G.mgrTalk || null, talks: talkSet(G.halfMatch ? G.halfMatch.score[0] : null, G.halfMatch ? G.halfMatch.score[1] : null),
+    score: m ? m.score.slice() : null, minute: m ? m.minuteText || '' : '', opp: m ? m.opponent : null,
+    record: `P${N.p} W${N.w} D${N.d} L${N.l}`, goals: `${N.gf}–${N.ga}`, strength: Math.round(C.lineupStrength), trophies: D.careerStats ? D.careerStats.trophies || 0 : 0,
+    level: D.difficulty || 'intermediate' };
+}
+// tactics on the pitch: the club's own way of playing + your mentality and pressing (+ the team-talk mood)
+function mgrStyle(m) {
+  if (!m || !m.baseStyle0) return;
+  const S = applyTactics(m.baseStyle0, mgrCareer.M.tactics);
+  S.errMul = (S.errMul || 1) * (1 - (m.morale[0] || 0) * 0.04);
+  m.style[0] = S; m.o.takers = mgrCareer.M.tactics.takers;
+}
+function mgrShape(sh) {
+  const m = mgrLive();
+  if (!m) { mgrCareer.setShape(sh); return; }
+  mgrCareer.M.tactics.shape = sh; mgrCareer.save();
+  m.setShape(0, sh);
+  // the players' ratings in their new spots (out of position = lower)
+  const slots = FORMATIONS[sh].slots;
+  for (const p of m.players) if (p.team === 0 && p.mid) { const sp = mgrCareer.player(p.mid); if (!sp) continue; const r = mgrCareer.matchRating(sp, slots[p.slot]), d = r - p.rating; p.rating = r; p.skill += d; }
+}
+// set-piece takers: each tap = the next player (best first), then back to Auto (the game picks)
+function mgrTaker(kind) {
+  const C = mgrCareer, m = mgrLive(), T = C.M.tactics.takers;
+  const ids = (m ? m.players.filter((p) => p.team === 0 && p.mid && !p.gk).map((p) => p.mid) : C.M.lineup.filter((id) => C.player(id).line !== 'GK'))
+    .sort((a, b) => C.rating(C.player(b)) - C.rating(C.player(a)));
+  const i = ids.indexOf(T[kind]);
+  T[kind] = i < 0 ? ids[0] || null : i + 1 < ids.length ? ids[i + 1] : null;
+  C.save(); if (m) m.o.takers = T;
+}
+// the team talk: 3 things to say → how they play (sharper, quicker — or a risky one can go wrong)
+function mgrTalk(i) {
+  const m = G.halfMatch, set = talkSet(m ? m.score[0] : null, m ? m.score[1] : null), opt = set[i]; if (!opt) return;
+  G.mgrTalk = G.mgrTalk || { pre: null, ht: null };
+  const key = m ? 'ht' : 'pre'; if (G.mgrTalk[key]) return;   // (one talk each time)
+  const v = talkResult(opt);
+  G.mgrTalk[key] = { i, say: opt.say, v, reaction: talkReaction(v) };
+  if (m) { m.setMorale(0, (G.mgrTalk.pre ? G.mgrTalk.pre.v * 0.4 : 0) + v); mgrStyle(m); }   // (half-time: the new talk counts most)
+  if (G.room) G.room.mood = v >= 0 ? 1 : -1;
+  flash(talkReaction(v), v >= 1.2 ? '#86efac' : v > 0 ? '#fde047' : '#fca5a5', 4);
+  sound.roar?.();
+}
+// a sub: tap a player on the pitch, then one on the bench (at the next stoppage · at half-time: straight away)
+function mgrSub(off, on) {
+  const m = mgrLive(), C = mgrCareer; if (!m) return false;
+  const p = m.players.find((x) => x.team === 0 && x.mid === off), sp = C.player(on); if (!p || !sp) return false;
+  const inc = { mid: sp.id, num: sp.num, name: sp.name, rating: C.matchRating(sp, m.form[0][p.slot]) };
+  const ok = m.mgrSub(off, inc);
+  if (ok) flash(G.halfMatch ? `${surOf(sp.name)} comes on for ${surOf(p.pname)} in the second half` : `${surOf(sp.name)} on for ${surOf(p.pname)} · at the next stoppage`, '#86efac', 3);
+  else flash(m.mgrSubs + m.mgrQ.length >= MAX_SUBS ? `No subs left (${MAX_SUBS} a game)` : 'Already waiting to come on/off', '#fca5a5', 3);
+  return ok;
+}
+// QUICK SIM the rest of a manager match: your 11 on the pitch v theirs
+function mgrSimRest() {
+  if (!G.match && G.halfMatch && G.halfMatch.mgr) {   // (from the dressing room at half-time)
+    G.match = G.halfMatch; G.halfMatch = null;
+    if (G.room) { for (const mt of G.room.mates) scene.remove(mt.mesh); G.room = null; }
+  }
+  const m = G.match; if (!m || !m.mgr) return;
+  const avg = (t) => { const P = m.players.filter((p) => p.team === t); return P.reduce((a, p) => a + p.rating, 0) / Math.max(1, P.length) - (11 - P.length) * 2.5; };
+  if (m.so) { m.so = null; if (m.score[0] === m.score[1]) m.score[Math.random() < 0.5 ? 0 : 1]++; m.finished = true; m.frozen = true; }
+  else m.simulateRest(avg(0) - avg(1) + (m.morale[0] || 0));
+  menu.close(); endManagerMatch();
+}
+// QUICK SIM a whole match from the hub / dressing room
+function mgrSimAll() {
+  if (G.room) { for (const mt of G.room.mates) scene.remove(mt.mesh); G.room = null; }
+  const C = mgrCareer, res = C.skipMatch(); if (!res) return;
+  const fx = res.fx;
+  G.fulltime = { home: teamById(fx.home), away: teamById(fx.away), hg: res.hg, ag: res.ag, outcome: res.outcome, position: C.position(), skipped: true,
+    cup: res.cup || res.elite ? { round: res.round, won: res.won, pens: res.pens, final: res.final, name: res.tie ? res.tie.compName : null, knockout: res.cup } : null,
+    trophy: trophyWon(res), mgr: { subs: [], record: C.M.stats } };
+  G.mgrTalk = null;
+  if (menu.isOpen) menu.go('mgrFull'); else openMenu('mgrFull');
+}
+// full time: the result counts, who played gets tired, then the manager's full-time screen
+function endManagerMatch() {
+  const m = G.match, C = mgrCareer, fx = m.fx || C.nextFixture();
+  const mine = m.score[0], theirs = m.score[1];
+  const hg = fx.isHome ? mine : theirs, ag = fx.isHome ? theirs : mine;
+  const pens = m.so && m.so.done ? (fx.isHome ? [m.so.score[0], m.so.score[1]] : [m.so.score[1], m.so.score[0]]) : null;
+  const perf = { goals: 0, assists: 0, rating: 0, skipped: true };
+  const res = m.comp === 'elite' ? C.finishEliteMatch(hg, ag, perf, pens) : m.cup ? C.finishCupMatch(hg, ag, perf, pens) : C.finishMatch(hg, ag, perf);
+  // minutes played: the starters (till they came off / were sent off) and the subs (from when they came on)
+  const mins = {}, end = 90;
+  for (const id of m.startMids || []) mins[id] = end;
+  for (const x of m.subs) if (x.team === 0 && x.onMid) { mins[x.offMid] = Math.min(mins[x.offMid] ?? end, x.minute); mins[x.onMid] = Math.max(1, end - x.minute); }
+  C.afterMatch(mine, theirs, mins);
+  if (m.startShape && m.startShape !== C.M.tactics.shape) C.setShape(C.M.tactics.shape);   // (the line-up fits the new shape next time)
+  G.fulltime = { home: teamById(fx.home), away: teamById(fx.away), hg, ag, outcome: res.outcome, position: C.position(),
+    cup: res.cup || res.elite ? { round: res.round, won: res.won, pens: res.pens, final: res.final, name: m.compName, knockout: res.cup } : null,
+    trophy: trophyWon(res), mgr: { subs: m.subs.filter((x) => x.team === 0 && x.onMid).map((x) => ({ min: x.minute, on: surOf((C.player(x.onMid) || {}).name), off: surOf((C.player(x.offMid) || {}).name) })), talk: G.mgrTalk, record: C.M.stats } };
+  G.lastMatch = m; commentary.say(mine > theirs ? 'winFull' : mine < theirs ? 'loseFull' : 'drawFull', 3);
+  G.mgrTalk = null;
+  stopMatch();
+  openMenu('mgrFull');
 }
 
 // ---------- THE MEDICAL ROOM (0.8) ----------
@@ -3362,7 +3548,7 @@ window.__sceneAction = () => sceneAction();
 window.__hurt = (kind) => hurtYou(rollInjury(kind || 'contact'));   // (0.8 tests)
 window.__hurtChoice = (off) => hurtChoice(off); window.__invitePoll = () => invitePoll(); window.__inviteCheck = (f) => inviteCheck(f); window.__hurtYou = (days, name = 'Test injury') => hurtYou({ name, days });   // (tests, 2.0)
 window.__med = { start: () => startMedical(), action: () => medAction(), near: () => medNear(), line: () => medLine(), view: () => bodyView() };
-window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, menu, camera, renderer, scene, flares };
+window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, mgrCareer, menu, camera, renderer, scene, flares };
 Object.defineProperty(window.VRCM, 'world', { get: () => world });   // (tests)
 window.VRCM.presence = presence; window.VRCM.online = online; window.VRCM.joinFriend = joinFriend;   // (tests)
 window.VRCM.replay = replay; window.VRCM.commentary = commentary; window.VRCM.ratings = ratings;   // (tests)

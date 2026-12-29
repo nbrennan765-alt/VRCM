@@ -44,6 +44,13 @@ function drawIcon(g, name, cx, cy, s, col = '#fff') {
   g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 3.2; g.lineCap = 'round'; g.lineJoin = 'round';
   const circ = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); };
   if (name === 'globe') { circ(0, 0, 17); g.stroke(); g.beginPath(); g.ellipse(0, 0, 7, 17, 0, 0, Math.PI * 2); g.stroke(); g.beginPath(); g.moveTo(-17, 0); g.lineTo(17, 0); g.moveTo(-14, -9); g.lineTo(14, -9); g.moveTo(-14, 9); g.lineTo(14, 9); g.stroke(); }
+  else if (name === 'board') {   // (4.0) a tactics board: X, O and an arrow
+    g.beginPath(); g.rect(-17, -13, 34, 26); g.stroke();
+    g.beginPath(); g.moveTo(-12, -7); g.lineTo(-6, -1); g.moveTo(-6, -7); g.lineTo(-12, -1); g.stroke();
+    circ(9, 5, 4); g.stroke();
+    g.beginPath(); g.moveTo(-6, 7); g.quadraticCurveTo(0, -7, 8, -6); g.stroke();
+    g.beginPath(); g.moveTo(8, -6); g.lineTo(3, -9); g.moveTo(8, -6); g.lineTo(4, -2); g.stroke();
+  }
   else if (name === 'trophy') { g.beginPath(); g.moveTo(-11, -16); g.lineTo(11, -16); g.lineTo(9, 2); g.quadraticCurveTo(0, 10, -9, 2); g.closePath(); g.stroke(); g.beginPath(); g.moveTo(-11, -12); g.quadraticCurveTo(-20, -11, -15, -2); g.moveTo(11, -12); g.quadraticCurveTo(20, -11, 15, -2); g.moveTo(0, 7); g.lineTo(0, 13); g.moveTo(-8, 16); g.lineTo(8, 16); g.stroke(); }
   else if (name === 'ball') { circ(0, 0, 16); g.stroke(); g.beginPath(); for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; g.lineTo(Math.cos(a) * 6, Math.sin(a) * 6); } g.closePath(); g.fill(); for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; g.beginPath(); g.moveTo(Math.cos(a) * 6, Math.sin(a) * 6); g.lineTo(Math.cos(a) * 15, Math.sin(a) * 15); g.stroke(); } }
   else if (name === 'locker') { g.strokeRect(-13, -17, 26, 34); g.beginPath(); g.moveTo(0, -17); g.lineTo(0, 17); g.moveTo(-8, -9); g.lineTo(-4, -9); g.moveTo(4, -9); g.lineTo(8, -9); g.stroke(); circ(-4, 3, 1.6); g.fill(); circ(4, 3, 1.6); g.fill(); }
@@ -360,6 +367,8 @@ export class Menu {
   }
   go(screen) {
     if (screen === 'main' || screen === 'online') this.pickFor = '';
+    if (screen !== this.screen) this.mgrPick = null;   // (4.0) a half-made line-up change is forgotten
+    this.actions.onScreen?.(screen);
     if (screen === 'name' && this.screen !== 'name') { this.kbCur = null; this.kbShift = (this.nameDraft || '') ? 0 : 1; this.kbTapT = 0; }   // (1.0) keyboard: cursor at the end, Shift on for the first letter
     this.screen = screen; this.hover = -1; this.draw();
   }
@@ -589,6 +598,11 @@ export class Menu {
       }
     };
 
+    // (4.0) MANAGER CAREER: the career screens' Back buttons go to the manager's hub; in a manager match the
+    // menu is your touchline tablet (at half-time: the dressing room)
+    const MG = st.mgr;
+    if (MG && this.screen === 'hub') this.screen = MG.exists ? 'mgr' : 'mgrLevel';
+    if (MG && MG.live && this.screen === 'main') this.screen = MG.ht ? 'mgrHT' : 'mgrTablet';
     // GIFT (0.7): a present from the owner shows before the main menu
     if (st.gift && this.screen === 'main' && !st.inMatch) this.screen = 'gift';
     if (this.screen === 'gift') {
@@ -686,12 +700,13 @@ export class Menu {
       btn('Map', hx + 206, hy + 206, 150, 62, () => this.go('maps'), { slant: 16, icon: 'map', iconSize: 26, size: 22 });
       btn('Player', hx + 364, hy + 206, 160, 62, () => this.go('custom'), { slant: 16, icon: 'shirt', iconSize: 26, size: 22 });
       // the ways to play
-      const my = 340, mh = 112, mw = (CW - 44 - 2 * 14) / 3;
-      btn('PLAY ONLINE', 22, my, mw, mh, () => this.go('online'), { primary: true, icon: 'globe', iconSize: 44, size: 30, italic: true,
-        sub: O.phase === 'searching' ? 'Searching…' : inOnline ? 'You\'re online · tap' : st.onlineCount ? `● ${st.onlineCount} online · voice chat` : '1v1 · 2v2 · 3v3 · voice' });
-      btn('Career', 22 + mw + 14, my, mw, mh, () => A.openCareer(), { icon: 'trophy', iconSize: 40, size: 30, sub: C ? `${C.clubName} · S${C.season}` : 'Start at 60 · reach 99' });
-      btn('Practice', 22 + 2 * (mw + 14), my, mw, mh, () => { A.browsePractice(); this.go('practice'); }, { icon: 'ball', iconSize: 40, size: 30, sub: 'Public · own ball each' });
-      for (let i = 0; i < 3; i++) { const cx = 22 + i * (mw + 14) + mw - 46; g.fillStyle = i === 0 ? 'rgba(11,17,32,0.18)' : 'rgba(250,204,21,0.22)'; slant(g, cx, my, 14, mh, 10); g.fill(); slant(g, cx + 18, my, 6, mh, 10); g.fill(); }
+      const my = 340, mh = 112, mw = (CW - 44 - 3 * 14) / 4;   // (4.0: + Manager)
+      btn('ONLINE', 22, my, mw, mh, () => this.go('online'), { primary: true, icon: 'globe', iconSize: 40, size: 28, italic: true,
+        sub: O.phase === 'searching' ? 'Searching…' : inOnline ? 'You\'re online' : st.onlineCount ? `● ${st.onlineCount} online` : '1v1 · 2v2 · 3v3' });
+      btn('Career', 22 + mw + 14, my, mw, mh, () => A.openCareer(), { icon: 'trophy', iconSize: 38, size: 28, sub: C ? `${C.clubName}` : 'Start at 60' });
+      btn('Manager', 22 + 2 * (mw + 14), my, mw, mh, () => A.openManager(), { icon: 'board', iconSize: 38, size: 28, sub: st.hasMgr ? st.hasMgr.club.name : 'NEW · be the boss' });
+      btn('Practice', 22 + 3 * (mw + 14), my, mw, mh, () => { A.browsePractice(); this.go('practice'); }, { icon: 'ball', iconSize: 38, size: 28, sub: 'Public · own ball' });
+      for (let i = 0; i < 4; i++) { const cx = 22 + i * (mw + 14) + mw - 46; g.fillStyle = i === 0 ? 'rgba(11,17,32,0.18)' : 'rgba(250,204,21,0.22)'; slant(g, cx, my, 14, mh, 10); g.fill(); slant(g, cx + 18, my, 6, mh, 10); g.fill(); }
       // pitches
       g.fillStyle = '#facc15'; slant(g, 24, 470, 112, 26, 8); g.fill();
       text('PITCHES', 80, 484, 15, '#0b1120', 'center', '900');
@@ -1034,6 +1049,226 @@ export class Menu {
       title('Quit this match?', 'It won\'t count — you can play it again');
       btn('Yes, quit', 56, 220, 440, 112, () => A.quitMatch());
       btn('No, keep playing', CW - 56 - 440, 220, 440, 112, () => A.resume(), { primary: true });
+    }
+
+
+    // ================= (4.0) MANAGER CAREER =================
+    // You're the manager: pick the 11 and the bench, the formation and tactics, give the team talks,
+    // and make the subs from the touchline. Its own save — your player career isn't touched.
+    const surn = (n) => (n ? n.split(' ').slice(1).join(' ') || n : '');
+    const fitCol = (f) => (f >= 85 ? '#22c55e' : f >= 70 ? '#facc15' : '#ef4444');
+    const head = (t, sub) => { text(t, 56, 52, 44, '#fff', 'left', 'italic 900'); if (sub) textFit(sub, 58, 94, CW - 120, 22, '#93c5fd', 'left', '600'); };
+    if (this.screen === 'mgrLevel') {
+      title('Manager career', 'Step 1 of 2 · Choose your difficulty');
+      const LV = st.levels;
+      ['beginner', 'intermediate', 'expert'].forEach((id, i) => {
+        btn(LV[id].name, 56, 176 + i * 116, CW - 112, 100, () => { A.pickLevel(id); this.go('mgrClub'); }, { sub: LV[id].desc, size: 36, primary: id === 'intermediate' });
+      });
+      text('You\'re the boss: you pick the team, the tactics and the subs, and watch from the touchline.', 58, 548, 22, '#93c5fd', 'left', '400');
+      text('This is a new save. Your player career stays as it is.', 58, 580, 22, '#93c5fd', 'left', '400');
+      backTo('main');
+    }
+    if (this.screen === 'mgrClub') {
+      title('Manager career', 'Step 2 of 2 · Choose your club');
+      const cdiv = this.clubDiv || 1;
+      leaguePicker(cdiv, (d) => { this.clubDiv = d; this.draw(); });
+      TEAMS.filter((t) => t.div === cdiv).forEach((t, i) => {
+        const x = 40 + (i % 5) * 190, y = 160 + Math.floor(i / 5) * 108;
+        const hovered = this.items.length === this.hover;
+        btn('', x, y, 176, 104, () => A.mgrStart(t.id), { size: 1 });
+        badge(t, x + 4, y + 4, 76);
+        const words = t.name.split(' ');
+        textFit(words.slice(0, Math.ceil(words.length / 2)).join(' '), x + 82, y + 28, 90, 17, hovered ? '#fff' : '#e0e7ff');
+        textFit(words.slice(Math.ceil(words.length / 2)).join(' '), x + 82, y + 50, 90, 17, hovered ? '#fff' : '#e0e7ff');
+        text('★ ' + t.strength, x + 82, y + 78, 16, '#facc15', 'left', '700');
+      });
+      backTo('mgrLevel');
+    }
+    if (this.screen === 'mgrResetC') {
+      title('New manager career?', 'Your manager save will be deleted');
+      text('Your player career is safe — it\'s a different save.', 58, 190, 24, '#93c5fd', 'left', '500');
+      btn('Yes, delete it', 56, 240, 440, 112, () => A.mgrReset());
+      btn('No, keep it', CW - 56 - 440, 240, 440, 112, () => this.go('mgr'), { primary: true });
+    }
+    // ---------- the manager's hub ----------
+    if (this.screen === 'mgr' && MG && MG.exists && C) {
+      badge(C.club, 40, 20, 136);
+      textFit(C.clubName, 186, 60, 520, 44, '#fff', 'left', '900');
+      textFit(`MANAGER · ${C.divName} · Season ${C.season} · GW ${Math.min(38, C.week + 1)}/38 · ${ord(C.position)}`, 188, 104, 520, 22, C.goingUp ? '#86efac' : C.goingDown ? '#fca5a5' : '#93c5fd', 'left', '600');
+      textFit(`${MG.record} · goals ${MG.goals} · your 11: ★ ${MG.strength}${MG.trophies ? ` · trophies ${MG.trophies}` : ''}`, 188, 138, 520, 22, '#e0e7ff', 'left', '500');
+      btn('Line-up', CW - 56 - 214, 22, 214, 64, () => { this.mgrBack = 'mgr'; this.go('mgrSquad'); }, { size: 26, sub: '' });
+      btn('Tactics', CW - 56 - 214, 96, 214, 64, () => { this.mgrBack = 'mgr'; this.go('mgrTactics'); }, { size: 26 });
+      if (C.next || C.cupTie) {
+        const nx = 56, ny = 180, N = C.cupTie || C.next, EL = C.cupTie && C.cupTie.comp === 'elite';
+        g.fillStyle = EL ? 'rgba(168,85,247,0.22)' : C.cupTie ? 'rgba(250,204,21,0.16)' : 'rgba(255,255,255,0.08)'; round(g, nx, ny, CW - 112, 150, 18); g.fill();
+        text(C.cupTie ? `${C.cupTie.compName.toUpperCase()} · ${C.cupTie.round}${C.cupTie.final ? ' · FINAL' : ` · ${N.isHome ? 'Home' : 'Away'}`}` : `Gameweek ${C.next.week} · ${C.next.isHome ? 'Home' : 'Away'}`, nx + 24, ny + 28, 22, EL ? '#d8b4fe' : C.cupTie ? '#facc15' : '#93c5fd', 'left', C.cupTie ? '900' : '600');
+        const home = N.isHome ? C.club : N.opponent, away = N.isHome ? N.opponent : C.club;
+        badge(home, nx + 30, ny + 40, 104); textFit(home.name, nx + 146, ny + 92, 300, 26, '#fff', 'left', '800');
+        text('v', CW / 2, ny + 92, 34, '#facc15', 'center', '900');
+        badge(away, CW - nx - 134, ny + 40, 104); textFit(away.name, CW - nx - 146, ny + 92, 300, 26, '#fff', 'right', '800');
+        textFit(`★ ${home.id === C.club.id ? MG.strength : home.strength}`, nx + 146, ny + 122, 200, 18, '#facc15', 'left', '700');
+        textFit(`★ ${away.id === C.club.id ? MG.strength : away.strength}`, CW - nx - 146, ny + 122, 200, 18, '#facc15', 'right', '700');
+        btn('Play match', 56, 350, 330, 100, () => A.mgrPlay(), { primary: true, sub: 'Team talk · then the touchline' });
+        btn('Quick sim', 402, 350, 220, 100, () => A.mgrSimAll(), { sub: 'Just the result', size: 30 });
+      } else {
+        g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 180, CW - 112, 150, 18); g.fill();
+        const hd = C.position === 1 ? (isTopDiv(C.div) ? 'CHAMPIONS!' : 'CHAMPIONS — PROMOTED!') : C.goingUp ? `PROMOTED! You finished ${ord(C.position)}` : C.goingDown ? `Relegated — you finished ${ord(C.position)}` : `Season over — you finished ${ord(C.position)}`;
+        text(hd, CW / 2, 236, 38, C.position === 1 || C.goingUp ? '#facc15' : C.goingDown ? '#fca5a5' : '#fff', 'center', '900');
+        text(`${MG.record} · goals ${MG.goals}`, CW / 2, 288, 26, '#93c5fd', 'center');
+        btn(`Start season ${C.season + 1}`, 56, 350, 330, 100, () => A.mgrNewSeason(), { primary: true, sub: C.goingUp ? `in the ${divById(C.country.divs[0]).name}` : C.goingDown ? `in the ${divById(C.country.divs[1]).name}` : '' });
+      }
+      btn('League table', CW - 56 - 330, 350, 330, 100, () => { this.tableDiv = C.div; this.go('table'); }, { sub: `${ord(C.position)} · ${C.row.pts} pts` });
+      btn(C.news && !C.news.seen ? 'FC News ●' : 'FC News', 56, 466, 220, 96, () => { A.readNews?.(); this.go('cnews'); }, { sub: C.news ? `${C.news.stories.length} stories` : 'After a match', selected: !!(C.news && !C.news.seen), size: 26 });
+      btn('Fixtures', 292, 466, 220, 96, () => { this.page = Math.floor(Math.min(37, C.week) / 10); this.go('fixtures'); }, { size: 26, sub: 'All 38 games' });
+      btn(C.inCup ? `${C.cupName} ★` : C.cupName, 528, 466, 210, 96, () => { this.cupRound = C.cup ? C.cup.round : 0; this.go('cup'); }, { size: 24, selected: !!C.cupTie && C.cupTie.comp === 'cup' });
+      btn(C.inElite ? 'Elite Cup ★' : 'Elite Cup', 754, 466, 214, 96, () => { this.eliteTab = C.elite && C.elite.koRound >= 0 ? 'ko' : 'groups'; this.go('elite'); }, { size: 24, selected: !!C.cupTie && C.cupTie.comp === 'elite' });
+      backTo('main');
+      btn(`Level: ${C.levels[C.difficulty].name}`, 272, CH - 104, 240, 72, () => {
+        const order = ['beginner', 'intermediate', 'expert'];
+        A.setDifficulty(order[(order.indexOf(C.difficulty) + 1) % 3]); this.draw();
+      }, { size: 21 });
+      btn('New manager career', CW - 56 - 300, CH - 104, 300, 72, () => this.go('mgrResetC'), { size: 21 });
+    }
+    // ---------- LINE-UP (before a game) / SUBS (in a game) ----------
+    if (this.screen === 'mgrSquad' && MG && MG.exists) {
+      const live = MG.live, P = this.mgrPick;
+      head(live ? 'SUBS' : 'LINE-UP', live ? `${MG.subsLeft} sub${MG.subsLeft === 1 ? '' : 's'} left · tap a player on the pitch, then who comes on${MG.ht ? ' (second half)' : ' (next stoppage)'}`
+        : `${formationName(MG.shape)} · your 11: ★ ${MG.strength} · tap a player, then where he goes (or a bench player)`);
+      if (!live) MG.shapes.forEach((sh, i) => btn(formationName(sh), CW - 56 - (MG.shapes.length - i) * 104 + 6, 18, 98, 44, () => { A.mgrShape(sh); this.draw(); }, { size: 19, selected: sh === MG.shape }));
+      // the pitch (our goal at the bottom)
+      const px = 40, py = 118, pw = 600, ph = 464;
+      g.fillStyle = '#14532d'; round(g, px, py, pw, ph, 14); g.fill();
+      g.save(); round(g, px, py, pw, ph, 14); g.clip();
+      for (let i = 0; i < 8; i++) if (i % 2) { g.fillStyle = 'rgba(255,255,255,0.04)'; g.fillRect(px, py + i * ph / 8, pw, ph / 8); }
+      g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 2;
+      g.strokeRect(px + 10, py + 10, pw - 20, ph + 40);
+      g.strokeRect(px + pw / 2 - 120, py + ph - 70, 240, 80); g.beginPath(); g.arc(px + pw / 2, py + 10, 60, 0, Math.PI); g.stroke();
+      g.restore();
+      // where each card goes: rows by how far forward, kept apart so they never overlap
+      const S = MG.slots, idx = S.map((_, i) => i).sort((a, b) => S[a].p[0] - S[b].p[0]), rows = [];
+      for (const i of idx) { const r = rows[rows.length - 1]; if (r && S[i].p[0] - r.f < 0.09) { r.s.push(i); r.f = S[i].p[0]; } else rows.push({ f: S[i].p[0], s: [i] }); }
+      const at = new Array(S.length);
+      let y = py + ph - 44;
+      rows.forEach((r, k) => {
+        if (k > 0) y = Math.min(y - 60, py + ph - 44 - (r.f + 0.95) / 1.07 * (ph - 88));
+        const xs = r.s.slice().sort((a, b) => S[a].p[1] - S[b].p[1]).map((i) => ({ i, x: S[i].p[1] * 248 }));
+        for (let it = 0; it < 6; it++) for (let j = 1; j < xs.length; j++) { const d = xs[j].x - xs[j - 1].x; if (d < 112) { xs[j].x += (112 - d) / 2; xs[j - 1].x -= (112 - d) / 2; } }
+        const lo = xs.length ? xs[0].x : 0, hi = xs.length ? xs[xs.length - 1].x : 0, sh = lo < -244 ? -244 - lo : hi > 244 ? 244 - hi : 0;
+        for (const o of xs) at[o.i] = { x: px + pw / 2 + o.x + sh, y };
+      });
+      const top = Math.min(...at.map((a) => a.y)); if (top < py + 30) { const k = (py + ph - 44 - (py + 30)) / (py + ph - 44 - top); for (const a of at) a.y = py + ph - 44 - (py + ph - 44 - a.y) * k; }
+      const pickedSlot = P && P.slot !== undefined ? P.slot : -1, pickedBench = P && P.id ? P.id : null;
+      MG.xi.forEach((pl) => {
+        const a = at[pl.slot], x = a.x - 52, yy = a.y - 28, sl = S[pl.slot];
+        if (pl.empty) { g.fillStyle = 'rgba(0,0,0,0.35)'; round(g, x, yy, 104, 56, 10); g.fill(); text('Sent off', a.x, a.y, 16, '#fca5a5', 'center', '800'); btn('', -999, -999, 0, 0, () => {}); return; }
+        btn('', x, yy, 104, 56, () => {
+          if (live) {
+            if (pl.q) { A.mgrUnsub(pl.mid); this.mgrPick = null; }
+            else if (pickedBench) { A.mgrSub(pl.mid, pickedBench); this.mgrPick = null; }
+            else this.mgrPick = pickedSlot === pl.slot ? null : { slot: pl.slot, mid: pl.mid };
+          } else if (pickedBench) { A.mgrSwap(pl.slot, pickedBench); this.mgrPick = null; }
+          else if (pickedSlot >= 0 && pickedSlot !== pl.slot) { A.mgrSwap(pickedSlot, pl.mid); this.mgrPick = null; }
+          else this.mgrPick = pickedSlot === pl.slot ? null : { slot: pl.slot, mid: pl.mid };
+        }, { size: 1, selected: pickedSlot === pl.slot || pl.q });
+        textFit(`${pl.num} ${surn(pl.name)}`, a.x, yy + 17, 96, 16, '#fff', 'center', '800');
+        text(`${sl.label}`, x + 8, yy + 38, 14, '#93c5fd', 'left', '800');
+        text(`${pl.rating}`, x + 96, yy + 38, 18, pl.out ? '#fca5a5' : '#facc15', 'right', '900');
+        g.fillStyle = 'rgba(0,0,0,0.35)'; round(g, x + 8, yy + 48, 88, 4, 2); g.fill();
+        g.fillStyle = fitCol(pl.fit); round(g, x + 8, yy + 48, Math.max(4, 88 * pl.fit / 100), 4, 2); g.fill();
+        if (pl.hurt) text('✚', x + 50, yy + 38, 16, '#f87171', 'center', '900');
+        if (pl.yellow) { g.fillStyle = '#facc15'; g.fillRect(x + 92, yy + 4, 8, 11); }
+        if (pl.q) text('⇄', x + 4, yy + 12, 16, '#86efac', 'left', '900');
+      });
+      // the bench
+      text(live ? 'BENCH · tap who comes on' : 'BENCH', 660, 132, 18, '#facc15', 'left', '900');
+      MG.bench.forEach((b, i) => {
+        const x = 660, yy = 148 + i * 62;
+        btn('', x, yy, 324, 56, () => {
+          if (live) { if (b.q) return; if (P && P.mid && P.slot !== undefined) { A.mgrSub(P.mid, b.mid); this.mgrPick = null; } else this.mgrPick = pickedBench === b.mid ? null : { id: b.mid }; }
+          else if (pickedSlot >= 0) { A.mgrSwap(pickedSlot, b.mid); this.mgrPick = null; }
+          else this.mgrPick = pickedBench === b.mid ? null : { id: b.mid };
+        }, { size: 1, selected: pickedBench === b.mid || b.q });
+        textFit(`${b.num}  ${b.name}`, x + 16, yy + 19, 220, 19, '#fff', 'left', '800');
+        text(`${b.pos}`, x + 16, yy + 42, 16, '#93c5fd', 'left', '800');
+        text(b.q ? 'coming on' : `fit ${b.fit}%`, x + 70, yy + 42, 15, b.q ? '#86efac' : fitCol(b.fit), 'left', '700');
+        text(`${b.rating}`, x + 308, yy + 28, 26, '#facc15', 'right', '900');
+      });
+      if (!MG.bench.length) text('No one left on the bench', 660, 180, 20, '#93c5fd', 'left', '600');
+      text(live ? 'Red rating = out of position' : 'Red rating = out of position · the bar = fitness (rest tired players!)', 40, 591, 15, '#93c5fd', 'left', '500');
+      backTo(this.mgrBack || 'mgr');
+      if (!live) btn('Auto pick', 272, CH - 104, 200, 72, () => { A.mgrAuto(); this.mgrPick = null; this.draw(); }, { size: 24, sub: 'Best fit 11' });
+      btn('Tactics', 488, CH - 104, 180, 72, () => this.go('mgrTactics'), { size: 24 });
+    }
+    // ---------- TACTICS ----------
+    if (this.screen === 'mgrTactics' && MG && MG.exists) {
+      head('TACTICS', MG.live ? 'Changes work straight away' : 'How your team plays');
+      label('Formation', 58, 132);
+      MG.shapes.forEach((sh, i) => btn(formationName(sh), 56 + i * 154, 150, 144, 56, () => { A.mgrShape(sh); this.draw(); }, { size: 22, selected: sh === MG.shape }));
+      label('Mentality', 58, 234);
+      ['attack', 'balanced', 'defend'].forEach((k, i) => btn(MG.mentality[k].name, 56 + i * 308, 252, 296, 76, () => { A.mgrTactic('mentality', k); this.draw(); }, { size: 26, sub: MG.mentality[k].sub, selected: MG.tactics.mentality === k }));
+      label('Pressing', 58, 352);
+      ['high', 'normal', 'low'].forEach((k, i) => btn(MG.pressing[k].name, 56 + i * 308, 370, 296, 76, () => { A.mgrTactic('press', k); this.draw(); }, { size: 26, sub: MG.pressing[k].sub, selected: MG.tactics.press === k }));
+      label('Set pieces  (tap = next player)', 58, 470);
+      [['pen', 'Penalties'], ['fk', 'Free kicks'], ['corner', 'Corners']].forEach(([k, nm], i) => btn(nm, 56 + i * 308, 488, 296, 76, () => { A.mgrTaker(k); this.draw(); }, { size: 24, sub: MG.takers[k] }));
+      backTo(MG.live ? (MG.ht ? 'mgrHT' : 'mgrTablet') : this.mgrBack || 'mgr');
+      btn(MG.live ? 'Subs' : 'Line-up', 272, CH - 104, 200, 72, () => this.go('mgrSquad'), { size: 24 });
+    }
+    // ---------- the TEAM TALK (dressing room, before the game and at half-time) ----------
+    if ((this.screen === 'mgrRoom' || this.screen === 'mgrHT') && MG && MG.exists) {
+      const ht = this.screen === 'mgrHT', T = MG.talk, said = T && (ht ? T.ht : T.pre);
+      if (ht && MG.score) head(`HALF-TIME · ${MG.score[0]} – ${MG.score[1]}`, `v ${MG.opp ? MG.opp.name : ''} · say something to your players`);
+      else { const N = C && (C.cupTie || C.next); head('TEAM TALK', N ? `v ${N.opponent.name} · ${N.isHome ? 'Home' : 'Away'} · what do you say to your players?` : ''); }
+      if (!said) {
+        const KIND = { fire: 'Fire them up', calm: 'Keep them calm', risky: 'Risky! It can fire them up… or their heads drop' };
+        MG.talks.forEach((o, i) => btn(`“${o.say}”`, 56, 128 + i * 100, CW - 112, 88, () => { A.mgrTalk(i); this.draw(); }, { size: 26, sub: KIND[o.kind] }));
+      } else {
+        g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 128, CW - 112, 276, 20); g.fill();
+        text('YOU SAID', 86, 168, 18, '#facc15', 'left', '900');
+        textFit(`“${said.say}”`, 86, 214, CW - 172, 32, '#fff', 'left', 'italic 800');
+        text('THE PLAYERS', 86, 282, 18, '#facc15', 'left', '900');
+        textFit(said.reaction, 86, 326, CW - 172, 28, said.v >= 1.2 ? '#86efac' : said.v > 0 ? '#fde047' : '#fca5a5', 'left', '800');
+        text(said.v > 0 ? 'They\'ll play a bit sharper and quicker.' : 'They might be sloppier now…', 86, 370, 20, '#93c5fd', 'left', '500');
+      }
+      const qy = 432;
+      if (ht && MG.queue.length) textFit('Changes: ' + MG.queue.map((q) => `${q.onName} on for ${q.offName}`).join(' · '), 58, 420, CW - 120, 18, '#86efac', 'left', '700');
+      btn(ht ? `Subs (${MG.subsLeft} left)` : 'Line-up', 56, qy, 280, 86, () => { this.mgrBack = this.screen; this.go('mgrSquad'); }, { size: 26 });
+      btn('Tactics', 352, qy, 280, 86, () => { this.mgrBack = this.screen; this.go('mgrTactics'); }, { size: 26, sub: `${formationName(MG.shape)} · ${MG.mentality[MG.tactics.mentality].name}` });
+      btn(ht ? 'Quick sim the rest' : 'Quick sim', 648, qy, 320, 86, () => (ht ? A.mgrSimRest() : A.mgrSimAll()), { size: 24, sub: 'Straight to the final score' });
+      btn(ht ? 'Second half ▶' : 'To the touchline ▶', CW - 56 - 400, CH - 110, 400, 80, () => A.mgrGo(), { primary: true, size: 30 });
+      text('or walk out of the door', CW - 56 - 420, CH - 70, 20, '#93c5fd', 'right', '500');
+    }
+    // ---------- the TOUCHLINE TABLET (the menu in a match) ----------
+    if (this.screen === 'mgrTablet' && MG && MG.live) {
+      head(`${MG.score[0]} – ${MG.score[1]}  ·  ${MG.minute}`, `${C ? C.club.short || C.clubName : ''} v ${MG.opp ? MG.opp.name : ''} · you're on the touchline`);
+      btn('Resume', 56, 130, 440, 104, () => A.resume(), { primary: true, size: 34 });
+      btn(`Subs (${MG.subsLeft} left)`, CW - 56 - 440, 130, 440, 104, () => { this.mgrBack = 'mgrTablet'; this.go('mgrSquad'); }, { size: 32, sub: MG.queue.length ? `${MG.queue.length} waiting for a stoppage` : 'Tap a player, then who comes on' });
+      btn('Tactics', 56, 252, 440, 104, () => { this.mgrBack = 'mgrTablet'; this.go('mgrTactics'); }, { size: 32, sub: `${formationName(MG.shape)} · ${MG.mentality[MG.tactics.mentality].name} · ${MG.pressing[MG.tactics.press].name}` });
+      btn('Quick sim the rest', CW - 56 - 440, 252, 440, 104, () => A.mgrSimRest(), { size: 30, sub: 'Straight to the final score' });
+      btn('Settings', 56, 374, 440, 90, () => this.go('settings'), { size: 28 });
+      btn('Quit match', CW - 56 - 440, 374, 440, 90, () => this.go('quitconfirm'), { size: 28, sub: 'The result won\'t count' });
+      const lines = [...MG.subsDone.map((x) => `${x.min}'  ${x.on} on · ${x.off} off`), ...MG.queue.map((q) => `next stoppage: ${q.onName} on · ${q.offName} off`)];
+      lines.slice(-4).forEach((l, i) => textFit(l, 58, 500 + i * 30, CW - 120, 20, i >= MG.subsDone.length ? '#86efac' : '#e0e7ff', 'left', '600'));
+      text('Hold Y = this menu', CW / 2, CH - 40, 22, '#93c5fd', 'center', '400');
+    }
+    // ---------- FULL TIME (manager) ----------
+    if (this.screen === 'mgrFull' && st.fulltime && st.fulltime.mgr) {
+      const F = st.fulltime, mine = C && F.home.id === C.club.id ? F.hg : F.ag, theirs = C && F.home.id === C.club.id ? F.ag : F.hg;
+      const res = F.outcome || (mine > theirs ? 'W' : mine < theirs ? 'L' : 'D');
+      head('FULL TIME', F.cup ? `${F.cup.name || ''} · ${F.cup.round || ''}${F.cup.pens ? ` · pens ${F.cup.pens[0]}–${F.cup.pens[1]}` : ''}` : F.skipped ? 'Quick sim' : '');
+      g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 124, CW - 112, 200, 20); g.fill();
+      badge(F.home, 86, 150, 120); badge(F.away, CW - 86 - 120, 150, 120);
+      text(`${F.hg} – ${F.ag}`, CW / 2, 206, 72, '#fff', 'center', '900');
+      textFit(F.home.name, 86 + 60, 296, 260, 22, '#e0e7ff', 'center', '700'); textFit(F.away.name, CW - 86 - 60, 296, 260, 22, '#e0e7ff', 'center', '700');
+      text(res === 'W' ? 'WIN!' : res === 'L' ? 'DEFEAT' : 'DRAW', CW / 2, 276, 30, res === 'W' ? '#86efac' : res === 'L' ? '#fca5a5' : '#fde047', 'center', '900');
+      let yy = 362;
+      if (F.trophy) { text(`🏆 ${F.trophy.title}!`, 58, yy, 30, '#facc15', 'left', '900'); yy += 44; }
+      text(`League: ${ord(F.position)} · ${F.mgr.record ? `P${F.mgr.record.p} W${F.mgr.record.w} D${F.mgr.record.d} L${F.mgr.record.l}` : ''}`, 58, yy, 24, '#e0e7ff', 'left', '600'); yy += 38;
+      if (F.mgr.talk && F.mgr.talk.pre) { textFit(`Team talk: “${F.mgr.talk.pre.say}”`, 58, yy, CW - 120, 20, '#93c5fd', 'left', '600'); yy += 32; }
+      if (F.mgr.subs.length) { textFit('Subs: ' + F.mgr.subs.map((x) => `${x.min}' ${x.on} for ${x.off}`).join(' · '), 58, yy, CW - 120, 20, '#93c5fd', 'left', '600'); yy += 32; }
+      text('Players who played are tired now — check the line-up before the next game.', 58, yy, 20, '#93c5fd', 'left', '500');
+      btn('Continue', CW - 56 - 320, CH - 104, 320, 72, () => this.go('mgr'), { primary: true, size: 30 });
+      btn('League table', 56, CH - 104, 260, 72, () => { this.tableDiv = C ? C.div : 1; this.go('table'); }, { size: 24 });
+      if (st.replayOK && !F.skipped) btn('Watch replay', 332, CH - 104, 260, 72, () => A.watchReplay(), { size: 24 });
     }
 
     // ---------- career: new player ----------

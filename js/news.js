@@ -2,11 +2,25 @@
 // news.js — the version number and "What's new" for players.
 // Add the newest update at the TOP. Plain words, no code.
 // ============================================================
-export const VERSION = '3.0';
+export const VERSION = '4.0';
 
 const AWARDS_AT = Date.UTC(2026, 11, 23, 13, 0, 0);   // (awards night switches on at 1 pm Irish / UK time, 23 Dec 2026)
 
 export const NEWS = [
+  {
+    title: 'Version 4.0',
+    items: [
+      'MANAGER CAREER: a brand new mode on the home screen · you\'re the boss, not a player · pick any club in any league · its own save, so your player career stays as it is',
+      'YOUR SQUAD: 18 players (11 + 7 on the bench) · pick your starting 11 and where they play · a player out of his position plays worse · Auto pick picks the best 11 for you',
+      'TIRED PLAYERS: players who play every game get tired and play worse · rest them and use your bench',
+      'TACTICS: 6 formations · Attacking, Balanced or Defensive · Press high, Normal or Sit back · pick who takes your penalties, free kicks and corners',
+      'TEAM TALKS: before the game and at half-time you pick one of 3 things to say · fire them up, keep them calm, or have a go at them (risky: they play much better… or their heads drop)',
+      'ON THE TOUCHLINE: watch the match from your technical area · hold Y for your touchline menu: subs (5 a game, made at the next stoppage), tactics, quick sim',
+      'HALF-TIME: back in the dressing room · your team talk, subs and tactics for the second half',
+      'QUICK SIM: skip any match and just get the result (your 11 and how tired they are still count)',
+      'SET PIECES: a player taking a free kick, corner or throw-in who\'s far away now runs over to the ball instead of sliding there',
+    ],
+  },
   {
     title: 'Version 3.0',
     items: [

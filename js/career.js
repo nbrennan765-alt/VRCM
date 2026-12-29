@@ -21,7 +21,8 @@ const LAST = ['Ashdown', 'Barlow', 'Cartwright', 'Fairley', 'Hollis', 'Ingram', 
   'Hadley', 'Kinsella', 'Mabbott', 'Nuttall', 'Okafor', 'Pires', 'Ruskin', 'Sowerby', 'Tolland', 'Varga', 'Wexford', 'Adeyemi', 'Bastos', 'Castell',
   'Danjuma', 'Eriksen-Moss', 'Ferro', 'Haldane', 'Iwobi-Lane', 'Janssen', 'Kowal', 'Lindqvist', 'Moreau', 'Novak', 'Ortega', 'Petrov', 'Rinaldi', 'Silva-Hart', 'Tanaka', 'Uddin', 'Vela'];
 const SQUADS = new Map();
-function hashS(str) { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; }
+export { FIRST, LAST };   // (4.0: the manager career names its reserves the same way)
+export function hashS(str) { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; }
 export function squadOf(id) {
   if (SQUADS.has(id)) return SQUADS.get(id);
   const used = new Set(), sq = [];
@@ -228,15 +229,16 @@ function groupFixtures(ids) {
 }
 
 export class Career {
-  constructor() { this.data = null; this.load(); }
+  // (4.0) key: where it's saved — the player career and the MANAGER CAREER (manager.js) have their own saves
+  constructor(key = KEY) { this.key = key; this.data = null; this.load(); }
 
   load() {
-    try { this.data = JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { this.data = null; }
+    try { this.data = JSON.parse(localStorage.getItem(this.key)) || null; } catch (e) { this.data = null; }
     if (this.data) this.upgradeSave();
   }
-  save() { try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (e) { /* storage unavailable */ } }
+  save() { try { localStorage.setItem(this.key, JSON.stringify(this.data)); } catch (e) { /* storage unavailable */ } }
   get exists() { return !!this.data; }
-  reset() { this.data = null; try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ } }
+  reset() { this.data = null; try { localStorage.removeItem(this.key); } catch (e) { /* ignore */ } }
 
   // older saves (Prem only) → two leagues; new clubs get added
   upgradeSave() {
