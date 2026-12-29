@@ -17,7 +17,7 @@ export const COOWNERS = { 'B-3': true };   // Doxyy
 
 // player IDs with a CONTENT CREATOR badge and its level, e.g. { 'B-4': 'gold', 'C-2': 'silver' }.
 // Levels: 'silver', 'gold', 'diamond', 'ruby', 'verified'. The owner decides who is on this list.
-export const CREATORS = {};
+export const CREATORS = { 'D-9': 'silver' };   // (3.0) D-9: Silver CC
 export const CREATOR_COLOURS = ['silver', 'gold', 'diamond', 'ruby', 'verified'];   // lowest → highest
 // (the old 0.7 names still work: grey = silver, blue = diamond, red = ruby)
 const OLD = { grey: 'silver', blue: 'diamond', red: 'ruby', creator_grey: 'cc_silver', creator_gold: 'cc_gold', creator_blue: 'cc_diamond', creator_red: 'cc_ruby' };
