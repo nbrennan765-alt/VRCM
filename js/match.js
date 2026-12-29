@@ -733,6 +733,7 @@ export function bubbleTexture(text, good = false) {
 }
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const CORNER_CARRY = 1.17, CORNER_LIFT = 1.09;   // (3.0) see cornerKick (tuned with tests)
 const _fightT = new THREE.Vector3(), _shM = new THREE.Matrix4(), _fightU = new THREE.Vector3();
 
 export class Match {
@@ -1250,7 +1251,8 @@ export class Match {
     const ok = (p) => !p.gk && !p.hurt && !(p.fallT > 0) && !p.subOn;
     const air = (p) => (p.line === 'FWD' ? 2 : p.line === 'DEF' ? 1.6 : 1) + (p.skill || 70) / 100;
     const takerAI = userTakes ? null : R.taker;
-    const box = this.players.filter((p) => p.team === att && ok(p) && p !== takerAI).sort((a, b) => air(b) - air(a)).slice(0, userIn ? 1 : 2);
+    const far = (p) => Math.hypot(p.pos.x - (gx - d * 7), p.pos.z) / 22;   // (3.0) good in the air AND near enough to get there
+    const box = this.players.filter((p) => p.team === att && ok(p) && p !== takerAI).sort((a, b) => (air(b) - far(b)) - (air(a) - far(a))).slice(0, userIn ? 1 : 2);
     const spots = [new THREE.Vector3(gx - d * 5.5, 0, zs * 2.2), new THREE.Vector3(gx - d * 9.5, 0, -zs * 0.8), new THREE.Vector3(gx - d * 6.5, 0, -zs * 3.4)];
     const runs = new Map();
     box.forEach((p, i) => runs.set(p, spots[userIn ? 2 : i]));
@@ -1372,7 +1374,7 @@ export class Match {
   setRestart(kind, team, spot) {
     const near = this.players.filter((p) => p.team === team && (kind === 'goalkick' ? p.gk : !p.gk))
       .sort((a, b) => a.pos.distanceTo(spot) - b.pos.distanceTo(spot))[0];
-    this.restart = { kind, team, spot, t: 1.6, taker: near };
+    this.restart = { kind, team, spot, t: 1.6, taker: near }; this.cornerBall = null;
     this.frozen = true; this.shot = null; this.offside = null;
     for (const p of this.players) p.wallPos = null;
     this.say({ throw: 'Throw-in', corner: 'Corner', goalkick: 'Goal kick' }[kind]);
@@ -1879,6 +1881,51 @@ export class Match {
     }
   }
   // time-of-flight based lob to land at target
+  // (3.0) a corner: flight time from the distance, then more speed + lift to make up for the air slowing it
+  // aim = where it should reach HEAD height (a runner attacks it there): it lands a little further on
+  cornerKick(p, ball, aim, time) {
+    const d0 = Math.hypot(aim.x - ball.pos.x, aim.z - ball.pos.z) || 1, T0 = clamp(d0 / 22, 1.25, 1.85);
+    const past = 1.9 * (d0 / T0) / (0.5 * G * T0) * 0.75;   // (how far it travels coming down from head height)
+    const ground = aim.clone().addScaledVector(new THREE.Vector3(aim.x - ball.pos.x, 0, aim.z - ball.pos.z).normalize(), past);
+    const d = d0 + past, T = clamp(d / 22, 1.25, 1.85);
+    this.lastCornerAim = ground.clone(); this.lastCornerHead = aim.clone();   // (tests)
+    this.kickTo(p, ball, ground, (d / T) * CORNER_CARRY, 0.5 * G * T * CORNER_LIFT, time, true);
+    ball.spin.set(0, rnd(-3, 3), 0);   // (a little swing, not a big random curl)
+  }
+  // where p goes while a corner is in the air (null = no job: play as normal). Ends at the first touch.
+  cornerJob(p) {
+    const C = this.cornerBall, LT = this.lastTouch;
+    if (!C || (LT && (LT.user || LT.p !== C.taker)) || this.restart) { this.cornerBall = null; return null; }
+    if (C.until < (this.timeNow ?? C.until)) { this.cornerBall = null; return null; }
+    if (this.ballRef && this.ballRef.pos.y < 0.6 && (this.timeNow ?? 0) - C.t0 > 0.6) { this.cornerBall = null; return null; }   // it's dropped: a loose ball, everyone plays as normal
+    const P = C.plan;
+    if (p === C.meant) {   // he reads the flight: where will it come down to head height?
+      const B = this.ballRef;
+      if (B && B.pos.y > 1.9) {
+        const vy = B.vel.y, t = (vy + Math.sqrt(Math.max(0, vy * vy + 2 * G * (B.pos.y - 1.9)))) / G, k = 0.88;   // (k: the air slows it a little)
+        if (!C.miss) { const e = 0.25 + (90 - clamp(p.skill || 70, 50, 95)) * 0.018; C.miss = new THREE.Vector3(rnd(-e, e), 0, rnd(-e, e)); }   // (he misjudges it a little — less if he's good)
+        return (C.read || (C.read = new THREE.Vector3())).set(B.pos.x + B.vel.x * t * k + C.miss.x, 0, B.pos.z + B.vel.z * t * k + C.miss.z);
+      }
+      return C.read || C.head;
+    }
+    if (P.runs.has(p) && C.read && this.ballRef) {   // the other runner: behind the first one, for a ball that goes over him (the far post)
+      const B = this.ballRef, f = new THREE.Vector3(B.vel.x, 0, B.vel.z).normalize();
+      return (C.read3 || (C.read3 = new THREE.Vector3())).copy(C.read).addScaledVector(f, 2.2);
+    }
+    if (P.runs.has(p)) return P.runs.get(p);
+    if (P.marks.has(p) && C.meant && P.marks.get(p) === C.meant.pos && C.read) {   // his marker reads it too and fights for it
+      const to = new THREE.Vector3(P.gx - C.read.x, 0, -C.read.z * 0.3).normalize();
+      return (C.read2 || (C.read2 = new THREE.Vector3())).copy(C.read).addScaledVector(to, 0.5);   // (goal-side of his man)
+    }
+    if (P.marks.has(p)) { const th = P.marks.get(p), to = new THREE.Vector3(P.gx - th.x, 0, -th.z * 0.3).normalize(); return new THREE.Vector3(th.x + to.x * 0.9, 0, th.z + to.z * 0.9); }
+    if (P.zones.has(p)) return P.zones.get(p);
+    return null;
+  }
+  cornerReady(R, user) {
+    const P = this.cornerPlan(R, user);
+    for (const [q, spot] of P.runs) if (this.players.includes(q) && !(q.fallT > 0) && q.pos.distanceTo(spot) > 3) return false;
+    return true;
+  }
   lob(p, ball, target, time, flightSpeed = 17) {
     const d = Math.hypot(target.x - ball.pos.x, target.z - ball.pos.z);
     const t = d / flightSpeed;
@@ -2006,7 +2053,7 @@ export class Match {
 
   // ---------- main update (call before ball physics) ----------
   update(dt, ball, user, time) {
-    this.lastUser = user; this.ballRef = ball;
+    this.lastUser = user; this.ballRef = ball; this.timeNow = time;
     this.punchCool = Math.max(0, (this.punchCool || 0) - dt);
     if (this.finished) { this.ref.update(dt, ball, user); this.updateManagers(dt, ball); this.applyMoods(dt); this.drawShadows(); return; }
     if (this.so) { this.shootout(dt, ball, user, time); this.drawShadows(); return; }
@@ -2052,8 +2099,16 @@ export class Match {
       // (1.0) a corner YOU take: the AI who was going to take it runs into the box instead of standing next to you
       if (R.taker && !down && !(R.kind === 'corner' && userTakes)) R.taker.pos.lerp(new THREE.Vector3(R.spot.x - this.dir(R.team) * 0.7, 0, R.spot.z), Math.min(1, dt * 3));
       if (down && R.t < 1) R.t = 1;
-      if (R.t <= 0 && !userTakes && R.taker) this.takeRestart(R, ball, user, time);
-      if (R.t <= -6 && userTakes) this.takeRestart({ ...R, taker: this.players.find((p) => p.team === R.team && !p.gk) }, ball, user, time); // you took too long
+      // (3.0) an AI corner waits (up to 3 s more) until the players going into the box are on their spots
+      const waitBox = R.kind === 'corner' && !userTakes && R.t <= 0 && R.t > -5 && !this.cornerReady(R, user);
+      if (R.t <= 0 && !userTakes && R.taker && !waitBox) this.takeRestart(R, ball, user, time);
+      // you took too long: (3.0) the NEAREST team-mate comes over and takes it properly (it used to be whoever was
+      // first in the team list — often far away — so his huge lob from the line often went straight out)
+      if (R.t <= -6 && userTakes) {
+        const mate = this.players.filter((p) => p.team === R.team && (R.kind === 'goalkick' ? p.gk : !p.gk) && !(p.fallT > 0)).sort((a, b) => a.pos.distanceTo(R.spot) - b.pos.distanceTo(R.spot))[0];
+        if (mate) { R.aiOnly = true; R.taker = mate; R.t = 1.2; R.plan = null; this.say('Too slow! A team-mate takes it'); this.msgT = 2; }
+        else this.takeRestart({ ...R, taker: this.players.find((p) => p.team === R.team && !p.gk) }, ball, user, time);
+      }
     }
     // keeper holding the ball
     if (this.held) {
@@ -2143,6 +2198,10 @@ export class Match {
         target = null;
       }
       else if (R && R.taker === p) target = null;
+      // (3.0) A CORNER IS IN THE AIR: everyone keeps their corner job until someone touches it — the
+      // runner it's meant for attacks the ball, the other runners hold their spots, defenders stay on
+      // their man / in their zone (they used to run straight back to their positions, so no one headed it)
+      else if (!R && this.cornerBall && this.cornerJob(p)) { target = this.cornerJob(p); run = true; }
       else if (p.fooledT > 0 && !R) { p.fooledT -= dt; target = p.fooledTo; run = true; }   // sold by your skill: wrong way!
       else if (chaser[p.team] === p && !R && !this.held) { target = pred.clone(); run = true; }
       else if (presser[p.team] === p && !R && !this.held) { target = pred.clone().lerp(p.pos, 0.15); run = true; }
@@ -2583,11 +2642,13 @@ export class Match {
     const d = this.dir(p.team), toGoal = Math.hypot(d * L / 2 - p.pos.x, p.pos.z);
     let sp;
     if (toGoal < 20 && (p.line !== 'DEF' || toGoal < 12)) {          // header at goal: down into a corner
-      const gx = d * (L / 2 + 0.5), tz = rnd(-GW / 2 + 0.5, GW / 2 - 0.5);
+      // (3.0) a defender right on him: it's a hard header — half the time it goes wide or over
+      const contested = this.players.some((o) => o.team !== p.team && !o.gk && Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z) < 1.2) && Math.random() < 0.5;
+      const gx = d * (L / 2 + 0.5), tz = contested ? (Math.random() < 0.5 ? -1 : 1) * (GW / 2 + rnd(0.3, 2.5)) : rnd(-GW / 2 + 0.5, GW / 2 - 0.5);
       const dx = gx - ball.pos.x, dz = tz - ball.pos.z, dl = Math.hypot(dx, dz) || 1;
       sp = clamp(11 + (p.skill - 60) * 0.12, 10, 16);
       const err = (1 - clamp(p.skill, 40, 99) / 100) * 0.15 * p.ai.error * this.style[p.team].errMul, a = Math.atan2(dz, dx) + rnd(-err, err);
-      ball.vel.set(Math.cos(a) * sp, rnd(-2, 1), Math.sin(a) * sp);
+      ball.vel.set(Math.cos(a) * sp, contested && Math.random() < 0.4 ? rnd(2.5, 4) : rnd(-2, 1), Math.sin(a) * sp);
       this.shot = { team: p.team, decided: false };
     } else if (p.line === 'DEF' && ball.pos.x * d < -(L / 2 - 16) && Math.abs(ball.pos.z) < 20 && Math.random() < 0.4) {
       // (0.8) a defender in his own box under a cross: often just gets his head to it and it goes behind → corner
@@ -2762,15 +2823,28 @@ export class Match {
       }
     } else if (R.kind === 'throw') {
       this.noOffsideTouch = true;   // no offside from a throw-in, corner or goal kick
-      this.lob(p, ball, (nearest[0] || p).pos, time, 11);
+      // (3.0) to a team-mate, but never right on the line (a throw that lands on the line rolls straight out)
+      // …and not to someone standing right by the ball (it hits him and bounces straight back out)
+      const to = nearest.find((m) => m.pos.distanceTo(R.spot) > 5) || nearest[0] || p;
+      const tg = to.pos.clone(); tg.z = clamp(tg.z, -W / 2 + 3, W / 2 - 3); tg.x = clamp(tg.x, -L / 2 + 3, L / 2 - 3);
+      this.lastThrowAim = tg.clone();
+      const dt0 = Math.hypot(tg.x - ball.pos.x, tg.z - ball.pos.z);
+      this.lob(p, ball, tg, time, clamp(4 + dt0 * 0.5, 6, 12)); ball.spin.set(0, 0, 0);   // (softer when it's short; a throw doesn't swerve)
     } else if (R.kind === 'corner') {
       this.noOffsideTouch = true;
-      // (1.0) cross it to one of the two in the box (or to YOU if you're in there)
-      const P = R.plan, aims = P ? [...P.runs.keys()].filter((q) => q !== p).map((q) => q.pos) : [];
-      if (P && P.userIn && user) aims.push(user.pos);
-      const aim = aims.length ? aims[(Math.random() * aims.length) | 0].clone() : new THREE.Vector3(d * (L / 2 - rnd(6, 11)), 0, rnd(-7, 7));
-      aim.x += rnd(-1, 1); aim.z += rnd(-1, 1);
-      this.lob(p, ball, aim, time, 20);
+      // (3.0) BETTER CORNERS: whipped into the box — to where his runners are GOING (near post, penalty spot,
+      // far post), or to YOU if you're in there; a proper lofted cross that carries, not one that drops short
+      const P = R.plan || this.cornerPlan(R, user), zs = Math.sign(R.spot.z) || 1, gx = d * L / 2;
+      const aims = P ? [...P.runs.entries()].filter(([q]) => q !== p).map(([q, spot]) => q.pos.distanceTo(spot) < 4 ? spot.clone().lerp(q.pos, 0.5) : spot.clone()) : [];
+      if (P && P.userIn && user) aims.push(user.pos.clone(), user.pos.clone());   // (you're a bit more likely to get it)
+      if (!aims.length) aims.push(new THREE.Vector3(gx - d * rnd(5.5, 11), 0, rnd(-4, 4) * zs));
+      const aim = aims[(Math.random() * aims.length) | 0];
+      aim.x = clamp(aim.x + rnd(-1, 1), -L / 2 + 2.5, L / 2 - 2.5); aim.z = clamp(aim.z + rnd(-1.2, 1.2), -9, 9);
+      if (Math.abs(aim.x - gx) < 2.5) aim.x = gx - d * 2.5;   // (not right on the keeper's line)
+      this.cornerKick(p, ball, aim, time);
+      // the runner it's meant for attacks it where it comes down to head height; the rest hold their jobs
+      const meant = this.players.filter((q) => q.team === R.team && q !== p && !q.gk).sort((a, b) => a.pos.distanceTo(aim) - b.pos.distanceTo(aim))[0];
+      this.cornerBall = { plan: P, taker: p, meant: meant && meant.pos.distanceTo(aim) < 7 ? meant : null, head: aim.clone(), until: time + 2.6, t0: time };
     } else { // goal kick: depends on the style (long to the striker, short to a defender, or a long ball forward)
       this.noOffsideTouch = true;
       const st = this.style[R.team];

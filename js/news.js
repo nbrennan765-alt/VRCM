@@ -10,6 +10,9 @@ export const NEWS = [
   {
     title: 'Version 3.0',
     items: [
+      'BETTER CORNERS: the AI now whips corners into the box (near post, penalty spot or far post) instead of short or out of play · the taker waits for his players to get in the box · the one it\'s meant for reads the flight and attacks it, the others hold their runs, defenders mark and fight for it · headers with a defender on you miss more often',
+      'THROW-INS: if you leave your team\'s throw-in, the nearest team-mate now comes and takes it (it used to be someone far away, and it often went straight out) · throws go to a team-mate away from the ball, never right on the line, and don\'t swerve',
+      'OVERALL: once a skill is over 99, each point takes a little more (at 150 about 1.25× as much, at 300 about 1.85×) · you keep everything you already have',
       'FIGHTS: after a bad foul on you, the player who did it can square up to you (in your face, shouting, players from both teams run in) · tap Y to get your gloves out · if you hit him the ref punishes you: 1st time a WARNING, 2nd a YELLOW card, 3rd a RED card · sent off: your team plays with 10, and you watch from the touchline or quick sim · the ref books him too',
       'GLOVES WHEN YOU SCORE: after you score, tap Y to get your gloves out and celebrate · they go away at the kick-off',
       'MORE REALISTIC GLOVES: the fingers bend at the knuckles, get thinner at the tips and sit a little apart, creases in the latex at the joints, a cupped palm and a padded back',
