@@ -1660,7 +1660,7 @@ export class Menu {
     }
 
     if (this.screen === 'locker') {
-      title('Locker', 'Your boots, balls and hats · swipe sideways to see them all');
+      title('Locker', 'Your boots, balls, hats and gloves · swipe sideways to see them all');
       const X0 = 80, XW = CW - 160;
       const rowLabel = (t, y) => { g.fillStyle = '#bfdbfe'; g.font = '800 22px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(t, X0, y); };
       // boots: the free colours + Store boots you own
@@ -1693,8 +1693,10 @@ export class Menu {
         if (using) text('IN USE', x + w / 2, y + 99, 13, ACCENT, 'center', '900');
       });
       const hats = [{ id: null, name: 'No hat' }, ...st.shopHats.filter((hh) => st.owned.hats.includes(hh.id))];
+      // (2.0) hats on the left, keeper GLOVES on the right (gloves used to be only in the Store)
+      const HW = Math.floor((XW - 104) / 2), GX = X0 + HW + 104;   // (room between them for both scroll arrows)
       rowLabel(`HATS  ${hats.length - 1}`, 488);
-      carousel('lk_hats', X0, 504, XW, 92, hats.length, 150, 12, (i, x, y, w, h, o) => {
+      carousel('lk_hats', X0, 504, HW, 92, hats.length, 130, 12, (i, x, y, w, h, o) => {
         const hh = hats[i], using = (st.hat || null) === hh.id;
         btn('', x, y, w, h, () => { A.equipHat(hh.id); this.draw(); }, { size: 1, selected: using, ...o });
         if (hh.id) drawHatIcon(g, hh.id, x + w / 2, y + 32, 64);
@@ -1702,7 +1704,17 @@ export class Menu {
         textFit(hh.name, x + w / 2, y + 66, w - 16, 17, '#fff', 'center', '800');
         if (using) text('ON', x + w / 2, y + 81, 12, ACCENT, 'center', '900');
       });
-      if (hats.length === 1) text('Get hats in the Store', X0 + 180, 550, 20, '#93c5fd', 'left', '600');
+      if (hats.length === 1) text('Get hats in the Store', X0 + 150, 550, 18, '#93c5fd', 'left', '600');
+      const gloves = st.shopGloves.filter((gl) => st.owned.gloves.includes(gl.id));
+      g.fillStyle = '#bfdbfe'; g.font = '800 22px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(`GLOVES  ${gloves.length}`, GX, 488);
+      text('for keepers', GX + HW, 488, 16, '#93c5fd', 'right', '700');
+      carousel('lk_gloves', GX, 504, HW, 92, gloves.length, 130, 12, (i, x, y, w, h, o) => {
+        const gl = gloves[i], using = (st.glove || 'classic') === gl.id;
+        btn('', x, y, w, h, () => { A.equipGlove(gl.id); this.draw(); }, { size: 1, selected: using, ...o });
+        drawGloveIcon(g, gl, x + w / 2, y + 31, 46);
+        textFit(gl.name, x + w / 2, y + 66, w - 16, 17, '#fff', 'center', '800');
+        if (using) text('ON', x + w / 2, y + 81, 12, ACCENT, 'center', '900');
+      });
       btn('Store', CW - 56 - 240, CH - 96, 240, 68, () => { this.shopTab = 'bundles'; this.go('shop'); }, { icon: 'bag', size: 26, iconSize: 26 });
       // (2.0) your GOAL CELEBRATION — tap to change it (the mirror shows it); other players see it when you score online
       btn(`Celebration: ${st.celName}`, 290, CH - 96, 404, 68, () => A.pickCel(1), { size: 24 });
