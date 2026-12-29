@@ -549,8 +549,10 @@ export class Match {
     // FORMATIONS (0.5): each team lines up in its own shape (4-3-3, 4-4-2, 4-2-3-1, 3-5-2, 5-3-2, 4-1-2-1-2)
     this.form = [0, 1].map((t) => (FORMATIONS[(opts.formations && opts.formations[t]) || '433'] || FORMATIONS['433']).slots);
     const mats = opts.kits.map(kitMats); this.mats = mats;
+    this.gkMats0 = null;   // (2.0) (our keeper kit, for a keeper who comes on for you)
     const gkMats = [kitMats({ shirt: '#22c55e', shorts: '#111827', trim: '#14532d', second: '#16a34a', pattern: 'pin', badge: opts.kits[0].badge }),
                     kitMats({ shirt: '#facc15', shorts: '#111827', trim: '#111827', second: '#eab308', pattern: 'pin', badge: opts.kits[1].badge })];
+    this.gkMats0 = gkMats[0];
     for (let team = 0; team < 2; team++) {
       for (let slot = 0; slot < 11; slot++) {
         if (team === 0 && slot === opts.userSlot) continue; // that's you
@@ -1370,6 +1372,39 @@ export class Match {
     for (const o of this.leaving) put(o.p.mesh);
     S.count = k; S.instanceMatrix.needsUpdate = true;
   }
+  // (2.0) YOU CAME OFF INJURED and chose to watch: a sub runs on in your place (from the bench, by the
+  // halfway line) and the match goes on without you — main.js then passes no user to update().
+  userOff() {
+    if (this.youOff) return null;
+    const slot = this.o.userSlot, team = 0, gk = slot === 0;
+    this.youOff = true; this.o.userSlot = -1;
+    this.cameOff = Math.max(1, Math.floor(this.gameMin));
+    if (this.lastTouch.user) this.lastTouch = { ...this.lastTouch, user: false, p: null };   // (your last touch can't count any more)
+    this.offside = null; this.callT = 0;
+    const s = this.o.strengths[0] + rnd(-3, 3), ai = (this.o.ai || DIFFICULTY.expert).mine;
+    const used = this.usedNums[team];
+    let num; do num = pick([12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28, 29, 30]); while (used.has(num) && used.size < 15); used.add(num);
+    const mesh = buildPlayer(gk ? this.gkMats0 : this.mats[team], slot, gk, { num, noShadow: true });
+    mesh.rotation.order = 'YXZ';
+    this.group.add(mesh);
+    const home = -11;
+    const p = { team, slot, line: this.form[team][slot].line, gk, mesh, skill: s, ai, rating: Math.round(s), num, subOn: true, late: true,
+      speed: (4.6 + (s - 60) * 0.05) * rnd(0.96, 1.04) * ai.speed, pos: new THREE.Vector3(home * 0.35 - 1.2, 0, -(W / 2) + 0.4), vel: new THREE.Vector3(), cool: 0.5, phase: Math.random() * 6,
+      lefty: Math.random() < 0.2 };
+    mesh.position.copy(p.pos);
+    this.players.push(p);
+    this.colliders.push({ p, a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.2, soft: true, bounce: 0.3 });
+    const sitter = this.bench[team].pop(); if (sitter) this.group.remove(sitter);   // (he got up off the bench)
+    if (this.subPlan[team] && this.subPlan[team].length) this.subPlan[team].shift();  // (it uses one of our subs)
+    const offNum = NUMBERS[slot] ?? 10;
+    this.ref.showSub?.(offNum, num);
+    const nm = (this.o.names && this.o.names[team]) || 'Your team';
+    this.say(`SUBSTITUTION · ${nm}: #${num} on for you (injured)`); this.msgT = 3.5;
+    this.subs.push({ team, off: offNum, on: num, minute: Math.floor(this.gameMin) });
+    this.o.onSub?.(team, offNum, num);
+    return p;
+  }
+
   // ---------- SUBSTITUTIONS (0.7) ----------
   // When the ball is out of play in the second half, a manager can make a change: the fourth
   // official holds up the board (red number off, green number on), the player walks off to the
@@ -1701,7 +1736,9 @@ export class Match {
       if (R.kind === 'kickoff' && t0 > 0.35 && R.t <= 0.35) this.whistle('kickoff');   // the ref blows for the kick-off
       if (R.kind === 'penalty' && t0 > 0.5 && R.t <= 0.5) this.whistle('pen');          // …and for a penalty
       const down = R.taker && R.taker.fallT > 0;                          // the fouled AI gets up first
-      const userTakes = R.team === 0 && !R.aiOnly && (R.userOnly || !R.taker || (user && (R.kind === 'corner'
+      if (!user && R.team === 0 && !R.taker) R.taker = this.players.filter((p) => p.team === 0 && (R.kind === 'goalkick' ? p.gk : !p.gk))   // (2.0) you're off: someone else takes it
+        .sort((a, b) => a.pos.distanceTo(R.spot) - b.pos.distanceTo(R.spot))[0] || null;
+      const userTakes = !!user && R.team === 0 && !R.aiOnly && (R.userOnly || !R.taker || ((R.kind === 'corner'
         ? user.pos.distanceTo(R.spot) < 5                                           // (1.0) a corner: yours only if you go to the flag
         : user.pos.distanceTo(R.spot) < R.taker.pos.distanceTo(R.spot))));
       R.userTakes = userTakes;
@@ -1882,8 +1919,9 @@ export class Match {
     if (this.celeb) { this.celeb = null; this.resetPoses(); }
     for (const p of this.players) { p.fallT = 0; p.fooledT = 0; p.dive = false; p.diving = null; p.jumpT = 0; p.jumpY = 0; p.vel.set(0, 0, 0); p.tired = false; p.sprint = 0; }
     const order = this.players.filter((p) => p.team === 1 && !p.gk).sort((a, b) => b.skill - a.skill);
-    this.so = { score: [0, 0], kicks: [[], []], turn: 0, phase: 'setup', t: 3, order, next: 0, spot: new THREE.Vector3(L / 2 - 11, ball.r, 0) };
-    this.say('PENALTY SHOOTOUT! You take our penalties');
+    const order0 = this.youOff ? this.players.filter((p) => p.team === 0 && !p.gk).sort((a, b) => b.skill - a.skill) : null;   // (2.0) you're off: our players take ours
+    this.so = { score: [0, 0], kicks: [[], []], turn: 0, phase: 'setup', t: 3, order, order0, next: 0, spot: new THREE.Vector3(L / 2 - 11, ball.r, 0) };
+    this.say(this.youOff ? 'PENALTY SHOOTOUT!' : 'PENALTY SHOOTOUT! You take our penalties');
     this.o.onShootout?.('start', this.so);
   }
   shootout(dt, ball, user, time) {
@@ -1897,7 +1935,7 @@ export class Match {
       if (!S.placed) {
         S.placed = true; this.held = null; this.shot = null;
         ball.place(spot.x, spot.z);
-        S.kicker = kicking === 1 ? S.order[S.next % S.order.length] : null;
+        S.kicker = kicking === 1 ? S.order[S.next % S.order.length] : S.order0 && S.order0.length ? S.order0[S.next % S.order0.length] : null;
         for (const p of this.players) {
           let at = waitSpot(p);
           if (p === S.kicker) at = new THREE.Vector3(spot.x - 2.4, 0, spot.z + 0.6);
@@ -1907,9 +1945,9 @@ export class Match {
         this.o.onShootout?.(kicking === 0 ? 'you' : 'them', S);
         this.say(kicking === 0 ? `Your penalty! (${S.score[0]}–${S.score[1]})` : `Their penalty… (${S.score[0]}–${S.score[1]})`);
       }
-      if (S.t <= 0) { S.phase = 'ready'; S.t = kicking === 1 ? 1.6 : 0; S.readyAt = time; S.placed = false; }
+      if (S.t <= 0) { S.phase = 'ready'; S.t = kicking === 1 || S.order0 ? 1.6 : 0; S.readyAt = time; S.placed = false; }
     } else if (S.phase === 'ready') {
-      if (kicking === 1 && S.t <= 0 && S.kicker) {
+      if ((kicking === 1 || S.order0) && S.t <= 0 && S.kicker) {
         // their taker: picks a corner; better players miss less
         const p = S.kicker, side = Math.random() < 0.5 ? -1 : 1;
         let tz = side * rnd(1.0, GW / 2 - 0.45), ty = rnd(0.25, 1.9);

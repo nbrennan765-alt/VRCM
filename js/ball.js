@@ -174,8 +174,8 @@ export class Ball {
         // how long it has been rolling: a kick (speed jumps up) starts a fresh roll
         if (hs > (this.lastHs || 0) + 0.4) this.rollT = 0;
         this.rollT = (this.rollT || 0) + dt;
-        // after 3 s of rolling the grass slows it more (fades in over 1 s) — not too much
-        const late = Math.min(1, Math.max(0, this.rollT - (B.rollSlowAfter ?? 3)));
+        // after 3 s of rolling the grass slows it more (2.0: clearly — comes in over half a second)
+        const late = Math.min(1, Math.max(0, (this.rollT - (B.rollSlowAfter ?? 3)) / (B.rollSlowFade || 1)));
         // (0.8) and a SLOW ball (under ~7 m/s) gets extra grass resistance, like real grass (FIFA roll test:
         // a ball at ~4 m/s stops in 4–10 m) — firm passes are nearly the same as before
         const slow = 0.55 * (1 - smooth(hs, 1.5, 7));

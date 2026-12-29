@@ -247,7 +247,7 @@ export class Referees {
       }
     }
     const M = this.m, L = this.L, W = this.W, R = M.restart, b = ball.pos;
-    const others = [...M.players, user];
+    const others = user ? [...M.players, user] : M.players;   // (2.0: no user when you came off and watch)
     const ref = this.ref, tgt = new THREE.Vector3();
     let maxSp = 6.4;
     ref.face = null;

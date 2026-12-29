@@ -602,6 +602,7 @@ export class Menu {
       btn('Settings', CW - 56 - 440, 200, 440, 112, () => this.go('settings'));
       btn('Quit match', 56, 340, 440, 112, () => this.go('quitconfirm'), { sub: 'The result won\'t count' });
       if (st.replayOK) btn('Watch replay', CW - 56 - 440, 340, 440, 112, () => A.watchReplay(), { sub: 'Fly round the whole game so far' });   // (2.0)
+      if (st.watching) btn('Quick sim the rest', 56, 474, 440, 96, () => A.watchSim(), { sub: 'You came off injured · skip to the final score' });   // (2.0)
       text('A = call for the ball · Grip = sprint · Hold Y = this menu', CW / 2, CH - 60, 24, '#93c5fd', 'center', '400');
     } else if (this.screen === 'main') {
       // (1.0) NEW HOME, VRCM style: a TV-graphics banner (your pitch on the right, slanted), the ways to play,
@@ -937,6 +938,25 @@ export class Menu {
       }
       if (R && R.mode) btn('Play again', CW - 56 - 300, CH - 104, 300, 72, () => { A.findMatch(R.mode); this.go('online'); }, { primary: true, size: 30 });
       btn('Menu', 56, CH - 104, 220, 72, () => this.go('main'), { size: 30 });
+    }
+
+    // ---------- (2.0) YOU'RE INJURED: play on? / watch or quick sim ----------
+    if (this.screen === 'hurt') {
+      const H = st.hurt;
+      if (!H) { title('Injury', 'All sorted'); btn('Back to the match', CW / 2 - 220, 260, 440, 112, () => A.resume(), { primary: true }); }
+      else if (H.step === 'ask') {
+        title('You are injured', `${H.name} · out for about ${H.days}`);
+        text('Do you want to continue?', CW / 2, 238, 44, '#fff', 'center', '900');
+        text('You are injured. Playing on might make the injury worse.', CW / 2, 292, 26, '#fca5a5', 'center', '700');
+        btn('Yes, play on', 56, 350, 440, 128, () => A.hurtPick('on'), { sub: `Slower · could be ${H.playOnDays} out` });
+        btn('No, come off', CW - 56 - 440, 350, 440, 128, () => A.hurtPick('off'), { primary: true, sub: 'A sub comes on for you' });
+      } else {
+        title(H.serious ? 'You can\'t play on' : 'You are coming off', `${H.name} · out for about ${H.days}`);
+        text(H.serious ? 'This injury is too bad to play through.' : 'A sub comes on for you.', CW / 2, 238, 34, '#fff', 'center', '800');
+        text('Watch the rest of the match, or quick sim it?', CW / 2, 292, 26, '#93c5fd', 'center', '700');
+        btn('Watch the match', 56, 350, 440, 128, () => A.hurtPick('watch'), { primary: true, sub: 'From the touchline · skip any time' });
+        btn('Quick sim', CW - 56 - 440, 350, 440, 128, () => A.hurtPick('sim'), { sub: 'Straight to the final score' });
+      }
     }
 
     if (this.screen === 'quitconfirm') {
@@ -2051,9 +2071,11 @@ export class Menu {
       btn(st.quality === '2k' ? '2K' : 'Normal', 790, 410, 180, 68, () => A.adjust('quality', 0), { selected: st.quality === '2k', size: 28 });
       // (0.9) the match commentator and goal replays
       label('Commentary', 58, 518);
-      btn(st.commentary ? 'On' : 'Off', 252, 488, 120, 58, () => A.adjust('commentary', 0), { selected: st.commentary, size: 26 });
-      label('Goal replays', 410, 518);
-      btn(st.replays ? 'On' : 'Off', 600, 488, 120, 58, () => A.adjust('replays', 0), { selected: st.replays, size: 26 });
+      btn(st.commentary ? 'On' : 'Off', 240, 488, 110, 58, () => A.adjust('commentary', 0), { selected: st.commentary, size: 26 });
+      label('Goal replays', 374, 518);
+      btn(st.replays ? 'On' : 'Off', 554, 488, 110, 58, () => A.adjust('replays', 0), { selected: st.replays, size: 26 });
+      label('Rain sound', 688, 518);   // (2.0)
+      btn(st.rainSound ? 'On' : 'Off', 858, 488, 110, 58, () => A.adjust('rain', 0), { selected: st.rainSound, size: 26 });
       g.fillStyle = '#93c5fd'; g.font = '17px sans-serif'; g.textAlign = 'left';
       g.fillText('Leg swing: Exact = your boot follows your controller exactly · 2K = sharpest picture, Normal = smoother', 70, 568);
       g.fillText('Boots wrong? Stand up straight, arms by your sides, and press Recalibrate (or hold A + X).', 70, 590);

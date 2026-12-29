@@ -37,9 +37,10 @@ class Track {
 
 // the moving people of an offline match: the 21 AI players, then the referee and his assistants
 export function matchActors(m) {
-  const out = m.players.map((p) => p.mesh);
+  const out = m.players.filter((p) => !p.late).map((p) => p.mesh);
   if (m.ref && m.ref.all) for (const o of m.ref.all) out.push(o.mesh);
   if (m.ref && m.ref.fourth) out.push(m.ref.fourth.mesh);
+  for (const p of m.players) if (p.late) out.push(p.mesh);   // (2.0) the sub who came on for you: last, so nobody else's numbers move
   return out;
 }
 function writeActor(A, o, m) {
@@ -116,7 +117,7 @@ export class FullReplay {
     const b = S.ball, q = b.mesh.quaternion;
     A[o] = b.pos.x; A[o + 1] = b.pos.y; A[o + 2] = b.pos.z; A[o + 3] = q.x; A[o + 4] = q.y; A[o + 5] = q.z; A[o + 6] = q.w;
     A[o + 7] = S.minute || 0; A[o + 8] = S.score ? S.score[0] : -1; A[o + 9] = S.score ? S.score[1] : -1;
-    [A, o] = R.me.at(f, true); writePose(A, o, S.me);
+    [A, o] = R.me.at(f, true); if (S.me) writePose(A, o, S.me); else A[o] = 0;   // (2.0: no you = you came off and are watching)
     if (R.ai && S.match) {
       const acts = matchActors(S.match);
       [A, o] = R.ai.at(f, true);
@@ -147,7 +148,7 @@ export class FullReplay {
     this.dropKept();
     const R = { key: S.key, mapId: S.mapId, f0: 0, n: 0, names: S.names || null, match: S.match || null, nAct: 0, ai: null,
       core: new Track(CORE), me: new Track(POSE), meLook: S.meLook, meKit: S.meKit, rem: new Map(), xb: new Map() };
-    if (S.match) { R.nAct = matchActors(S.match).length; R.ai = new Track(R.nAct * ACT); }
+    if (S.match) { R.nAct = matchActors(S.match).length + (S.match.youOff ? 0 : 1); R.ai = new Track(R.nAct * ACT); }   // (+1: room for a sub who comes on for you)
     this.acc = 0;
     return (this.rec = R);
   }

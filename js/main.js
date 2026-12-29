@@ -306,8 +306,9 @@ function applyPrefs() {
   // 0.4: leg settings removed — everyone gets the same VRFS / Kickoff-style legs (old saved values are ignored)
   prefs.reach = CONFIG.feet.heightScale;
   sound.enabled = prefs.sound;
-  // (2.0) turning sound off/on also quiets/brings back rain that is already falling
-  if (sound.rainNode && sound.ctx) sound.rainNode.g.gain.setTargetAtTime(prefs.sound ? 0.17 : 0.0001, sound.ctx.currentTime, 0.3);
+  // (2.0) turning sound (or just the rain sound) off/on also quiets/brings back rain that is already falling
+  sound.rainOn = prefs.rainSound !== false;
+  if (sound.rainNode && sound.ctx) sound.rainNode.g.gain.setTargetAtTime(prefs.sound && sound.rainOn ? 0.17 : 0.0001, sound.ctx.currentTime, 0.3);
   sound.crowdEnabled = prefs.crowd;
   sound.crowd(prefs.sound && G_mode() !== 'menu' ? world.crowd : 0);
   // boots: a design you bought in the Store, or one of the free colours
@@ -342,6 +343,8 @@ const menu = new Menu(scene, {
     inVR: G.mode === 'vr',
     mapId: world.id, mapName: mapLabel(world.id),
     cel: prefs.cel || 'none', celName: celName(prefs.cel || 'none'),   // (2.0)
+    hurt: G.hurt ? { step: G.hurt.step, serious: G.hurt.serious, name: G.hurt.inj.name, days: daysText(G.hurt.inj.days), playOnDays: daysText(Math.round(G.hurt.inj.days * 1.4) + 1) } : null,   // (2.0)
+    watching: !!(G.watch && G.match),
     ball: prefs.ball, balls: [...BALLS, ...SHOP_BALLS.filter((b) => prefs.owned.balls.includes(b.id))], teams: TEAMS, name: prefs.name,
     coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, badge: badgeFor(prefs.owner ? OWNER_ID : prefs.playerId, prefs.badgePick), badgeOn: prefs.showBadge !== false,
     badgePicks: !!picksFor(badgeOf(prefs.owner ? OWNER_ID : prefs.playerId)),   // (2.0) owner + co-owners can change their badge
@@ -351,7 +354,7 @@ const menu = new Menu(scene, {
     maps: MAPS.filter((m) => mapAvailable(m.id)),
     role: prefs.role, roleName: prefs.role === 'keeper' ? 'Goalkeeper' : 'Outfield',
     boot: prefs.boot, sock: prefs.sock, snap: prefs.snap, speed: prefs.speed, legSwing: LEG_SWING_NAMES[legSwingIdx()], commentary: prefs.commentary !== false, replays: prefs.replays !== false,
-    bootHeight: calib.data.heightTrim, reach: prefs.reach, sound: prefs.sound, crowd: prefs.crowd, quality: prefs.quality,
+    bootHeight: calib.data.heightTrim, reach: prefs.reach, sound: prefs.sound, crowd: prefs.crowd, rainSound: prefs.rainSound !== false, quality: prefs.quality,
     online: typeof online === 'object' ? { phase: online.phase, mode: online.mode, region: online.region, regionName: REGIONS[online.region], msg: online.msg, code: online.code,
       host: online.active && online.isHost(), roster: online.active ? online.roster() : [], result: online.result, line: online.hudLine(), gsPhase: online.gs ? online.gs.phase : null,
       practices: online.practiceRows().map((p) => ({ ...p, mapName: practiceMapOk(p.map) ? mapLabel(p.map) : 'Practice Cage' })), listening: !!online.list,
@@ -467,6 +470,7 @@ const menu = new Menu(scene, {
 
     if (key === 'sound') prefs.sound = !prefs.sound;
     if (key === 'crowd') prefs.crowd = !prefs.crowd;
+    if (key === 'rain') prefs.rainSound = prefs.rainSound === false;   // (2.0) rain sound on/off
     if (key === 'commentary') { prefs.commentary = prefs.commentary === false; if (!prefs.commentary) commentary.stop(); }   // (0.9)
     if (key === 'replays') prefs.replays = prefs.replays === false;
     if (key === 'voice') { prefs.voice = prefs.voice === false; voice.setEnabled(prefs.voice); if (prefs.voice && online.active) online.startVoice(); }
@@ -503,6 +507,8 @@ const menu = new Menu(scene, {
   skipMatch: () => skipInjured(),
   medical: () => { if (online.active || online.phase === 'searching') online.leave(true); startMedical(); },
   resume: () => menu.close(),
+  hurtPick: (k) => hurtPick(k),                       // (2.0) the injury question
+  watchSim: () => { if (G.watch && G.match) quickSimRest(); },   // (2.0) watching: skip to the final score
   // (2.0) LEADERBOARD
   openBoard: () => { G.lb = G.lb || { by: 'ovr' }; menu.go('leaderboard'); loadBoard(); },
   lbSort: (by) => { G.lb.by = by; buildBoard(); menu.draw(); },
@@ -651,7 +657,7 @@ function replaySource() {
   } else { const t = online.teamOf(online.self); kit = t >= 0 ? ONLINE_KITS[t] : PRACTICE_KIT; }
   const S = FRZ.src || (FRZ.src = {});   // (one object, reused every frame: no garbage)
   S.key = key; S.mapId = world.id; S.ball = ball; S.match = G.match || null; S.names = names; S.minute = G.match ? G.match.minute : 0; S.score = G.match ? G.match.score : null;
-  S.me = P; S.meLook = FRZ.look; S.meKit = kit; S.remotes = online.active ? online.remotes : null; S.xb = online.xb.size ? online.xb : null;
+  S.me = G.watch && G.match ? null : P; S.meLook = FRZ.look;   // (2.0: you came off: you're not in the replay any more) S.meKit = kit; S.remotes = online.active ? online.remotes : null; S.xb = online.xb.size ? online.xb : null;
   return S;
 }
 function startFullReplay() {
@@ -1962,7 +1968,8 @@ function beginMatch(keepWorld = false) {
     // PENALTY SHOOTOUT: you take our kicks (and save theirs if you're our keeper)
     onShootout: (ev, S, team) => {
       const half = CONFIG.pitch.length / 2;
-      if (ev === 'start') { flash('PENALTY SHOOTOUT · you take our penalties', '#fde047', 3.5); G.screenHoldT = 0; }
+      if (ev === 'start') { flash(G.watch ? 'PENALTY SHOOTOUT!' : 'PENALTY SHOOTOUT · you take our penalties', '#fde047', 3.5); G.screenHoldT = 0; }
+      else if (G.watch) { if (ev === 'goal') { const who = (team === 0) === G.weAreHome ? 'home' : 'away'; goalFx(1, false, who); } else if (ev === 'end') world.screen.show(S.winner === 0 ? 'WINNERS' : 'OUT', `${S.score[0]} – ${S.score[1]} ON PENS`), G.screenHoldT = 99; }   // (2.0) watching: you stay put
       else if (ev === 'you') { setPlayer(S.spot.x - 2.2, S.spot.z, -Math.PI / 2); loco.stop(); flash(`Your penalty! (${S.score[0]}–${S.score[1]}) Walk up and shoot`, '#fde047', 3); }
       else if (ev === 'them') {
         if (G.match && G.match.o.userSlot === 0) { setPlayer(half - 0.6, 0, Math.PI / 2); loco.stop(); flash('Their penalty · SAVE IT!', '#fde047', 3); }
@@ -1973,7 +1980,7 @@ function beginMatch(keepWorld = false) {
     },
     // you were fouled: it's YOUR free kick — stand behind the ball, facing their goal
     onFreeKick: (team, spot, youTake) => {
-      if (!youTake) return;
+      if (!youTake || G.watch) return;
       const gx = CONFIG.pitch.length / 2 - spot.x, gz = -spot.z, gl = Math.hypot(gx, gz) || 1;
       setPlayer(spot.x - (gx / gl) * 2, spot.z - (gz / gl) * 2, Math.atan2(-gx, -gz)); loco.stop();
       flash('You were fouled · your free kick!', '#fde047', 3);
@@ -1981,7 +1988,7 @@ function beginMatch(keepWorld = false) {
     // every kick-off (start, after a goal, second half): you go back to your position
     onKickoff: (team) => {
       if (!G.match) return;
-      userToKickoff(team);
+      if (!G.watch) userToKickoff(team);   // (2.0: watching: you stay where you are)
       // (0.9) the commentator: the start of each half (and the weather, if there is some)
       const m = G.match, key = `${m.half}`;
       if (G.saidKO !== key && (m.gameMin || 0) < (m.half === 1 ? 1 : 46)) {
@@ -2062,7 +2069,7 @@ function goalFx(side, late = false, who = null) {
   if (side) flares.burst(side, world.flare, late ? 11 : 7, late ? 12 : 9);   // late goal: the whole end lights up
 }
 function stopMatch() {
-  G.htT = 0; G.hurt = null; G.body = null; CONFIG.move.fitScale = 1;
+  G.htT = 0; G.hurt = null; G.body = null; G.watch = null; CONFIG.move.fitScale = 1;
   replay.reset(); G.replayAt = 0;   // (0.9)
   clearWeather(); G.weather = null;
   if (G.halfMatch) { if (G.match) G.halfMatch.dispose(); else G.match = G.halfMatch; G.halfMatch = null; }   // quit at half-time
@@ -2110,6 +2117,7 @@ const boxTmp = new THREE.Vector3();
 // your own touch or your own goal (you can't be offside from your own shot)
 function offsideWarn() {
   const M = G.match, T = M.lastTouch;
+  if (G.watch) return false;   // (2.0) you're off the pitch
   return T.team === 0 && !T.user && !M.restart && !M.frozen && !M.pendingKickoff && !(G.goalLock > 0) && M.isOffside(0, { pos: headWorld });
 }
 // (2.0) THE OTHER TEAM'S SET PIECE (free kick, corner, throw-in, goal kick, penalty, kick-off): until they take it you
@@ -2133,12 +2141,12 @@ function holdUserBack(dt) {
 function matchStep(dt) {
   if (!G.match) return;
   userObj.pos.set(headWorld.x, 0, headWorld.z); userObj.vel.copy(rigVel);
-  G.match.update(dt, ball, userObj, G.time);
+  G.match.update(dt, ball, G.watch ? null : userObj, G.time);   // (2.0) watching: the match goes on without you
   G.match.lod(headWorld);   // (2.0) far-away players: lighter models, smoother frames
-  holdUserBack(dt);   // (2.0)
+  if (!G.watch) holdUserBack(dt);   // (2.0)
   // (0.8) goal kick / their keeper has the ball: you can't go in their 6-yard box
   const BX = G.match.clearBox?.();
-  if (BX && BX.team !== 0) {
+  if (BX && BX.team !== 0 && !G.watch) {
     const p = boxTmp.set(headWorld.x, 0, headWorld.z);
     if (pushOutOfBox(p, BX.end)) {
       rig.position.x += p.x - headWorld.x; rig.position.z += p.z - headWorld.z;
@@ -2164,7 +2172,7 @@ function matchStep(dt) {
 // and the manager talks about the first half. Walk out of the door (or press A) for the second half.
 function startHalfTime() {
   const m = G.match; if (!m) return;
-  if (G.hurt) hurtChoice(false);
+  if (G.hurt) { if (G.hurt.serious) { hurtPick('sim'); return; } hurtPick('on'); }   // (a question still open at the whistle)
   for (const p of [...m.players, ...(m.managers || [])]) m.endMood(p);
   if (m.celeb) { m.celeb = null; m.resetPoses?.(); }
   m.group.visible = false;
@@ -2187,48 +2195,77 @@ function secondHalf() {
   world.screen.show('2ND HALF', `${career.club.short} ${m.score[0]} – ${m.score[1]} ${m.opponent.short}`); G.screenHoldT = 4;
   flash(`SECOND HALF · ${career.club.short} ${m.score[0]} – ${m.score[1]} ${m.opponent.short}`, '#fde047', 4);
   setTimeout(() => { if (G.match === m) { flares.burst(1, world.flare, 4, 6); flares.burst(-1, world.flare, 4, 6); } }, 400);
+  if (G.watch) toWatchSpot();   // (2.0) still watching: back to the touchline
 }
 
 // ---------- INJURIES + FITNESS in a match (0.8) ----------
 // You can get hurt when you're fouled (more when you're tired), and tired legs can pull a muscle.
-// Hurt: A = come off (the rest of the match is played for you) · B = play on (slower, and the
-// injury gets worse). No answer in 12 s = you play on. AI players get hurt too (match.js).
+// (2.0) Hurt: the match stops and a question comes up —
+//   a LIGHT injury: "Do you want to carry on? It might get worse" → Yes = play on (slower, and it
+//     gets worse) · No = come off;
+//   a SERIOUS injury (2 weeks or more): you can't play on — you come off.
+// Coming off: WATCH the rest from the touchline (a sub comes on for you; quick sim any time from the
+// menu) or QUICK SIM straight to the final score. AI players get hurt too (match.js).
+const SERIOUS_DAYS = 14;
 function bodyStep(dt) {
   const m = G.match, B = G.body; if (!m || !B) return false;
   B.dist += Math.hypot(rigVel.x, rigVel.z) * dt;   // how far you ran (fitness cost at full time)
   if (B.muscle && !B.injury && !G.hurt && !m.so && !m.finished && !(G.htT > 0) && !m.restart && m.gameMin >= B.muscle.at &&
       (loco.state === 'sprinting' || m.gameMin >= B.muscle.at + 8)) { B.muscle = null; hurtYou(rollInjury('muscle')); }
-  if (G.hurt && (G.hurt.t -= dt) <= 0) hurtChoice(false);
+  if (G.hurt && !menu.isOpen) openMenu('hurt');   // (2.0) the question stays until you answer it
   return !G.match;
 }
 function userFouled() {
-  const B = G.body; if (!B || B.injury || G.hurt || !G.match) return;
+  const B = G.body; if (!B || B.injury || G.hurt || !G.match || G.watch) return;
   if (Math.random() < contactChance(B.fit, B.lvl)) hurtYou(rollInjury('contact'));
 }
 function hurtYou(inj) {
-  if (!G.body || G.body.injury || G.hurt || !G.match) return;
-  G.hurt = { inj, t: 12 };
-  const a = G.mode === 'vr' ? 'A' : 'C', b = G.mode === 'vr' ? 'B' : 'R';
-  flash(`OUCH! ${inj.name.toUpperCase()} · ${a} = come off · ${b} = play on`, '#f87171', 5);
+  if (!G.body || G.body.injury || G.hurt || !G.match || G.watch) return;
+  const serious = inj.days >= SERIOUS_DAYS;
+  G.hurt = { inj, serious, step: serious ? 'off' : 'ask' };
+  flash(`OUCH! ${inj.name.toUpperCase()}`, '#f87171', 3);
   world.screen.show('INJURY', `${(prefs.name || 'YOU').toUpperCase().slice(0, 12)} IS HURT`); G.screenHoldT = 5;
   sound.whistle(false);
+  if (gloves.held) gloves.release(ball);
+  openMenu('hurt');   // the match waits for your answer
 }
-function hurtChoice(off) {
-  const H = G.hurt, B = G.body; if (!H || !B) return;
-  G.hurt = null;
-  if (off && G.match) {
-    // you come off: the rest of the match is played without you
-    B.injury = H.inj;
-    const D = career.data, m = G.match;
-    m.simulateRest((D.strengths[D.club] || 70) - 2 - (D.strengths[m.opponent.id] || 70));
-    endMatch();
-    flash(`You came off injured (${H.inj.name}) · the rest was played for you`, '#fca5a5', 4);
-    return;
-  }
-  // you play on: slower, and the injury gets worse
-  B.injury = { ...H.inj, days: Math.round(H.inj.days * 1.4) + 1 }; B.playOn = true;
-  CONFIG.move.fitScale = (CONFIG.move.fitScale || 1) * 0.8;
-  flash('You play on… you are slower now, and it may get worse', '#fdba74', 4);
+// what you picked: 'on' = play on · 'off' = come off (then:) 'watch' or 'sim'
+function hurtPick(k) {
+  const H = G.hurt, B = G.body; if (!H || !B || !G.match) return;
+  if (k === 'on' && !H.serious) {
+    // you play on: slower, and the injury gets worse
+    G.hurt = null;
+    B.injury = { ...H.inj, days: Math.round(H.inj.days * 1.4) + 1 }; B.playOn = true;
+    CONFIG.move.fitScale = (CONFIG.move.fitScale || 1) * 0.8;
+    menu.close();
+    flash('You play on… you are slower now, and it might get worse', '#fdba74', 4);
+  } else if (k === 'off' || k === 'on') { H.step = 'off'; menu.go('hurt'); }
+  else if (k === 'watch') { G.hurt = null; B.injury = H.inj; startWatching(); }
+  else if (k === 'sim') { G.hurt = null; B.injury = H.inj; quickSimRest(); }
+}
+function hurtChoice(off) { hurtPick(off ? 'off' : 'on'); }   // (the old A / B buttons, and tests)
+// (2.0) WATCH: a sub comes on for you, and you watch the rest from the touchline by our dugout.
+// Your boots don't touch the ball any more; walk anywhere you like. Menu › Quick sim skips to the end.
+function startWatching() {
+  const m = G.match; if (!m) return;
+  m.userOff();
+  G.watch = { from: m.cameOff };
+  if (gloves.held) gloves.release(ball);
+  menu.close();
+  toWatchSpot();
+  flash('You came off · a sub is on for you · watch from the touchline (menu › Quick sim to skip)', '#93c5fd', 6);
+}
+function toWatchSpot() { setPlayer(-6.2, -(CONFIG.pitch.width / 2 + 2.1), Math.PI); loco.stop(); }
+// QUICK SIM: the rest of the match is played for you (straight to the final score)
+function quickSimRest() {
+  const m = G.match; if (!m) return;
+  const D = career.data, off = m.cameOff;
+  if (m.so) { m.so = null; if (m.score[0] === m.score[1]) m.score[Math.random() < 0.5 ? 0 : 1]++; m.finished = true; m.frozen = true; }   // (in a shootout: it's decided)
+  else m.simulateRest((D.strengths[D.club] || 70) - 2 - (D.strengths[m.opponent.id] || 70));
+  if (off) m.cameOff = off;   // (when you came off, not now)
+  const name = G.body && G.body.injury ? G.body.injury.name : 'injured';
+  endMatch();
+  flash(`You came off injured (${name}) · the rest was played for you`, '#fca5a5', 4);
 }
 // INJURED: your next match is played without you (from the career screen)
 function skipInjured() {
@@ -2418,7 +2455,7 @@ function stepVR(dt) {
 
   if (replay.playing && !menu.isOpen && (Rh.pressed(BTN.A) || Lh.pressed(BTN.A))) { replay.stop(); replayDone(); }   // (0.9) skip the replay
   else if (G.hurt && G.match && !menu.isOpen && (Rh.pressed(BTN.A) || Rh.pressed(BTN.B))) hurtChoice(Rh.pressed(BTN.A));   // (0.8) hurt: A = come off, B = play on
-  else if (G.match && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) G.match.callForBall();
+  else if (G.match && !G.watch && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) G.match.callForBall();
   else if ((G.room || G.ceremony || G.tunnel || G.medical) && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) sceneAction();
   if (nearStore() && Rh.pressed(BTN.A) && !Lh.down(BTN.A) && !menu.isOpen) openMenu('shop');
 
@@ -2643,7 +2680,7 @@ function stepDesktop(dt) {
 
   if (ev.reset && !G.match) { if (online.phase === 'practice' && online.room) myBallToFeet(); else ballToFeet(); }
   if (G.hurt && G.match && (ev.call || ev.reset)) hurtChoice(!!ev.call);   // (0.8) hurt: C = come off, R = play on
-  else if (ev.call && G.match) G.match.callForBall();
+  else if (ev.call && G.match && !G.watch) G.match.callForBall();
   else if (ev.call && (G.room || G.ceremony || G.tunnel || G.medical)) sceneAction();
   if (ev.call && nearStore() && !menu.isOpen) openMenu('shop');
   if (ev.kick !== null) desktopKick(ev.kick);
@@ -2684,6 +2721,7 @@ function physics(dt, withFeet) {
     if (G.match && G.match.pendingKickoff && !G.match.so && replay.start(G.match, ball, feet, scene)) { replayStart(); return; }
   }
   if (G.noKickT > 0) { G.noKickT -= dt; withFeet = false; }   // just moved: boots ignore the ball for a moment
+  if (G.watch && G.match) withFeet = false;   // (2.0) you came off: you're watching, your boots don't touch the ball
   if (G.match) matchStep(dt);
   if (!G.match && G.mode !== 'menu' && false) return;
   // head velocity (for headers)
@@ -2988,7 +3026,8 @@ function hudUpdate(dt, { carry, isKeeper, inBox }) {
       : G.training ? trainingLine()
       : G.room || G.ceremony || G.tunnel ? sceneLine()
       : G.medical ? medLine()
-      : G.match && G.hurt ? `YOU'RE HURT (${G.hurt.inj.name}) · ${G.mode === 'vr' ? 'A' : 'C'} = come off · ${G.mode === 'vr' ? 'B' : 'R'} = play on (${Math.ceil(G.hurt.t)})`
+      : G.match && G.hurt ? `YOU'RE HURT (${G.hurt.inj.name})`
+      : G.match && G.watch ? `${matchLine()} · WATCHING (injured) · menu › Quick sim to skip`
       : G.match ? `${matchLine()} · ${offsideWarn() ? 'YOU ARE OFFSIDE · step back' : 'A: call for ball'}`
       : G.mode === 'desktop'
       ? (isKeeper ? 'Q / DASH in your box · KICK near the ball' : 'Hold KICK near the ball · look up to lift it')
@@ -3123,7 +3162,7 @@ function makeSound() {
       if (on && !api.rainNode) {
         if (!api.rainBuf) api.rainBuf = makeRainBuffer(ac);
         const src = ac.createBufferSource(); src.buffer = api.rainBuf; src.loop = true;
-        const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(api.enabled ? 0.17 : 0.0001, t + 2.5);
+        const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(api.enabled && api.rainOn !== false ? 0.17 : 0.0001, t + 2.5);
         src.connect(g).connect(ac.destination); src.start(0, Math.random() * 5);
         api.rainNode = { src, g };
       } else if (!on && api.rainNode) {
@@ -3185,7 +3224,7 @@ window.__ceremony = (T) => startCeremony(T);
 window.__trophyWon = (res) => trophyWon(res);
 window.__sceneAction = () => sceneAction();
 window.__hurt = (kind) => hurtYou(rollInjury(kind || 'contact'));   // (0.8 tests)
-window.__hurtChoice = (off) => hurtChoice(off);
+window.__hurtChoice = (off) => hurtChoice(off); window.__hurtYou = (days, name = 'Test injury') => hurtYou({ name, days });   // (tests, 2.0)
 window.__med = { start: () => startMedical(), action: () => medAction(), near: () => medNear(), line: () => medLine(), view: () => bodyView() };
 window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, menu, camera, renderer, scene, flares };
 Object.defineProperty(window.VRCM, 'world', { get: () => world });   // (tests)
