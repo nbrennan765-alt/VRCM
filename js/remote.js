@@ -15,15 +15,25 @@ import { makeBoot, paintBoot, ANKLE } from './feet.js';
 import { LegRig, legSizes } from './legrig.js';
 import { makeHat } from './hats.js';
 import { bootDesignById, exclusiveOK } from './shop.js';
+import { teamById, homeKit } from './teams.js';
 import { badgeOf, badgeFor, drawBadge } from './badges.js';
 import { celebratePose, newScratch, clearCel, startOf, CEL_IDS, CEL_TOTAL } from './celebrations.js';
 
 // online kits (original VRCM colours): team 0 blue, team 1 red, practice white
 export const ONLINE_KITS = [
-  { name: 'Blue', shirt: 0x1d4ed8, shorts: 0xf8fafc, socks: 0x1d4ed8, css: '#3b82f6' },
-  { name: 'Red', shirt: 0xdc2626, shorts: 0x111827, socks: 0xdc2626, css: '#ef4444' },
+  { name: 'Blue', shirt: 0x1d4ed8, shorts: 0xf8fafc, socks: 0x1d4ed8, css: '#3b82f6', sponsor: 'VRCM' },
+  { name: 'Red', shirt: 0xdc2626, shorts: 0x111827, socks: 0xdc2626, css: '#ef4444', sponsor: 'VRCM' },
 ];
-export const PRACTICE_KIT = { name: 'Practice', shirt: 0xf1f5f9, shorts: 0x1f2937, socks: 0xf1f5f9, css: '#e5e7eb' };
+// (2.0) in a public lobby you wear your CAREER CLUB's home kit (pattern, badge, sponsor) — others see it too
+const clubKits = new Map();
+export function clubKit(id) {
+  if (typeof id !== 'string' || id.length > 24) return null;
+  if (clubKits.has(id)) return clubKits.get(id);
+  const t = teamById(id); if (!t) return null;
+  const k = homeKit(t), kit = { ...k, name: 'club:' + id, css: k.shirt };
+  clubKits.set(id, kit); return kit;
+}
+export const PRACTICE_KIT = { name: 'Practice', shirt: 0xf1f5f9, shorts: 0x1f2937, socks: 0xf1f5f9, css: '#e5e7eb', sponsor: 'VRCM' };
 
 const BOOT_COLS = [0x19c6d0, 0xe11d48, 0x16181d, 0xf1f5f9, 0xf2b705, 0x22c55e, 0xf472b6];
 const SOCK_COLS = [0x17181c, 0x5b2bb5, 0x2d2f34, 0xf1f5f9, 0xb91c1c, 0x1d4ed8, 0xfacc15];
@@ -116,7 +126,7 @@ export class RemotePlayer {
       b.userData.glow.visible = false; this.group.add(b);
     }
     // (2.0) other players' socks are as short as your own (they used to reach all the way up to their hands)
-    this.legs = new LegRig({ sock: sockHex, shorts: kit.shorts, skin: SKIN_DARK, firstPerson: true });   // (0.8: floating legs like VRFS — boot + sock only, NOT joined to the body)
+    this.legs = new LegRig({ sock: sockHex, shorts: kit.shorts, skin: SKIN_DARK, firstPerson: true, natural: true });   // (2.0 natural: an instep doesn't throw their leg out sideways)   // (0.8: floating legs like VRFS — boot + sock only, NOT joined to the body)
     this.group.add(this.legs.group);
     this.tag = nameTag(look.name || 'Player', look.pid || '', kit.css || '#93c5fd', !!look.nb, look.ovr, look.bd);   // (nb: they turned their badge off; 1.0: + their overall rating)
     this.group.add(this.tag);

@@ -15,6 +15,7 @@
 // Faces +z like the AI players. Hips at (±0.1, 0.95): the legs come from legrig.js.
 // ============================================================
 import * as THREE from 'three';
+import { paintShirt } from './kitart.js';   // (2.0) nicer kits
 
 // (1.0) a bit lighter graphite grey (it was nearly black), more like a mannequin
 export const SKIN_DARK = 0x30343b;   // the mannequin's head, neck and legs
@@ -99,17 +100,9 @@ function shirtTexture(kit, name, num) {
   const g = c.getContext('2d');
   const shirt = hex(kit.shirt), trim = hex(kit.trim ?? (lum(kit.shirt) > 0.6 ? 0x1f2937 : 0xf8fafc));
   const ink = lum(kit.shirt) > 0.6 ? '#111827' : '#ffffff', edge = ink === '#ffffff' ? 'rgba(0,0,0,0.45)' : 'rgba(255,255,255,0.5)';
-  g.fillStyle = shirt; g.fillRect(0, 0, W, H);
-  // soft folds + light from above, and a fine fabric weave
-  const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(255,255,255,0.12)'); gr.addColorStop(0.55, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.16)');
-  g.fillStyle = gr; g.fillRect(0, 0, W, H);
-  for (const x of [256, 768]) {   // under where the arms would be: a little darker
-    const s = g.createLinearGradient(x - 80, 0, x + 80, 0); s.addColorStop(0, 'rgba(0,0,0,0)'); s.addColorStop(0.5, 'rgba(0,0,0,0.16)'); s.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = s; g.fillRect(x - 80, 0, 160, H);
-  }
-  g.strokeStyle = 'rgba(0,0,0,0.045)'; g.lineWidth = 1;
-  for (let x = -H; x < W; x += 5) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + H, H); g.stroke(); }
-  g.fillStyle = trim; g.fillRect(0, H - 10, W, 10);   // hem
+  // (2.0) the same nicer kit as the AI players (kitart.js): the club's pattern, side panels, collar, print,
+  // sponsor and — in your career club's kit — the club badge. (The front of the body is at x = 0 here.)
+  paintShirt(g, W, H, { ...kit, trim: kit.trim ?? (lum(kit.shirt) > 0.6 ? 0x1f2937 : 0xf8fafc) }, 0, { badgeAt: kit.badge ? [53, 150, 62] : null, sponsorY: 300, sx: 1.15 });
   // back: NAME + NUMBER (drawn a bit wider: the picture is stretched round the body)
   g.save(); g.translate(512, 0); g.scale(1.15, 1); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
   const nm = String(name || '').slice(0, 16);   // (2.0: exactly as typed — your capitals where you put them)
@@ -125,11 +118,13 @@ function shirtTexture(kit, name, num) {
   g.save(); g.translate(918, 150); g.scale(1.15, 1); g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = '900 52px sans-serif'; g.lineWidth = 5; g.strokeStyle = edge; g.strokeText(String(num), 0, 0); g.fillStyle = ink; g.fillText(String(num), 0, 0);
   g.restore();
+  if (!kit.badge) {   // (no club: the VRCM crest)
   g.save(); g.translate(106, 150); g.scale(1.15, 1);
   g.fillStyle = trim; g.beginPath(); g.moveTo(-25, -29); g.lineTo(25, -29); g.lineTo(25, 6); g.quadraticCurveTo(0, 33, 0, 33); g.quadraticCurveTo(0, 33, -25, 6); g.closePath(); g.fill();
   g.fillStyle = shirt; g.beginPath(); g.moveTo(-19, -23); g.lineTo(19, -23); g.lineTo(19, 4); g.quadraticCurveTo(0, 25, 0, 25); g.quadraticCurveTo(0, 25, -19, 4); g.closePath(); g.fill();
   g.fillStyle = trim; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 28px sans-serif'; g.fillText('V', 0, -4);
   g.restore();
+  }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 }
@@ -139,7 +134,7 @@ export function buildOnlineAvatar(kit, opts = {}) {
   const root = new THREE.Group();
   const shirtTex = shirtTexture(kit, opts.name, opts.num ?? 10);
   const shirtMat = new THREE.MeshStandardMaterial({ map: shirtTex, roughness: 0.72, envMapIntensity: 0.4 });
-  const sleeveMat = new THREE.MeshStandardMaterial({ color: kit.shirt, roughness: 0.72, envMapIntensity: 0.4, side: THREE.DoubleSide });
+  const sleeveMat = new THREE.MeshStandardMaterial({ color: kit.pattern === 'sleeves' ? (kit.second || kit.shirt) : kit.shirt, roughness: 0.72, envMapIntensity: 0.4, side: THREE.DoubleSide });
   const trimMat = new THREE.MeshStandardMaterial({ color: kit.trim ?? (lum(kit.shirt) > 0.6 ? 0x1f2937 : 0xf8fafc), roughness: 0.6 });
   const shortsMat = new THREE.MeshStandardMaterial({ color: kit.shorts, roughness: 0.66, envMapIntensity: 0.35 });
   const own = [shirtTex, shirtMat, sleeveMat, trimMat, shortsMat];

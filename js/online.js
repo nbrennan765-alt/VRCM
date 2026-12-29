@@ -21,7 +21,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { openRoom } from './net.js';
-import { RemotePlayer, ONLINE_KITS, PRACTICE_KIT } from './remote.js';
+import { RemotePlayer, ONLINE_KITS, PRACTICE_KIT, clubKit } from './remote.js';
 import { arenaGoal } from './arena.js';
 import { badgeOf, badgeFor, badgeRank } from './badges.js';
 
@@ -76,6 +76,11 @@ const KICKOFF_SECS = 3, GOAL_SECS = 3.5, HALF_SECS = 4, END_SECS = 10, WAIT_MAX 
 export function defaultRegion() {
   try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; return /^America\//.test(tz) ? 'na' : 'eu'; } catch (e) { return 'eu'; }
 }
+// (2.0) TACKLES: when someone knocks the ball off you, your boot that's still resting on it (on your screen the
+// ball is still there for a moment) must not snatch it straight back — for a short time only a real kick
+// takes it back. Before this, a ball sitting at a player's feet could never be tackled.
+const TACKLE_MS = 450, TACKLE_KICK = 6;
+function tackled(B, speed) { return !!B.lostAt && performance.now() - B.lostAt < TACKLE_MS && speed < TACKLE_KICK; }
 const CODE_LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';   // no vowels: codes never spell words
 export const makeCode = () => Array.from({ length: 4 }, () => CODE_LETTERS[Math.floor(Math.random() * CODE_LETTERS.length)]).join('');
 const r3 = (x) => Math.round(x * 1000) / 1000;
@@ -311,7 +316,7 @@ export class Online {
     const i = this.info.get(id), r = this.remotes.get(id);
     if (!i || !r) return;
     const team = this.teamOf(id);
-    r.setLook({ ...i.look, name: i.name, pid: i.pid, nb: i.nb, ovr: i.ovr, bd: i.bd }, team >= 0 ? ONLINE_KITS[team] : PRACTICE_KIT);
+    r.setLook({ ...i.look, name: i.name, pid: i.pid, nb: i.nb, ovr: i.ovr, bd: i.bd }, team >= 0 ? ONLINE_KITS[team] : (clubKit(i.look && i.look.club) || PRACTICE_KIT));   // (2.0) lobbies: their career club's kit
   }
 
   teamOf(id) { return this.gs && this.gs.teams && id in this.gs.teams ? this.gs.teams[id] : -1; }
@@ -361,6 +366,7 @@ export class Online {
   localTouch(speed = 0) {
     if (!this.active || !this.room) return;
     if (this.gs && this.gs.phase === 'kickoff') return;
+    if (this.ball.owner !== this.self && tackled(this.ball, speed)) return;   // (2.0) someone just took it off you
     if (this.ball.owner !== this.self) { this.ball.owner = this.self; this.ball.epoch++; this.ball.buf = []; }
     const prev = this.ball.lastToucher;
     if (prev && prev !== this.self && this.inPlay() && this.teamOf(prev) !== this.teamOf(this.self)) this.h.myDefend?.();   // (1.0) rating
@@ -373,6 +379,7 @@ export class Online {
     const newer = d.e > B.epoch || (d.e === B.epoch && (d.o === B.owner || d.o < B.owner));
     if (!newer) return;
     const changed = d.o !== B.owner;
+    if (changed && B.owner === this.self) B.lostAt = performance.now();   // (2.0) it was taken off you
     B.epoch = d.e; B.owner = d.o;
     if (changed && B.lastToucher === this.self && performance.now() - (this.myTouchAt || 0) < 4000 && this.inPlay() && this.teamOf(d.o) === this.teamOf(this.self)) this.h.myPass?.();   // (1.0) rating
     if (changed) B.lastToucher = d.o;
@@ -658,6 +665,7 @@ export class Online {
   // your boot / head touched someone's own ball: you move it now
   xbTouch(X, speed = 0) {
     if (!this.xbAllowed() || !this.xb.has(X.id)) return;
+    if (X.owner !== this.self && tackled(X, speed)) return;   // (2.0) someone just took it off you
     if (X.owner !== this.self) { X.owner = this.self; X.epoch++; X.buf = []; }
     X.lastToucher = this.self;
     this.sendXB(X.id, X, speed);
@@ -675,6 +683,7 @@ export class Online {
     const newer = d.e > X.epoch || (d.e === X.epoch && (d.o === X.owner || d.o < X.owner));
     if (!newer) return;
     const changed = d.o !== X.owner;
+    if (changed && X.owner === this.self) X.lostAt = performance.now();   // (2.0) it was taken off you
     X.epoch = d.e; X.owner = d.o;
     if (changed) X.lastToucher = d.o;
     if (X.fresh) { X.fresh = false; const b = X.ball; b.pos.set(d.p[0], Math.max(b.r, d.p[1]), d.p[2]); b.prevPos.copy(b.pos); b.vel.set(d.v[0], d.v[1], d.v[2]); }   // a ball we just met: start there

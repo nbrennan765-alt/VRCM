@@ -108,7 +108,8 @@ export class LegRig {
   constructor(opts = {}) {
     this.group = new THREE.Group();
     this.firstPerson = !!opts.firstPerson;
-    this.drawK = opts.drawK ?? LEG_DRAW; this.maxSock = opts.maxSock ?? LEG_MAX;   // (2.0) online players keep their full legs
+    this.drawK = opts.drawK ?? LEG_DRAW; this.maxSock = opts.maxSock ?? LEG_MAX;
+    this.natural = !!opts.natural;   // (2.0) OTHER players' floating legs: lean toward the hip when the boot is low (your own legs never do)   // (2.0) online players keep their full legs
     this.sockMat = new THREE.MeshStandardMaterial({ map: sockTexture(opts.sock ?? 0x17181c), roughness: 0.9, side: THREE.DoubleSide });
     // first person: the sock ends in a rounded, sock-coloured top (no skin knee, no see-through)
     this.capMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(opts.sock ?? 0x17181c).multiplyScalar(0.8), roughness: 0.9 });
@@ -162,7 +163,14 @@ export class LegRig {
       // (0.9) FLOATING LEGS (you, the mirror and online players): the leg is FIXED TO THE BOOT, like VRFS —
       // it always sticks straight up out of the boot (leaning back a little) and never bends toward your
       // body, wherever the boot goes. Other players (AI) still bend their shin toward the knee.
-      if (this.firstPerson) dir.copy(up);
+      if (this.firstPerson && this.natural) {
+        // (2.0) seen from outside, a turned boot (an instep) used to throw the whole sock out sideways. Near the
+        // ground their sock now leans toward their hip (the boot itself still goes exactly where they put it);
+        // up high (overhead tricks) it goes straight up the boot like before
+        t4.subVectors(hip, ankle); const hd = t4.length();
+        if (hd > 1e-4) { t4.divideScalar(hd); dir.copy(up).lerp(t4, 0.65 * (1 - smooth(ankle.y, 0.35, 0.85))).normalize(); limitAngle(up, dir, 1.15); }
+        else dir.copy(up);
+      } else if (this.firstPerson) dir.copy(up);
       else limitAngle(up, dir, 1.35);                             // the ankle can't bend impossibly far
       knee.copy(ankle).addScaledVector(dir, L2);                    // the shin never stretches
       this.shinLen[side] = L2;

@@ -19,7 +19,7 @@ import { DesktopControls } from './desktop.js';
 import { Legs } from './legs.js';
 import { arenaCollide } from './arena.js';
 import { Online, REGIONS, MODES, defaultRegion } from './online.js';
-import { RemotePlayer, ONLINE_KITS, PRACTICE_KIT } from './remote.js';
+import { RemotePlayer, ONLINE_KITS, PRACTICE_KIT, clubKit } from './remote.js';
 import { MenuMirror, inMenuMirror, MENU_MIRROR_ORDER } from './menumirror.js';
 import { Ratings } from './rating.js';
 import { sendReport, sendPending } from './reportnet.js';   // (1.0) reports reach the helper dashboard
@@ -576,7 +576,7 @@ var online = new Online({
   scene, get ball() { return ball; }, get feet() { return feet; },
   me: () => ({ name: prefs.name || 'Player', pid: prefs.owner ? OWNER_ID : (prefs.playerId || ''), nb: prefs.showBadge === false, ovr: ratings.overall(), bd: picksFor(badgeOf(prefs.owner ? OWNER_ID : prefs.playerId)) ? (prefs.badgePick || undefined) : undefined,
     look: { boot: prefs.boot, bootDesign: prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? prefs.bootDesign : null, sock: prefs.sock, hat: prefs.hat && prefs.owned.hats.includes(prefs.hat) ? prefs.hat : null,
-      bootShape: prefs.bootShape || 'classic', reach: +legReach(calib.data, 'right').toFixed(2) } }),   // (1.0) boot shape + how long your legs are
+      bootShape: prefs.bootShape || 'classic', reach: +legReach(calib.data, 'right').toFixed(2), club: career.exists && career.club ? career.club.id : null } }),   // (1.0) boot shape + how long your legs are · (2.0) your career club (its kit in lobbies)
   head: (out) => { if (fullReplay && fullReplay.active) return out.copy(FRZ.head); rig.updateMatrixWorld(true); return camera.getWorldPosition(out); },
   headQuat: (out) => (fullReplay && fullReplay.active ? out.copy(FRZ.headQ) : camera.getWorldQuaternion(out)),
   bodyYaw: () => (fullReplay && fullReplay.active ? FRZ.bodyYaw : G.bodyYaw),
@@ -673,7 +673,7 @@ function replaySource() {
     if (k && FRZ.kitFor !== k) { FRZ.kitFor = k; FRZ.kit = { name: 'You', shirt: hexNum(k.shirt), shorts: hexNum(k.shorts), trim: k.trim ? hexNum(k.trim) : undefined, css: typeof k.shirt === 'string' ? k.shirt : '#e5e7eb' }; }
     if (k) kit = FRZ.kit;
     names = [career.club ? career.club.short : 'YOU', G.match.opponent ? G.match.opponent.short : 'OPP'];
-  } else { const t = online.teamOf(online.self); kit = t >= 0 ? ONLINE_KITS[t] : PRACTICE_KIT; }
+  } else { const t = online.teamOf(online.self); kit = t >= 0 ? ONLINE_KITS[t] : (clubKit(career.exists && career.club ? career.club.id : null) || PRACTICE_KIT); }   // (2.0) lobbies: your club's kit
   const S = FRZ.src || (FRZ.src = {});   // (one object, reused every frame: no garbage)
   S.key = key; S.mapId = world.id; S.ball = ball; S.match = G.match || null; S.names = names; S.minute = G.match ? G.match.minute : 0; S.score = G.match ? G.match.score : null;
   S.me = G.watch && G.match ? null : P; S.meLook = FRZ.look; S.meKit = kit; S.remotes = online.active ? online.remotes : null; S.xb = online.xb.size ? online.xb : null;   // (2.0: you came off: you're not in the replay any more)
@@ -934,7 +934,7 @@ function buildAvatar() {
   if (!world || !world.mirror) return;
   const kit = career.exists && career.club ? homeKit(career.club) : { shirt: '#1e3a8a', shorts: '#ffffff', socks: '#1e3a8a' };
   avatar = new RemotePlayer(world.mirror.world, 'mirror');
-  avatar.setLook(myLook(), { name: 'Mirror', shirt: kit.shirt, shorts: kit.shorts, socks: kit.socks ?? kit.shirt, trim: kit.trim, css: '#ffffff' });
+  avatar.setLook(myLook(), { ...kit, name: 'Mirror', socks: kit.socks ?? kit.shirt, css: '#ffffff' });   // (2.0: the whole club kit — pattern, badge, sponsor)
   // only drawn inside the mirror, after the mirror's backdrop
   const done = new Map();
   avatar.group.traverse((o) => {
@@ -954,7 +954,7 @@ function buildMenuAvatar() {
   if (menuAvatar && menuAvatar.lookStamp === key) return;
   if (menuAvatar) { menuAvatar.dispose(); (menuAvatar.mirrorMats || []).forEach((m) => m.dispose()); menuAvatar = null; }
   menuAvatar = new RemotePlayer(menuMirror.world, 'menumirror');
-  menuAvatar.setLook(myLook(), { name: 'Mirror', shirt: kit.shirt, shorts: kit.shorts, socks: kit.socks ?? kit.shirt, trim: kit.trim, css: '#ffffff' });
+  menuAvatar.setLook(myLook(), { ...kit, name: 'Mirror', socks: kit.socks ?? kit.shirt, css: '#ffffff' });   // (2.0: the whole club kit)
   const done = new Map();
   menuAvatar.group.traverse((o) => {
     if (o.isSprite) { o.visible = false; return; }

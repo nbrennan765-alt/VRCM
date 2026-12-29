@@ -10,6 +10,11 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'NICER KITS: darker side panels with piping, proper collars (V-neck or crew), a printed pattern in the fabric, double cuffs and hems, a shirt sponsor (made-up names) and the club badge — on the AI players and online players',
+      'YOUR CLUB KIT ONLINE: in a public lobby you wear your career club\'s home kit, and everyone sees it (team matches are still Blue v Red)',
+      'TACKLES: you can now take the ball off someone when it\'s sitting at their feet (it used to snap straight back to them) — in lobbies and online matches',
+      'OTHER PLAYERS\' LEGS: when someone uses their instep, their leg doesn\'t stick out sideways any more (your own legs are the same as before)',
+      'FIX: full replays show the other online players again',
       'INVITES: AJayy and Doxyy can now invite every player to their public lobby — you get a message with a JOIN button that takes you straight there (an invite lasts 10 minutes)',
       'MORE REALISTIC PLAYERS: the AI players have real faces now (eyebrows, eyes, a nose, lips, a proper jaw and chin), hairstyles with a hairline (short, buzz cut, quiff, curly, afro, shaved), beards and stubble, more skin tones, rounded sleeves, hands and boot-shaped boots · far-away players still use the lighter model, so it stays smooth',
       'EXPERT IS HARDER: on Expert the other team is a bit better — a little quicker, sharper passing and shooting, harder tackles, faster thinking, they fall for your skills less and their keeper is sharper',

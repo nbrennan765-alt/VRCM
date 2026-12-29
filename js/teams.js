@@ -6,6 +6,7 @@
 // and simulated results).
 // ============================================================
 import * as THREE from 'three';
+import { sponsorFor } from './kitart.js';   // (2.0)
 import { EUROPE_CLUBS } from './europe.js';
 
 const PREM = [
@@ -156,7 +157,7 @@ export function awayKit(home, away) {
     const shirt = away.alt, h = kh(away.id + 'away');
     const second = contrast(shirt, away.c1, away.c2);
     return { shirt, shorts: away.c1 === '#ffffff' ? '#111111' : away.c1, socks: shirt, trim: second, second,
-      pattern: AWAY_PATTERNS[h % AWAY_PATTERNS.length], badge: badgeCanvas(away, 128) };
+      pattern: AWAY_PATTERNS[h % AWAY_PATTERNS.length], badge: badgeCanvas(away, 128), sponsor: sponsorFor(away.id), collar: (h >> 3) & 1 ? 'v' : 'crew' };
   }
   return homeKit(away);
 }
@@ -165,7 +166,7 @@ export function homeKit(home) {
   const shorts = home.c2 === '#ffffff' && home.c1 !== '#ffffff' ? '#ffffff' : home.c2;
   const second = contrast(shirt, home.c2, home.alt);
   return { shirt, shorts, socks: (h >> 5) & 1 ? shorts : shirt, trim: second, second,
-    pattern: home.kit || HOME_PATTERNS[(h >> 9) % HOME_PATTERNS.length], badge: badgeCanvas(home, 128) };
+    pattern: home.kit || HOME_PATTERNS[(h >> 9) % HOME_PATTERNS.length], badge: badgeCanvas(home, 128), sponsor: sponsorFor(home.id), collar: (h >> 2) & 1 ? 'v' : 'crew' };   // (2.0) + a made-up sponsor and a collar style
 }
 
 // ---------- original badge drawing ----------

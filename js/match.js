@@ -11,6 +11,7 @@
 // full time. (No offside or fouls yet.)
 // ============================================================
 import { buildManager, buildDugout } from './managers.js';
+import { paintShirt, paintSleeve } from './kitart.js';   // (2.0) nicer kits
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Referees } from './referee.js';
@@ -399,31 +400,9 @@ function canvasMap(c, wrap) {
 }
 const cloth = (map, extra = {}) => new THREE.MeshStandardMaterial({ map, color: 0xffffff, roughness: 0.62, envMapIntensity: 0.4, ...extra });
 // the shirt body, unrolled: x = round the body (256 = front, 0/512 = back), y = top → bottom
-function shirtCanvas(kit) {
+function shirtCanvas(kit) {   // (2.0) drawn by kitart.js: pattern, side panels + piping, collar, tonal print, sponsor, badge
   const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
-  const g = c.getContext('2d'), base = css(kit.shirt), two = css(kit.second || kit.shirt), trim = css(kit.trim || inkFor(kit.shirt));
-  g.fillStyle = base; g.fillRect(0, 0, W, H);
-  g.fillStyle = two;
-  switch (kit.pattern) {
-    case 'stripes': for (let x = 0; x < W; x += 64) g.fillRect(x + 22, 0, 32, H); break;                 // bold vertical stripes
-    case 'pin': g.globalAlpha = 0.55; for (let x = 4; x < W; x += 18) g.fillRect(x, 0, 3, H); g.globalAlpha = 1; break;
-    case 'hoops': for (let y = 34; y < H; y += 56) g.fillRect(0, y, W, 28); break;
-    case 'halves': g.fillRect(256, 0, 256, H); break;
-    case 'band': g.fillRect(0, 70, W, 40); break;                                                          // chest band
-    case 'yoke': g.fillRect(0, 0, W, 52); break;                                                           // contrast shoulders
-    case 'sash': for (const cx of [256, 0, 512]) {                                                         // diagonal sash, front and back
-      g.beginPath(); g.moveTo(cx - 70, 0); g.lineTo(cx - 20, 0); g.lineTo(cx + 92, H); g.lineTo(cx + 42, H); g.closePath(); g.fill(); } break;
-  }
-  // collar + hem trim and side piping
-  g.fillStyle = trim; g.fillRect(0, 0, W, 7); g.fillRect(0, H - 6, W, 6);
-  g.globalAlpha = 0.85; g.fillRect(125, 0, 6, H); g.fillRect(381, 0, 6, H); g.globalAlpha = 1;
-  // fabric: soft light from above + fine mesh lines
-  const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(255,255,255,0.10)'); gr.addColorStop(0.55, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.14)');
-  g.fillStyle = gr; g.fillRect(0, 0, W, H);
-  g.strokeStyle = 'rgba(0,0,0,0.05)'; g.lineWidth = 1;
-  for (let x = -H; x < W; x += 6) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + H, H); g.stroke(); }
-  // the club badge on the left chest (the number goes on the right)
-  if (kit.badge) g.drawImage(kit.badge, 282, 44, 36, 36);
+  paintShirt(c.getContext('2d'), W, H, kit, 256, { badgeAt: [44, 62, 36], sponsorY: 104 });
   return c;
 }
 function stripCanvas(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); return c; }
@@ -442,15 +421,14 @@ export function kitMats(kit) {
   return {
     shirt: cloth(canvasMap(shirtCanvas(kit), true)),
     shoulders: new THREE.MeshStandardMaterial({ color: kit.pattern === 'yoke' ? (kit.second || kit.shirt) : kit.shirt, roughness: 0.62, envMapIntensity: 0.4 }),
-    sleeve: cloth(canvasMap(stripCanvas(64, 64, (g, w, h) => {
-      g.fillStyle = css(sleeveCol); g.fillRect(0, 0, w, h);
-      g.fillStyle = css(trim); g.fillRect(0, h - 9, w, 9);                                 // cuffs
-    }))),
+    sleeve: cloth(canvasMap(stripCanvas(64, 64, (g, w, h) => paintSleeve(g, w, h, sleeveCol, trim)))),   // (2.0) double cuff
     shorts: cloth(canvasMap(stripCanvas(128, 64, (g, w, h) => {
       g.fillStyle = css(kit.shorts); g.fillRect(0, 0, w, h);
       const st = css(dist2(kit.shorts, trim) > 0.25 ? trim : kit.shirt);
       g.fillStyle = st; g.fillRect(w * 0.25 - 4, 0, 8, h); g.fillRect(w * 0.75 - 4, 0, 8, h);   // side stripes
       g.fillRect(0, 0, w, 4);                                                               // waistband
+      g.fillStyle = 'rgba(0,0,0,0.14)'; g.fillRect(0, h - 5, w, 5);                         // (2.0) a hem at the bottom of the legs
+      const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,0.08)'); gr.addColorStop(1, 'rgba(0,0,0,0.12)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
     }), true)),
     sock: sockMaterial(sockCol, trim),
     sockTop: new THREE.MeshStandardMaterial({ color: trim, roughness: 0.8, envMapIntensity: 0.3 }),
