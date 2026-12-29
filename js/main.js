@@ -2236,7 +2236,7 @@ function hurtYou(inj) {
   const serious = inj.days >= SERIOUS_DAYS;
   G.hurt = { inj, serious, step: serious ? 'off' : 'ask' };
   flash(`OUCH! ${inj.name.toUpperCase()}`, '#f87171', 3);
-  world.screen.show('INJURY', `${(prefs.name || 'YOU').toUpperCase().slice(0, 12)} IS HURT`); G.screenHoldT = 5;
+  world.screen.show('INJURY', `${(prefs.name || 'You').slice(0, 16)} IS HURT`); G.screenHoldT = 5;
   sound.whistle(false);
   if (gloves.held) gloves.release(ball);
   openMenu('hurt');   // the match waits for your answer

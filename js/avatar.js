@@ -112,7 +112,7 @@ function shirtTexture(kit, name, num) {
   g.fillStyle = trim; g.fillRect(0, H - 10, W, 10);   // hem
   // back: NAME + NUMBER (drawn a bit wider: the picture is stretched round the body)
   g.save(); g.translate(512, 0); g.scale(1.15, 1); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-  const nm = String(name || '').toUpperCase().slice(0, 14);
+  const nm = String(name || '').slice(0, 16);   // (2.0: exactly as typed — your capitals where you put them)
   if (nm) {
     let fs = 44; g.font = `900 ${fs}px sans-serif`;
     while (g.measureText(nm).width > 200 && fs > 22) { fs -= 2; g.font = `900 ${fs}px sans-serif`; }

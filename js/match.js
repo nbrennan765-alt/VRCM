@@ -73,7 +73,9 @@ export const DIFFICULTY = {
     name: 'Expert', desc: 'Sharp, quick AI that punishes mistakes (the hardest)',
     // (0.9) gk: sharper keepers — react sooner, dive further, narrow the angle, and a ball that reaches
     // their hands cleanly is usually saved (corners and hard, high shots still beat them)
-    theirs: { speed: 1.05, error: 0.78, shoot: 1.12, tackle: 1.15, save: 0.1, think: -0.08, shift: 2, feint: 0.5, gk: { react: 0.8, reach: 0.2 } },
+    // (2.0) a bit better again: a little quicker, more accurate passing and shooting, harder tackling,
+    // they think faster, fall for your skills less, and their keeper is a touch sharper
+    theirs: { speed: 1.09, error: 0.68, shoot: 1.2, tackle: 1.22, save: 0.13, think: -0.12, shift: 4, feint: 0.42, gk: { react: 0.76, reach: 0.24 } },
     mine: { speed: 1, error: 1, shoot: 1, tackle: 1, save: 0.05, think: 0, gk: { react: 0.85, reach: 0.15 } },
   },
 };
@@ -157,6 +159,141 @@ function limb(len, rTop, rMid, rBot, midAt = 0.35, top = 0.006, segs = 14, lo = 
   return new THREE.LatheGeometry(pts, segs);
 }
 const down = (geo, len) => { geo.translate(0, -len / 2, 0); return geo; };
+// ---------- (2.0) MORE REALISTIC HEADS ----------
+// A sculpted head (a jaw that narrows to the chin, cheekbones, a brow ridge, eye sockets, a fuller back of the
+// skull) with a painted face (brows, eyelids, nose shading, lips — multiplied by the skin colour, so one picture
+// works for every skin tone), real hairstyles with a hairline (buzz, short, quiff, curly top, afro, shaved) and
+// beards on some players. Still ONE mesh per player (it's all baked like before), and the far-away version is lighter.
+const HEAD_R = 0.112;
+const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+// a point on the unit sphere → the sculpted head's surface (still roughly unit size)
+function sculpt(x, y, z) {
+  if (y < 0) { const k = Math.pow(-y, 1.55); x *= 1 - 0.3 * k; z *= 1 - (z < 0 ? 0.2 : 0.06) * k; }   // the jaw narrows toward the chin
+  if (z > 0) z += 0.07 * Math.exp(-((y + 0.78) ** 2) / 0.02) * Math.exp(-(x * x) / 0.08);           // the chin
+  if (z < 0 && y > -0.35) z *= 1.06;                                                                 // a fuller back of the skull
+  if (z > 0.4) {
+    z += 0.045 * Math.exp(-((y - 0.32) ** 2) / 0.006) * Math.exp(-(x * x) / 0.3);                   // brow ridge
+    for (const ex of [-0.34, 0.34]) z -= 0.05 * Math.exp(-(((x - ex) ** 2) + ((y - 0.15) ** 2) * 1.6) / 0.012);   // eye sockets
+    x *= 1 + 0.05 * Math.exp(-((y + 0.05) ** 2) / 0.02) * sm(0.45, 0.8, Math.abs(x));               // cheekbones
+  }
+  return [x, y, z];
+}
+function headGeo(ws, hs) {
+  const g = new THREE.SphereGeometry(HEAD_R, ws, hs), p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = sculpt(p.getX(i) / HEAD_R, p.getY(i) / HEAD_R, p.getZ(i) / HEAD_R);
+    p.setXYZ(i, x * HEAD_R, y * HEAD_R, z * HEAD_R);
+    // the face picture is projected straight onto the front (the back of the head is plain skin)
+    if (z > -0.15) uv.setXY(i, 0.5 + x * 0.5, 0.5 + y * 0.5); else uv.setXY(i, 0.03, 0.5);
+  }
+  g.computeVertexNormals(); return g;
+}
+// hair: a cap that follows the head, from the crown down to a hairline (low at the back, higher at the front)
+// thick(phi, theta): how thick the hair is there (phi = round the head, 0 = front; theta = down from the top)
+function capGeo(top, bottom, thick, np, nt) {
+  const pos = [], idx = [];
+  for (let i = 0; i <= nt; i++) for (let j = 0; j <= np; j++) {
+    const phi = -Math.PI + (j / np) * Math.PI * 2, f = i / nt;
+    const th = top(phi) + (bottom(phi) - top(phi)) * f;
+    const dx = Math.sin(th) * Math.sin(phi), dy = Math.cos(th), dz = Math.sin(th) * Math.cos(phi);
+    const [x, y, z] = sculpt(dx, dy, dz), r = HEAD_R * (1 + thick(phi, th, f) / HEAD_R);
+    pos.push(x * r, y * r, z * r);
+  }
+  for (let i = 0; i < nt; i++) for (let j = 0; j < np; j++) { const a = i * (np + 1) + j, b = a + np + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  const uvs = []; for (let i = 0; i <= nt; i++) for (let j = 0; j <= np; j++) uvs.push(j / np, 1 - i / nt);   // (strands run down the head)
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+const hairLine = (phi) => { const b = (1 - Math.cos(phi)) / 2; return 1.0 + 1.02 * Math.pow(b, 0.85) + 0.12 * Math.sin(b * Math.PI); };   // forehead → temples → nape
+const hairEdge = (f) => 0.35 + 0.65 * (1 - sm(0.82, 1, f));   // the hair thins out at the hairline (no hard step)
+const HAIR_STYLES = {
+  buzz: (lo) => capGeo(() => 0, hairLine, (p, t, f) => 0.0022 * hairEdge(f), lo ? 10 : 30, lo ? 4 : 10),
+  short: (lo) => capGeo(() => 0, hairLine, (p, t, f) => (0.006 + 0.007 * Math.cos(t) ** 2) * hairEdge(f), lo ? 10 : 30, lo ? 4 : 10),
+  quiff: (lo) => capGeo(() => 0, hairLine, (p, t, f) => (0.005 + 0.012 * (0.5 + 0.5 * Math.cos(p)) * Math.sin(Math.min(Math.PI, t * 2.6)) + 0.006 * Math.cos(t) ** 2) * hairEdge(f), lo ? 10 : 30, lo ? 4 : 12),   // more on top, swept up at the front
+  curly: (lo) => capGeo(() => 0, hairLine, (p, t, f) => (0.003 + 0.03 * Math.max(0, Math.cos(t * 1.25)) ** 1.5 + 0.003 * Math.sin(p * 9) * Math.sin(t * 7)) * hairEdge(f), lo ? 10 : 32, lo ? 4 : 12),
+  afro: (lo) => capGeo(() => 0, (p) => hairLine(p) + 0.05, (p, t, f) => (0.038 * Math.max(0.25, Math.cos(t * 0.75)) + 0.004 * Math.sin(p * 11) * Math.sin(t * 9)) * hairEdge(f), lo ? 12 : 32, lo ? 5 : 14),
+};
+// a beard round the jaw and chin, up to the sideburns (and a moustache)
+const BEARD = (lo) => {
+  const top = (phi) => { const a = Math.abs(phi); return a > 1.75 ? Math.PI : 1.55 + 0.42 * (1 - sm(0.2, 1.5, a)); };   // under the mouth at the front, up to the ears at the sides
+  return capGeo(top, (phi) => (Math.abs(phi) > 1.75 ? Math.PI : 2.75), (p, t, f) => (Math.abs(p) > 1.75 ? 0 : 0.0045 * (1 - sm(0.85, 1, f)) * (1 - sm(1.45, 1.75, Math.abs(p)))), lo ? 10 : 26, lo ? 3 : 7);
+};
+// a sleeve: open at the elbow, straight, then a rounded dome over the shoulder (the cuff is painted at the open end)
+function sleeveGeo(segs, dome) {
+  const pts = [new THREE.Vector2(0.066, -0.22), new THREE.Vector2(0.069, -0.15), new THREE.Vector2(0.072, -0.06), new THREE.Vector2(0.073, 0)];
+  for (let i = 1; i <= dome; i++) { const a = (i / dome) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-4, 0.073 * Math.cos(a)), 0.028 * Math.sin(a))); }
+  const g = new THREE.LatheGeometry(pts, segs), p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) uv.setY(i, (p.getY(i) + 0.22) / 0.248);   // (so the cuff stripe stays a thin band at the end)
+  return g;
+}
+const MOUSTACHE = (() => { const g = new THREE.CapsuleGeometry(0.006, 0.03, 3, 6); g.rotateZ(Math.PI / 2); g.scale(1, 0.8, 0.6); return g; })();
+// the painted face: white = skin (it's multiplied by the skin colour), darker = brows, lids, nose, lips
+function faceCanvas(stubble) {
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
+  const X = (x) => (0.5 + x * 0.5) * S, Y = (y) => (0.5 - y * 0.5) * S;   // head coords (unit) → picture
+  const blob = (x, y, rx, ry, col) => { g.save(); g.translate(X(x), Y(y)); g.scale(rx * S / 2, ry * S / 2); const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill(); g.restore(); };
+  // soft shape: sockets, under the cheekbones, under the jaw, the sides of the nose
+  for (const s of [-1, 1]) { blob(s * 0.34, 0.15, 0.2, 0.14, 'rgba(70,40,30,0.22)'); blob(s * 0.48, -0.32, 0.22, 0.2, 'rgba(70,40,30,0.12)'); blob(s * 0.07, -0.05, 0.06, 0.2, 'rgba(70,40,30,0.18)'); }
+  blob(0, -0.86, 0.5, 0.18, 'rgba(60,35,25,0.18)');
+  if (stubble) {   // stubble: lots of fine dark dots over the jaw, chin and upper lip
+    let seed = 3; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 2600; i++) {
+      const x = (r() - 0.5) * 1.4, y = -0.25 - r() * 0.7;
+      if ((x * x) / 0.5 + ((y + 0.6) ** 2) / 0.2 > 1.2 && y < -0.35) continue;
+      if (Math.abs(x) < 0.2 && y > -0.62 && y < -0.48) continue;   // (not on the lips)
+      g.fillStyle = `rgba(30,20,15,${0.18 + r() * 0.22})`; g.fillRect(X(x), Y(y), 1.6, 1.6);
+    }
+  }
+  // eyebrows
+  g.lineCap = 'round';
+  for (const s of [-1, 1]) {
+    g.strokeStyle = 'rgba(38,24,16,0.92)'; g.lineWidth = 6.5;
+    g.beginPath(); g.moveTo(X(s * 0.2), Y(0.38)); g.quadraticCurveTo(X(s * 0.36), Y(0.46), X(s * 0.52), Y(0.39)); g.stroke();
+    // upper eyelid line + lashes, and a soft lower lid
+    g.strokeStyle = 'rgba(30,18,12,0.85)'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(X(s * 0.23), Y(0.17)); g.quadraticCurveTo(X(s * 0.34), Y(0.24), X(s * 0.46), Y(0.17)); g.stroke();
+    g.strokeStyle = 'rgba(60,35,25,0.35)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(X(s * 0.25), Y(0.1)); g.quadraticCurveTo(X(s * 0.34), Y(0.07), X(s * 0.44), Y(0.1)); g.stroke();
+  }
+  // nose: nostrils + the tip's shadow
+  for (const s of [-1, 1]) blob(s * 0.07, -0.27, 0.04, 0.025, 'rgba(40,20,15,0.75)');
+  blob(0, -0.32, 0.12, 0.04, 'rgba(70,40,30,0.25)');
+  // lips: a darker, redder mouth with a line between
+  g.fillStyle = 'rgba(190,105,100,0.55)';
+  g.beginPath(); g.moveTo(X(-0.21), Y(-0.53)); g.quadraticCurveTo(X(-0.08), Y(-0.45), X(0), Y(-0.48)); g.quadraticCurveTo(X(0.08), Y(-0.45), X(0.21), Y(-0.53)); g.quadraticCurveTo(X(0), Y(-0.55), X(-0.21), Y(-0.53)); g.fill();
+  g.fillStyle = 'rgba(200,120,115,0.45)';
+  g.beginPath(); g.moveTo(X(-0.19), Y(-0.54)); g.quadraticCurveTo(X(0), Y(-0.66), X(0.19), Y(-0.54)); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(70,30,28,0.8)'; g.lineWidth = 2.2;
+  g.beginPath(); g.moveTo(X(-0.21), Y(-0.535)); g.quadraticCurveTo(X(0), Y(-0.56), X(0.21), Y(-0.535)); g.stroke();
+  blob(0, -0.72, 0.14, 0.05, 'rgba(70,40,30,0.18)');   // the dip under the lip
+  return c;
+}
+// hair strands: fine light and dark streaks (multiplied by the hair colour)
+const HAIR_TEX = (() => {
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, S, S);
+  let seed = 11; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 420; i++) {
+    const x = r() * S, w = 0.6 + r() * 1.4, light = r() < 0.45;
+    g.strokeStyle = light ? `rgba(255,255,255,${0.25 + r() * 0.4})` : `rgba(0,0,0,${0.2 + r() * 0.35})`; g.lineWidth = w;
+    g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + (r() - 0.5) * 8, S * 0.35, x + (r() - 0.5) * 8, S * 0.7, x + (r() - 0.5) * 6, S); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const hairMats = new Map();
+function hairMat(base) {
+  if (!hairMats.has(base)) hairMats.set(base, new THREE.MeshStandardMaterial({ color: base.color.clone().multiplyScalar(1.12), map: HAIR_TEX, roughness: 0.9 }));
+  return hairMats.get(base);
+}
+const FACE_TEX = [false, true].map((st) => { const t = new THREE.CanvasTexture(faceCanvas(st)); t.colorSpace = THREE.SRGBColorSpace; return t; });
+const faceMats = new Map();   // skin material + face → the head's material (shared)
+function faceMat(skin, stubble) {
+  const k = skin.uuid + (stubble ? 's' : '');
+  if (!faceMats.has(k)) faceMats.set(k, new THREE.MeshStandardMaterial({ color: skin.color, map: FACE_TEX[stubble ? 1 : 0], roughness: 0.6 }));
+  return faceMats.get(k);
+}
 const GEO = {
   // VRFS-style footballer: slim athletic body, baggy kit, chunky boots and hands, a face
   chest: (() => { const g = new THREE.CylinderGeometry(0.215, 0.17, 0.52, 20, 4); // roomy shirt, wide shoulders
@@ -171,29 +308,36 @@ const GEO = {
   shin: limb(0.4, 0.056, 0.066, 0.046, 0.3, 0.004),                              // socks pulled up to the knee (0.8: calf shape)
   sockTop: down(new THREE.CylinderGeometry(0.068, 0.066, 0.05, 14), 0.05),
   sockStripe: down(new THREE.CylinderGeometry(0.0665, 0.065, 0.022, 14), 0.022),
-  boot: (() => { const g = cap(0.056, 0.2, 12); g.rotateX(Math.PI / 2); g.scale(1, 0.72, 1); g.translate(0, -0.035, 0.07); return g; })(), // chunky boot
+  boot: (() => { const g = cap(0.056, 0.2, 12); g.rotateX(Math.PI / 2); g.scale(1, 0.72, 1);   // (2.0) a boot shape: a low, pointed toe and a higher heel
+    const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), y = p.getY(i), t = sm(-0.02, 0.15, z);
+      p.setXYZ(i, p.getX(i) * (1 - 0.18 * t), y < 0 ? y : y * (1 - 0.45 * t) + 0.01 * (1 - t), z); }
+    g.computeVertexNormals(); g.translate(0, -0.035, 0.07); return g; })(),
   sole: (() => { const g = new THREE.BoxGeometry(0.1, 0.018, 0.29); g.translate(0, -0.07, 0.07); return g; })(),
   bootStripe: (() => { const g = new THREE.BoxGeometry(0.114, 0.012, 0.12); g.translate(0, -0.03, 0.04); return g; })(),
-  upperArm: limb(0.31, 0.05, 0.053, 0.04, 0.4, 0.005),
-  sleeve: down(new THREE.CylinderGeometry(0.08, 0.072, 0.22, 14), 0.22),       // loose sleeves to the elbow
+  upperArm: limb(0.31, 0.053, 0.058, 0.042, 0.4, 0.005),
+  sleeve: sleeveGeo(14, 6),   // (2.0) loose sleeves to the elbow, with a rounded shoulder (no flat top) and open at the end
   foreArm: limb(0.296, 0.044, 0.046, 0.032, 0.25, 0.008),
-  hand: new THREE.SphereGeometry(0.052, 12, 10),
+  hand: (() => { const g = new THREE.SphereGeometry(0.052, 12, 10); g.scale(0.72, 1.2, 0.5); return g; })(),   // (2.0) a flatter hand
   glove: new THREE.SphereGeometry(0.078, 12, 10),
   neck: new THREE.CylinderGeometry(0.05, 0.058, 0.1, 12),
-  head: new THREE.SphereGeometry(0.112, 24, 16),
+  head: headGeo(28, 20),                                                     // (2.0) sculpted, with a painted face
   hair: new THREE.SphereGeometry(0.117, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
-  ear: new THREE.SphereGeometry(0.023, 8, 6),
-  eye: new THREE.SphereGeometry(0.016, 10, 8),
-  pupil: new THREE.SphereGeometry(0.009, 8, 6),
+  hairs: Object.fromEntries(Object.entries(HAIR_STYLES).map(([k, f]) => [k, f(false)])),
+  beard: BEARD(false), moustache: MOUSTACHE,
+  ear: (() => { const g = new THREE.SphereGeometry(0.026, 10, 8); g.scale(0.38, 1, 0.72); return g; })(),   // (2.0) flat, ear-shaped
+  eye: new THREE.SphereGeometry(0.0125, 10, 8),
+  pupil: new THREE.SphereGeometry(0.0062, 8, 6),
   brow: new THREE.BoxGeometry(0.036, 0.008, 0.01),
-  nose: new THREE.SphereGeometry(0.014, 8, 6),
+  nose: (() => { const g = new THREE.SphereGeometry(0.016, 12, 10); g.scale(0.62, 1.45, 0.85);   // (2.0) a smooth nose: a ridge down to a rounded tip
+    const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setZ(i, p.getZ(i) + 0.008 * Math.max(0, -y / 0.023) - 0.004 * Math.max(0, y / 0.023)); }
+    g.computeVertexNormals(); return g; })(),
   numPlate: new THREE.PlaneGeometry(0.24, 0.24),
   numFront: new THREE.PlaneGeometry(0.08, 0.08),
 };
 // (2.0) FAR-AWAY PLAYERS: the same shapes with fewer triangles (a player ~22 m+ away uses these). Same size, same
 // joints, same kit — from that far it looks the same, and a full match draws about a third of the triangles.
 // Tiny face details (eyes, brows, nose, ears) are left off: they're a few pixels at that distance.
-const LO_SKIP = new Set([GEO.vneck, GEO.ear, GEO.eye, GEO.pupil, GEO.brow, GEO.nose]);
+const LO_SKIP = new Set([GEO.vneck, GEO.ear, GEO.eye, GEO.pupil, GEO.brow, GEO.nose, GEO.moustache]);
 const GEO_LO = new Map([
   [GEO.chest, (() => { const g = new THREE.CylinderGeometry(0.215, 0.17, 0.52, 10, 2);
     const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i), x = p.getX(i), z = p.getZ(i);
@@ -206,19 +350,31 @@ const GEO_LO = new Map([
   [GEO.shin, limb(0.4, 0.056, 0.066, 0.046, 0.3, 0.004, 7, true)],
   [GEO.sockTop, down(new THREE.CylinderGeometry(0.068, 0.066, 0.05, 7), 0.05)],
   [GEO.boot, (() => { const g = new THREE.CapsuleGeometry(0.056, 0.2, 2, 6); g.rotateX(Math.PI / 2); g.scale(1, 0.72, 1); g.translate(0, -0.035, 0.07); return g; })()],
-  [GEO.upperArm, limb(0.31, 0.05, 0.053, 0.04, 0.4, 0.005, 6, true)],
-  [GEO.sleeve, down(new THREE.CylinderGeometry(0.08, 0.072, 0.22, 7), 0.22)],
+  [GEO.upperArm, limb(0.31, 0.053, 0.058, 0.042, 0.4, 0.005, 6, true)],
+  [GEO.sleeve, sleeveGeo(7, 3)],
   [GEO.foreArm, limb(0.296, 0.044, 0.046, 0.032, 0.25, 0.008, 6, true)],
   [GEO.hand, new THREE.SphereGeometry(0.052, 6, 4)],
   [GEO.glove, new THREE.SphereGeometry(0.078, 6, 4)],
   [GEO.neck, new THREE.CylinderGeometry(0.05, 0.058, 0.1, 6)],
-  [GEO.head, new THREE.SphereGeometry(0.112, 12, 8)],
+  [GEO.head, headGeo(12, 9)],
+  ...Object.keys(HAIR_STYLES).map((k) => [GEO.hairs[k], HAIR_STYLES[k](true)]),
+  [GEO.beard, BEARD(true)],
   [GEO.hair, new THREE.SphereGeometry(0.117, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55)],
 ]);
 export const LOD_FAR = 24, LOD_NEAR = 20;   // swap to the far version beyond 24 m, back to full detail inside 20 m
 // realistic shading: soft sheen on skin, fabric-like kits (lit by the stadium + reflections)
-export const SKINS = [0x8d5524, 0xc68642, 0xe0ac69, 0xf1c27d, 0x5c3a21, 0xffdbac].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.62, envMapIntensity: 0.5 }));
-export const HAIRS = [0x111111, 0x2b1a0e, 0x5a3a1a, 0x1a1a1a, 0xb8860b].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, envMapIntensity: 0.3 }));
+// (2.0) more natural skin tones (deep to light) and hair colours
+export const SKINS = [0x3d2418, 0x5c3a21, 0x7a4a2c, 0x8d5524, 0xa86b42, 0xc68642, 0xd29a6c, 0xdfab82, 0xe6b894, 0xebc2a0].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.58, envMapIntensity: 0.5 }));
+export const HAIRS = [0x0d0a08, 0x1a120c, 0x2e1d12, 0x4a2f1b, 0x6e4a2c, 0xa8834f, 0xc9a65f, 0x7e3415].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.88, envMapIntensity: 0.25 }));
+// darker skin → mostly black / dark brown hair; lighter skin → any colour (blond and ginger only on light skin)
+const hairFor = (si) => HAIRS[si < 4 ? Math.floor(Math.random() * 2) : si < 6 ? Math.floor(Math.random() * 4) : Math.floor(Math.random() * HAIRS.length)];
+const STYLE_ODDS = [['short', 30], ['buzz', 22], ['quiff', 16], ['curly', 14], ['afro', 6], ['shaved', 6]];
+function pickStyle(si) {
+  const list = STYLE_ODDS.map(([k, w]) => [k, k === 'afro' || k === 'curly' ? (si < 5 ? w * 2.2 : w * 0.5) : w]);
+  let r = Math.random() * list.reduce((a, x) => a + x[1], 0);
+  for (const [k, w] of list) { if ((r -= w) <= 0) return k; }
+  return 'short';
+}
 const SKIN = SKINS[0];
 const WHITE = new THREE.MeshStandardMaterial({ color: 0xf3f4f6, roughness: 0.8, envMapIntensity: 0.4 });
 const SOLE = new THREE.MeshLambertMaterial({ color: 0x111111 });
@@ -334,7 +490,8 @@ const SPRINT_MAX = 10;   // seconds an AI player can run flat out before he has 
 // opts (used for YOUR avatar in the mirror): { skin, hair, boot (hex), sock (hex), hat (Object3D) }
 export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
   const root = new THREE.Group();
-  const skin = opts.skin || SKINS[Math.floor(Math.random() * SKINS.length)];
+  const si = opts.skin ? Math.max(0, SKINS.indexOf(opts.skin)) : Math.floor(Math.random() * SKINS.length);
+  const skin = opts.skin || SKINS[si];
   // (0.8) every part goes in `parts`; at the end they're baked into ONE skinned mesh (see bakePlayer)
   const parts = [], torso = new THREE.Bone(); root.add(torso);
   const add = (parent, geo, mat, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); parent.add(o); parts.push(o); return o; };
@@ -346,19 +503,23 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
   add(root, GEO.shorts, m.shorts, 0, 0.98, 0);
   add(root, GEO.neck, skin, 0, 1.63, 0);
   const head = new THREE.Bone(); head.position.y = 1.77; root.add(head);
-  add(head, GEO.head, skin).scale.set(0.93, 1.07, 1);
+  // (2.0) a sculpted head with a painted face, a hairstyle, and a beard / stubble on some players
+  const HS = [0.93, 1.07, 1];   // (the head is a bit narrower and taller than round)
+  const hairCol = hairMat(opts.hair || hairFor(si)), facial = Math.random();
+  const stubble = !opts.noBeard && facial > 0.55 && facial < 0.8, beard = !opts.noBeard && facial >= 0.8;
+  add(head, GEO.head, faceMat(skin, stubble || beard)).scale.set(...HS);
   if (!opts.hat) {
-    const hair = add(head, GEO.hair, opts.hair || HAIRS[Math.floor(Math.random() * HAIRS.length)], 0, 0.012, -0.008);
-    hair.scale.set(0.97, 1.02, 1.03); hair.rotation.x = -0.25;
+    const style = opts.hairStyle || pickStyle(si);
+    if (style !== 'shaved') add(head, GEO.hairs[style], hairCol).scale.set(...HS);
   } else { opts.hat.position.set(0, 0.075, -0.005); opts.hat.scale.setScalar(1.15); head.add(opts.hat); }
-  add(head, GEO.ear, skin, -0.1, 0, 0); add(head, GEO.ear, skin, 0.1, 0, 0);
-  // face: eyes, brows, nose (looks the right way: +z)
-  for (const ex of [-0.038, 0.038]) {
-    add(head, GEO.eye, EYE_W, ex, 0.018, 0.095).scale.set(1, 0.8, 0.6);
-    add(head, GEO.pupil, EYE_P, ex, 0.018, 0.106);
-    add(head, GEO.brow, BROW, ex, 0.048, 0.1).rotation.z = ex > 0 ? -0.12 : 0.12;
+  if (beard) { add(head, GEO.beard, hairCol).scale.set(...HS); add(head, GEO.moustache, hairCol, 0, -0.045, 0.106); }
+  for (const s of [-1, 1]) add(head, GEO.ear, skin, s * 0.1, 0.004, -0.008).rotation.y = s * 0.35;
+  // eyes: set into the sockets (the brows, lids and lips are painted on the face)
+  for (const ex of [-0.0355, 0.0355]) {
+    add(head, GEO.eye, EYE_W, ex, 0.017, 0.093).scale.set(1.25, 0.7, 0.55);
+    add(head, GEO.pupil, EYE_P, ex, 0.017, 0.0995).scale.set(1, 1, 0.5);
   }
-  add(head, GEO.nose, skin, 0, -0.008, 0.112).scale.set(0.9, 1.2, 0.9);
+  add(head, GEO.nose, skin, 0, -0.01, 0.1);
   // shirt numbers: big on the back, small on the front
   if (!opts.noNumber) {   // (referees have no numbers)
     const numTex = numberTex(opts.num ?? NUMBERS[slot] ?? slot + 1, m.ink, m.edge || 'rgba(0,0,0,0)');   // (opts.num: a sub's own number)
@@ -450,6 +611,7 @@ function bakePlayer(root, parts, torso, bones) {
   root.updateMatrixWorld(true);
   const maps = [];
   for (const p of parts) { const t = p.material.map; if (t && t.image && !maps.includes(t)) maps.push(t); }
+  maps.sort((a, b) => b.image.width * b.image.height - a.image.width * a.image.height);   // (2.0) the shirt, then the face, get the big slots
   const A = atlasFor(maps), geos = [], geosLo = [];
   for (const p of parts) {
     const bone = p.parent === root ? torso : p.parent, bi = bones.indexOf(bone);

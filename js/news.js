@@ -10,6 +10,9 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'MORE REALISTIC PLAYERS: the AI players have real faces now (eyebrows, eyes, a nose, lips, a proper jaw and chin), hairstyles with a hairline (short, buzz cut, quiff, curly, afro, shaved), beards and stubble, more skin tones, rounded sleeves, hands and boot-shaped boots · far-away players still use the lighter model, so it stays smooth',
+      'EXPERT IS HARDER: on Expert the other team is a bit better — a little quicker, sharper passing and shooting, harder tackles, faster thinking, they fall for your skills less and their keeper is sharper',
+      'YOUR NAME: shows exactly how you type it everywhere (capitals wherever you want, like AJayy.) · a full stop can go at the end · Caps Lock (tap ⇧ twice) is easier to hit',
       'EDGE BOOTS in the Store: the new Edge shape (laceless, knit collar, piped top, bands round the front) in 6 colours — Frost, Volt, Pink, Ocean, Ember and Royal · 1200–1500 coins · the shape only comes with these boots',
       'CRIMSON EDGE: a special boot only AJayy and Doxyy have — black and laceless with a red knit collar, red bands round the front and a red-piped top, on its own special shape',
       'INJURIES: getting hurt in a match now stops the game and asks you · a light injury: "Do you want to continue? It might make the injury worse" · a serious one: you can\'t play on · coming off: WATCH the rest from the touchline (a sub comes on for you, quick sim any time from the menu) or QUICK SIM to the final score',

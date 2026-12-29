@@ -1922,7 +1922,7 @@ export class Menu {
     // and a blue Done key. Room/friend/owner codes only take what they allow (and always in capitals).
     if (this.screen === 'name') {
       const owner = this.kbMode === 'owner', code = this.kbMode === 'code', friend = this.kbMode === 'friend', plain = !owner && !code && !friend;
-      title(owner ? 'Owner code' : code ? 'Join a private room' : friend ? 'Add a friend' : 'Your name', owner ? 'Only the owner has this code' : code ? 'Type the 4-letter room code from your friend' : friend ? `Type your friend's ${st.friendLen || 6}-character friend code` : '2–16 letters or numbers (and space . _ -) · no swear words');
+      title(owner ? 'Owner code' : code ? 'Join a private room' : friend ? 'Add a friend' : 'Your name', owner ? 'Only the owner has this code' : code ? 'Type the 4-letter room code from your friend' : friend ? `Type your friend's ${st.friendLen || 6}-character friend code` : 'Capitals anywhere (⇧ = one, tap twice = all) · letters, numbers, space . _ -');
       const draft = this.nameDraft || '';
       const max = code ? 4 : friend ? (st.friendLen || 6) : owner ? 12 : 16;
       const allowed = code ? /^[A-Z]$/ : friend || owner ? /^[A-Z0-9]$/ : /^[A-Za-z0-9 ._-]$/;
@@ -1937,7 +1937,6 @@ export class Menu {
         if (ch === ' ' && (cur === 0 || draft[cur - 1] === ' ' || draft[cur] === ' ')) return;   // no double spaces / leading space
         set(draft.slice(0, cur) + ch + draft.slice(cur), cur + 1);
         if (plain && this.kbShift === 1 && /[A-Za-z]/.test(ch)) this.kbShift = 0;          // one capital, then back to small
-        if (plain && ch === ' ' && this.kbShift === 0) this.kbShift = 1;                     // a new word starts with a capital
       };
       // the text box: what you typed, with the cursor where you are
       g.fillStyle = 'rgba(2,6,23,0.55)'; round(g, 56, 160, CW - 112, 80, 18); g.fill();
@@ -1978,7 +1977,7 @@ export class Menu {
           if (plain) key(this.kbShift === 2 ? '⇪' : '⇧', x0 - (KW * 1.5 + GP), y, KW * 1.5, KH, () => {
             const now = performance.now();
             if (this.kbShift === 2) this.kbShift = 0;
-            else if (this.kbShift === 1 && now - (this.kbTapT || 0) < 450) this.kbShift = 2;      // tap twice = Caps Lock
+            else if (this.kbShift === 1 && now - (this.kbTapT || 0) < 800) this.kbShift = 2;      // tap twice = Caps Lock (2.0: easier to hit in the headset)
             else this.kbShift = this.kbShift ? 0 : 1;
             this.kbTapT = now;
           }, 's', this.kbShift > 0, 30);
