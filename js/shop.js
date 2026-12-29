@@ -30,6 +30,14 @@ export const SHOP_BOOTS = [
   // GIFT ONLY for now (not in the Store, the owner doesn't get it automatically): send it from the Helper Dashboard
   { id: 'crownstorm', name: 'Crown Storm', price: 900, giftOnly: true, upper: 0x09090d, accent: 0x8b5cf6, panel: 0x111111, plate: 0xe5e7eb,
     pattern: 'crownstorm', studs: 0x9333ea, laces: 0x111111, gloss: true },
+  // (2.0) EDGE BOOTS: the Edge shape (laceless, knit collar, piped top, bands round the front) — only in these
+  // Store designs, for coins (it isn't a free shape in the Locker). The black + red one is AJayy's and Doxyy's only.
+  { id: 'edgefrost', name: 'Edge Frost', price: 1200, shape: 'edge', pattern: 'edge', upper: 0xf1f5f9, accent: 0x38bdf8, panel: 0xf1f5f9, plate: 0xcbd5e1 },
+  { id: 'edgevolt', name: 'Edge Volt', price: 1200, shape: 'edge', pattern: 'edge', upper: 0x0d0d10, accent: 0xd9ff1f, panel: 0x0d0d10, plate: 0x0b0b10 },
+  { id: 'edgepink', name: 'Edge Pink', price: 1200, shape: 'edge', pattern: 'edge', upper: 0xf472b6, accent: 0xffffff, panel: 0xf472b6, plate: 0x1f2937 },
+  { id: 'edgeocean', name: 'Edge Ocean', price: 1300, shape: 'edge', pattern: 'edge', upper: 0x0b1d4a, accent: 0x22d3ee, panel: 0x0b1d4a, plate: 0x0b1d4a },
+  { id: 'edgeember', name: 'Edge Ember', price: 1300, shape: 'edge', pattern: 'edge', upper: 0xea580c, accent: 0x111111, panel: 0xea580c, plate: 0x111111 },
+  { id: 'edgeroyal', name: 'Edge Royal', price: 1500, shape: 'edge', pattern: 'edge', upper: 0x4c1d95, accent: 0xfacc15, panel: 0x4c1d95, plate: 0x1e1b4b },
   // (2.0) ONLY FOR AJayy (A-0) and Doxyy (B-3): never in the Store, never on the Helper Dashboard, can't be gifted to
   // anyone else (main.js takes it away from any other player ID). It comes with its own shape (Edge).
   { id: 'crimsonedge', name: 'Crimson Edge', price: 0, giftOnly: true, exclusive: ['A-0', 'B-3'], shape: 'edge', pattern: 'edge',

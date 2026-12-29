@@ -835,10 +835,11 @@ function edgeTexture(baseHex) {
   g.fillStyle = '#' + base.getHexString(); g.fillRect(0, 0, S, S);
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   g.lineWidth = 1.6; g.lineCap = 'round';
+  const lum = base.r * 0.3 + base.g * 0.59 + base.b * 0.11, dk = lum > 0.6 ? 0.1 : lum > 0.3 ? 0.2 : 0.35;   // (light colours: softer marks)
   for (let i = 0; i < 260; i++) {
     const x = rnd() * S, y = rnd() * S, r = 3 + rnd() * 6, a0 = rnd() * Math.PI * 2;
     for (const [dx, dy] of [[0, 0], [S, 0], [-S, 0], [0, S], [0, -S]]) {   // (wraps round, so it tiles)
-      g.strokeStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.35)';
+      g.strokeStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.07)' : `rgba(0,0,0,${dk})`;
       g.beginPath(); g.arc(x + dx, y + dy, r, a0, a0 + 2.2); g.stroke();
     }
   }

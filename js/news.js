@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'EDGE BOOTS in the Store: the new Edge shape (laceless, knit collar, piped top, bands round the front) in 6 colours — Frost, Volt, Pink, Ocean, Ember and Royal · 1200–1500 coins · the shape only comes with these boots',
       'CRIMSON EDGE: a special boot only AJayy and Doxyy have — black and laceless with a red knit collar, red bands round the front and a red-piped top, on its own special shape',
       'INJURIES: getting hurt in a match now stops the game and asks you · a light injury: "Do you want to continue? It might make the injury worse" · a serious one: you can\'t play on · coming off: WATCH the rest from the touchline (a sub comes on for you, quick sim any time from the menu) or QUICK SIM to the final score',
       'ROLLING BALL: once the ball has rolled along the grass for 3 seconds it now slows down a lot more, so long rolls die away (passes and shots before that are the same)',
