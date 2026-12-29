@@ -27,7 +27,7 @@ import { VERSION } from './news.js';
 import { Gloves } from './gloves.js';
 import { checkName } from './names.js';
 import { billing, initBilling, buyCoins } from './billing.js';
-import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, SHOP_GLOVES, gloveById, BUNDLES, PAYMENTS_ON, localCurrency, bootDesignById } from './shop.js';
+import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, SHOP_GLOVES, gloveById, BUNDLES, PAYMENTS_ON, localCurrency, bootDesignById, exclusiveOK } from './shop.js';
 import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } from './ids.js';
 import { buildPlayer, kitMats, SKINS, HAIRS, NUMBERS, hangingShirt, TEAM_STYLES, TEAM_TRAITS, bubbleTexture, pushOutOfBox } from './match.js';
 import { managerOf, buildManager, teamTalk, halfTimeTalk } from './managers.js';
@@ -164,9 +164,20 @@ if (!prefs.glove) prefs.glove = 'classic';
 // the owner (A-0) is given every item in the game, including ones added in future updates
 function giveOwnerEverything() {
   if (!prefs.owner) return;
-  for (const [k, list] of [['boots', SHOP_BOOTS], ['balls', SHOP_BALLS], ['hats', SHOP_HATS], ['gloves', SHOP_GLOVES]]) for (const it of list) if (!it.giftOnly && !prefs.owned[k].includes(it.id)) prefs.owned[k].push(it.id);   // (gift-only items come as a gift)
+  for (const [k, list] of [['boots', SHOP_BOOTS], ['balls', SHOP_BALLS], ['hats', SHOP_HATS], ['gloves', SHOP_GLOVES]]) for (const it of list) if ((!it.giftOnly || exclusiveOK(it, OWNER_ID) && it.exclusive) && !prefs.owned[k].includes(it.id)) prefs.owned[k].push(it.id);   // (2.0: + the owner's own special items) (gift-only items come as a gift)
 }
 giveOwnerEverything();
+// (2.0) SPECIAL ITEMS only some player IDs may have (Crimson Edge: AJayy + Doxyy) — anyone else loses them
+const ITEM_LISTS = [['boots', SHOP_BOOTS], ['balls', SHOP_BALLS], ['hats', SHOP_HATS], ['gloves', SHOP_GLOVES]];
+function keepExclusive() {
+  const me = prefs.owner ? OWNER_ID : prefs.playerId;
+  for (const [k, list] of ITEM_LISTS) {
+    if (!prefs.owned[k]) continue;
+    prefs.owned[k] = prefs.owned[k].filter((id) => exclusiveOK(list.find((x) => x.id === id), me));
+  }
+  if (prefs.bootDesign && !prefs.owned.boots.includes(prefs.bootDesign)) prefs.bootDesign = null;
+}
+keepExclusive();
 if (!Number.isFinite(prefs.coins)) prefs.coins = START_COINS;
 const savePrefs = () => { try { localStorage.setItem('vrcm.prefs', JSON.stringify(prefs)); } catch (e) { /* ignore */ } };
 // (1.0) YOUR PLAYER RATING: Dribbling · Shooting · Passing · Defending · Goalkeeping (js/rating.js)
@@ -203,7 +214,8 @@ setTimeout(() => initBilling({
 function giveGift(gf) {
   prefs.giftsGot = prefs.giftsGot || []; prefs.giftShow = prefs.giftShow || [];
   if (prefs.giftsGot.includes(gf.id)) return false;
-  for (const k of ['boots', 'balls', 'hats', 'gloves']) for (const id of ((gf.items || {})[k] || [])) if (prefs.owned[k] && !prefs.owned[k].includes(id)) prefs.owned[k].push(id);
+  const me = prefs.owner ? OWNER_ID : prefs.playerId, lists = Object.fromEntries(ITEM_LISTS);
+  for (const k of ['boots', 'balls', 'hats', 'gloves']) for (const id of ((gf.items || {})[k] || [])) if (prefs.owned[k] && !prefs.owned[k].includes(id) && exclusiveOK(lists[k].find((x) => x.id === id), me)) prefs.owned[k].push(id);   // (2.0: special items only for their players)
   if (gf.coins > 0) prefs.coins += gf.coins;
   prefs.giftsGot.push(gf.id); prefs.giftShow.push(gf.id);
   if (gf.id.startsWith('n:')) { prefs.netGifts = prefs.netGifts || {}; prefs.netGifts[gf.id] = gf; }   // kept until you've seen it
@@ -313,7 +325,7 @@ function applyPrefs() {
   sound.crowd(prefs.sound && G_mode() !== 'menu' ? world.crowd : 0);
   // boots: a design you bought in the Store, or one of the free colours
   const design = prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? bootDesignById(prefs.bootDesign) : null;
-  for (const f of Object.values(feet)) { f.setShape(prefs.bootShape || 'classic'); if (design) f.setColor(design.upper, design); else f.setColor(BOOT_COLOURS[prefs.boot][1]); }   // (1.0) + boot shape
+  for (const f of Object.values(feet)) { f.setShape(design && design.shape ? design.shape : prefs.bootShape || 'classic'); if (design) f.setColor(design.upper, design); else f.setColor(BOOT_COLOURS[prefs.boot][1]); }   // (1.0) + boot shape · (2.0) a boot with its own shape (Crimson Edge) always has it
   // (0.8) goalkeeper gloves in the design you picked in the Store
   const gl = prefs.owned.gloves.includes(prefs.glove) ? prefs.glove : 'classic';
   if (gloves.designId !== gl) { gloves.setDesign(gloveById(gl)); gloves.designId = gl; }
@@ -841,7 +853,7 @@ function pickCel(dir = 1) {
 // (world.js) and copies your real head and boots every frame — sharp in VR, and cheap.
 var avatar; // (var without a value: hoisted, so the mirror can be set up early)
 function myLook() {
-  return { name: prefs.name || 'Player', pid: '', boot: prefs.boot, sock: prefs.sock,
+  return { name: prefs.name || 'Player', pid: '', self: true, boot: prefs.boot, sock: prefs.sock,
     bootDesign: prefs.bootDesign && prefs.owned.boots.includes(prefs.bootDesign) ? prefs.bootDesign : null,
     hat: prefs.hat && prefs.owned.hats.includes(prefs.hat) ? prefs.hat : null,
     bootShape: prefs.bootShape || 'classic', reach: +legReach(calib.data, 'right').toFixed(2) };

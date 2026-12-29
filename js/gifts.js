@@ -22,4 +22,9 @@ export const HELPERS = {
 export const GIFTS = [
   { id: 'a3-boost-1', to: 'A-3', from: 'AJayy', fromBadge: 'owner', message: 'Thank you for boosting, big junior!',
     items: { hats: ['og'], boots: ['ogboot'] } },
+  // (2.0) CRIMSON EDGE: only AJayy and Doxyy have these boots
+  { id: 'crimsonedge-a0', to: 'A-0', from: 'AJayy', fromBadge: 'owner', message: 'Crimson Edge: only you and Doxyy have these boots!',
+    items: { boots: ['crimsonedge'] } },
+  { id: 'crimsonedge-b3', to: 'B-3', from: 'AJayy', fromBadge: 'owner', message: 'Crimson Edge: only you and AJayy have these boots!',
+    items: { boots: ['crimsonedge'] } },
 ];

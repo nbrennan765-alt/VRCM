@@ -30,6 +30,10 @@ export const SHOP_BOOTS = [
   // GIFT ONLY for now (not in the Store, the owner doesn't get it automatically): send it from the Helper Dashboard
   { id: 'crownstorm', name: 'Crown Storm', price: 900, giftOnly: true, upper: 0x09090d, accent: 0x8b5cf6, panel: 0x111111, plate: 0xe5e7eb,
     pattern: 'crownstorm', studs: 0x9333ea, laces: 0x111111, gloss: true },
+  // (2.0) ONLY FOR AJayy (A-0) and Doxyy (B-3): never in the Store, never on the Helper Dashboard, can't be gifted to
+  // anyone else (main.js takes it away from any other player ID). It comes with its own shape (Edge).
+  { id: 'crimsonedge', name: 'Crimson Edge', price: 0, giftOnly: true, exclusive: ['A-0', 'B-3'], shape: 'edge', pattern: 'edge',
+    upper: 0x0d0d10, accent: 0xe8262b, panel: 0x0d0d10, plate: 0x0b0b10 },
   // OG Bundle only (not sold for coins)
   { id: 'ogboot', name: 'OG Camo', bundle: 'og', upper: 0x4b4b4b, accent: 0xc8101b, panel: 0x141414, plate: 0x141414, pattern: 'ogcamo' },
 ];
@@ -101,3 +105,6 @@ export function localCurrency() {
 export const PAYMENTS_ON = false; // no payment account yet — never pretend to charge
 
 export const bootDesignById = (id) => SHOP_BOOTS.find((b) => b.id === id) || null;
+
+// (2.0) an item only some player IDs may have (null = anyone)
+export function exclusiveOK(item, pid) { return !item || !item.exclusive || (!!pid && item.exclusive.includes(String(pid).toUpperCase())); }

@@ -254,7 +254,7 @@ function pic(k, it) {
     return `<svg viewBox="0 0 120 70"><ellipse cx="60" cy="52" rx="50" ry="11" fill="${c}"/><path d="M28 50 Q30 14 60 12 Q90 14 92 50 Z" fill="${a}"/><circle cx="46" cy="30" r="7" fill="${b}"/><circle cx="70" cy="22" r="6" fill="${c}"/><circle cx="76" cy="40" r="7" fill="${b}"/><circle cx="52" cy="44" r="5" fill="${c}"/><path d="M28 50 Q60 58 92 50" stroke="rgba(0,0,0,.3)" stroke-width="3" fill="none"/></svg>`; }
   return `<svg viewBox="0 0 120 70"><rect x="42" y="22" width="36" height="34" rx="9" fill="${it.back}"/>${[44, 53, 62, 71].map((x, i) => `<rect x="${x}" y="${6 + (i === 1 || i === 2 ? 0 : 3)}" width="8" height="26" rx="4" fill="${it.back}"/><rect x="${x}" y="${6 + (i === 1 || i === 2 ? 0 : 3)}" width="8" height="8" rx="4" fill="${it.accent}"/>`).join('')}<rect x="32" y="28" width="10" height="22" rx="5" fill="${it.back}" transform="rotate(-30 37 39)"/><path d="M48 36 L60 32 L72 36 M48 44 L60 40 L72 44" stroke="${it.accent}" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="43" y="54" width="34" height="12" rx="3" fill="${it.strap}"/></svg>`;
 }
-const KINDS = { boots: SHOP_BOOTS, balls: SHOP_BALLS, hats: SHOP_HATS, gloves: SHOP_GLOVES.filter((g) => !g.free) };
+const KINDS = { boots: SHOP_BOOTS.filter((b) => !b.exclusive), balls: SHOP_BALLS, hats: SHOP_HATS, gloves: SHOP_GLOVES.filter((g) => !g.free) };   // (2.0: special boots like Crimson Edge can't be gifted)
 
 // ---------- 3D: the REAL models from the game (boots, balls, hats, gloves) ----------
 // One small 3D renderer draws every picture. The item grid gets still 3D pictures; the gift

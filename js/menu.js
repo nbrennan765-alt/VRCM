@@ -78,11 +78,22 @@ function drawBootIcon(g, d, cx, cy, s) {
     g.restore();
     g.fillStyle = '#f5f5fa'; g.beginPath(); g.moveTo(24, -12); g.lineTo(23, -20); g.lineTo(27, -16); g.lineTo(30, -22); g.lineTo(33, -16); g.lineTo(37, -20); g.lineTo(36, -12); g.closePath(); g.fill();
   }
+  if (d.pattern === 'edge') {   // (2.0) Crimson Edge: red bands round the front, a red-piped top, a red collar + tab
+    const red = hex(d.accent);
+    g.save(); g.beginPath(); g.moveTo(-48, 14); g.quadraticCurveTo(-52, -6, -30, -10); g.lineTo(10, -18); g.quadraticCurveTo(26, -44, 42, -34); g.lineTo(46, 14); g.closePath(); g.clip();
+    g.strokeStyle = red; g.lineWidth = 4.2;
+    for (let i = 0; i < 6; i++) { const x = -44 + i * 10; g.beginPath(); g.moveTo(x - 6, 16); g.quadraticCurveTo(x - 1, 2, x + 6, -14 + i * -1.2); g.stroke(); }
+    g.fillStyle = red; g.beginPath(); g.moveTo(16, -24); g.quadraticCurveTo(26, -46, 44, -36); g.lineTo(46, -22); g.quadraticCurveTo(30, -20, 16, -24); g.closePath(); g.fill();   // the collar
+    g.restore();
+    g.strokeStyle = red; g.lineWidth = 2.6; g.beginPath(); g.moveTo(-40, -6); g.quadraticCurveTo(-12, -16, 14, -22); g.stroke();   // the piped top
+    g.fillStyle = red; g.beginPath(); g.arc(44, -30, 3.4, 0, Math.PI * 2); g.fill();   // heel tab
+  } else {
   g.fillStyle = hex(d.panel); g.beginPath(); g.moveTo(-6, -15); g.lineTo(14, -20); g.lineTo(18, -10); g.lineTo(-4, -6); g.closePath(); g.fill();
   g.strokeStyle = hex(d.accent); g.lineWidth = 4; g.beginPath(); g.moveTo(-34, 4); g.quadraticCurveTo(0, -4, 40, -8); g.stroke();
   g.lineWidth = 2.5; g.beginPath(); g.moveTo(-30, 9); g.quadraticCurveTo(0, 2, 41, -1); g.stroke();
+  }
   g.fillStyle = hex(d.plate); g.fillRect(-50, 14, 98, 7);
-  g.fillStyle = d.studs ? '#' + d.studs.toString(16).padStart(6, '0') : '#facc15'; for (let i = 0; i < 5; i++) g.fillRect(-42 + i * 20, 21, 7, 5);
+  g.fillStyle = d.studs ? '#' + d.studs.toString(16).padStart(6, '0') : d.pattern === 'edge' ? hex(d.accent) : '#facc15'; for (let i = 0; i < 5; i++) g.fillRect(-42 + i * 20, 21, 7, 5);
   g.restore();
 }
 
@@ -1616,10 +1627,14 @@ export class Menu {
         ...st.shopBoots.filter((b) => st.owned.boots.includes(b.id)).map((b) => ({ kind: 'design', id: b.id, name: b.name, d: b }))];
       rowLabel(`BOOTS  ${boots.length}`, 172);
       // (1.0) BOOT SHAPE: Classic · Knit · Flow (free for everyone — only the look changes)
+      const ownShape = st.bootDesign && st.shopBoots.find((b) => b.id === st.bootDesign && b.shape);   // (2.0) a boot with its own shape (Crimson Edge)
+      if (ownShape) text(`${ownShape.name} has its own special shape`, CW - 80, 172, 18, '#fca5a5', 'right', '800');
+      else {
       text('SHAPE', CW - 80 - 4 * 108 - 10, 172, 17, '#93c5fd', 'right', '900');   // (2.0) + Blaze
       [['classic', 'Classic'], ['knit', 'Knit'], ['flow', 'Flow'], ['blaze', 'Blaze']].forEach(([id, nm], i) => {
         btn(nm, CW - 80 - (4 - i) * 108 + 4, 156, 100, 32, () => { A.setBootShape(id); this.draw(); }, { size: 18, pill: true, selected: (st.bootShape || 'classic') === id, primary: (st.bootShape || 'classic') === id });
       });
+      }
       carousel('lk_boots', X0, 188, XW, 112, boots.length, 150, 12, (i, x, y, w, h, o) => {
         const b = boots[i], using = b.kind === 'colour' ? (!st.bootDesign && st.boot === b.i) : st.bootDesign === b.id;
         btn('', x, y, w, h, () => { if (b.kind === 'colour') A.setBoot(b.i); else A.equipBoot(b.id); this.draw(); }, { size: 1, selected: using, ...o });

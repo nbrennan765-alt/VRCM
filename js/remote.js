@@ -14,7 +14,7 @@ import { buildOnlineAvatar, disposeAvatar, SKIN_DARK } from './avatar.js';
 import { makeBoot, paintBoot, ANKLE } from './feet.js';
 import { LegRig, legSizes } from './legrig.js';
 import { makeHat } from './hats.js';
-import { bootDesignById } from './shop.js';
+import { bootDesignById, exclusiveOK } from './shop.js';
 import { badgeOf, badgeFor, drawBadge } from './badges.js';
 import { celebratePose, newScratch, clearCel, startOf, CEL_IDS, CEL_TOTAL } from './celebrations.js';
 
@@ -107,8 +107,10 @@ export class RemotePlayer {
     this.body = buildOnlineAvatar(kit, { name: look.name || '', num: look.num ?? [7, 8, 9, 10, 11][h % 5], hat: look.hat ? makeHat(look.hat) : null });
     this.group.add(this.body);
     // boots: same model as yours, in their colour / Store design
-    const design = look.bootDesign ? bootDesignById(look.bootDesign) : null;
-    this.boots = { left: makeBoot('left', look.bootShape), right: makeBoot('right', look.bootShape) };   // (1.0) their boot shape
+    let design = look.bootDesign ? bootDesignById(look.bootDesign) : null;
+    if (design && design.exclusive && !look.self && !exclusiveOK(design, look.pid)) design = null;   // (2.0) a special boot on someone it isn't for: plain boots
+    const shape = design && design.shape ? design.shape : look.bootShape;                          // (2.0) a boot with its own shape
+    this.boots = { left: makeBoot('left', shape), right: makeBoot('right', shape) };   // (1.0) their boot shape
     for (const b of Object.values(this.boots)) {
       paintBoot(b, design ? design.upper : BOOT_COLS[look.boot ?? 0] ?? BOOT_COLS[0], design || {});
       b.userData.glow.visible = false; this.group.add(b);
