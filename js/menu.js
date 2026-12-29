@@ -1092,42 +1092,210 @@ export class Menu {
     }
     // ---------- the manager's hub ----------
     if (this.screen === 'mgr' && MG && MG.exists && C) {
-      badge(C.club, 40, 20, 136);
-      textFit(C.clubName, 186, 60, 520, 44, '#fff', 'left', '900');
-      textFit(`MANAGER · ${C.divName} · Season ${C.season} · GW ${Math.min(38, C.week + 1)}/38 · ${ord(C.position)}`, 188, 104, 520, 22, C.goingUp ? '#86efac' : C.goingDown ? '#fca5a5' : '#93c5fd', 'left', '600');
-      textFit(`${MG.record} · goals ${MG.goals} · your 11: ★ ${MG.strength}${MG.trophies ? ` · trophies ${MG.trophies}` : ''}`, 188, 138, 520, 22, '#e0e7ff', 'left', '500');
-      btn('Line-up', CW - 56 - 214, 22, 214, 64, () => { this.mgrBack = 'mgr'; this.go('mgrSquad'); }, { size: 26, sub: '' });
-      btn('Tactics', CW - 56 - 214, 96, 214, 64, () => { this.mgrBack = 'mgr'; this.go('mgrTactics'); }, { size: 26 });
+      badge(C.club, 40, 18, 124);
+      textFit(C.clubName, 176, 50, 520, 40, '#fff', 'left', '900');
+      textFit(`MANAGER · ${C.divName} · Season ${C.season} · GW ${Math.min(38, C.week + 1)}/38 · ${ord(C.position)}`, 178, 90, 520, 21, C.goingUp ? '#86efac' : C.goingDown ? '#fca5a5' : '#93c5fd', 'left', '600');
+      textFit(`${MG.record} · goals ${MG.goals} · your 11: ★ ${MG.strength}${MG.trophies ? ` · trophies ${MG.trophies}` : ''}`, 178, 118, 520, 20, '#e0e7ff', 'left', '500');
+      textFit(`Budget ${MG.fmtM(MG.bank)} · wages ${MG.fmtW(MG.bill)} of ${MG.fmtW(MG.cap)}`, 178, 146, 520, 20, '#facc15', 'left', '700');
+      btn('Line-up', CW - 56 - 214, 18, 214, 62, () => { this.mgrBack = 'mgr'; this.go('mgrSquad'); }, { size: 26 });
+      btn('Tactics', CW - 56 - 214, 90, 214, 62, () => { this.mgrBack = 'mgr'; this.go('mgrTactics'); }, { size: 26 });
       if (C.next || C.cupTie) {
-        const nx = 56, ny = 180, N = C.cupTie || C.next, EL = C.cupTie && C.cupTie.comp === 'elite';
-        g.fillStyle = EL ? 'rgba(168,85,247,0.22)' : C.cupTie ? 'rgba(250,204,21,0.16)' : 'rgba(255,255,255,0.08)'; round(g, nx, ny, CW - 112, 150, 18); g.fill();
-        text(C.cupTie ? `${C.cupTie.compName.toUpperCase()} · ${C.cupTie.round}${C.cupTie.final ? ' · FINAL' : ` · ${N.isHome ? 'Home' : 'Away'}`}` : `Gameweek ${C.next.week} · ${C.next.isHome ? 'Home' : 'Away'}`, nx + 24, ny + 28, 22, EL ? '#d8b4fe' : C.cupTie ? '#facc15' : '#93c5fd', 'left', C.cupTie ? '900' : '600');
+        const nx = 56, ny = 166, N = C.cupTie || C.next, EL = C.cupTie && C.cupTie.comp === 'elite';
+        g.fillStyle = EL ? 'rgba(168,85,247,0.22)' : C.cupTie ? 'rgba(250,204,21,0.16)' : 'rgba(255,255,255,0.08)'; round(g, nx, ny, CW - 112, 128, 18); g.fill();
+        text(C.cupTie ? `${C.cupTie.compName.toUpperCase()} · ${C.cupTie.round}${C.cupTie.final ? ' · FINAL' : ` · ${N.isHome ? 'Home' : 'Away'}`}` : `Gameweek ${C.next.week} · ${C.next.isHome ? 'Home' : 'Away'}`, nx + 24, ny + 24, 21, EL ? '#d8b4fe' : C.cupTie ? '#facc15' : '#93c5fd', 'left', C.cupTie ? '900' : '600');
         const home = N.isHome ? C.club : N.opponent, away = N.isHome ? N.opponent : C.club;
-        badge(home, nx + 30, ny + 40, 104); textFit(home.name, nx + 146, ny + 92, 300, 26, '#fff', 'left', '800');
-        text('v', CW / 2, ny + 92, 34, '#facc15', 'center', '900');
-        badge(away, CW - nx - 134, ny + 40, 104); textFit(away.name, CW - nx - 146, ny + 92, 300, 26, '#fff', 'right', '800');
-        textFit(`★ ${home.id === C.club.id ? MG.strength : home.strength}`, nx + 146, ny + 122, 200, 18, '#facc15', 'left', '700');
-        textFit(`★ ${away.id === C.club.id ? MG.strength : away.strength}`, CW - nx - 146, ny + 122, 200, 18, '#facc15', 'right', '700');
-        btn('Play match', 56, 350, 330, 100, () => A.mgrPlay(), { primary: true, sub: 'Team talk · then the touchline' });
-        btn('Quick sim', 402, 350, 220, 100, () => A.mgrSimAll(), { sub: 'Just the result', size: 30 });
+        badge(home, nx + 30, ny + 36, 84); textFit(home.name, nx + 126, ny + 74, 300, 25, '#fff', 'left', '800');
+        text('v', CW / 2, ny + 78, 32, '#facc15', 'center', '900');
+        badge(away, CW - nx - 114, ny + 36, 84); textFit(away.name, CW - nx - 126, ny + 74, 300, 25, '#fff', 'right', '800');
+        textFit(`★ ${home.id === C.club.id ? MG.strength : home.strength}`, nx + 126, ny + 104, 200, 18, '#facc15', 'left', '700');
+        textFit(`★ ${away.id === C.club.id ? MG.strength : away.strength}`, CW - nx - 126, ny + 104, 200, 18, '#facc15', 'right', '700');
+        btn('Play match', 56, 306, 330, 92, () => A.mgrPlay(), { primary: true, sub: 'Team talk · then the touchline' });
+        btn('Quick sim', 402, 306, 220, 92, () => A.mgrSimAll(), { sub: 'Just the result', size: 30 });
       } else {
-        g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 180, CW - 112, 150, 18); g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 166, CW - 112, 128, 18); g.fill();
         const hd = C.position === 1 ? (isTopDiv(C.div) ? 'CHAMPIONS!' : 'CHAMPIONS — PROMOTED!') : C.goingUp ? `PROMOTED! You finished ${ord(C.position)}` : C.goingDown ? `Relegated — you finished ${ord(C.position)}` : `Season over — you finished ${ord(C.position)}`;
-        text(hd, CW / 2, 236, 38, C.position === 1 || C.goingUp ? '#facc15' : C.goingDown ? '#fca5a5' : '#fff', 'center', '900');
-        text(`${MG.record} · goals ${MG.goals}`, CW / 2, 288, 26, '#93c5fd', 'center');
-        btn(`Start season ${C.season + 1}`, 56, 350, 330, 100, () => A.mgrNewSeason(), { primary: true, sub: C.goingUp ? `in the ${divById(C.country.divs[0]).name}` : C.goingDown ? `in the ${divById(C.country.divs[1]).name}` : '' });
+        text(hd, CW / 2, 214, 36, C.position === 1 || C.goingUp ? '#facc15' : C.goingDown ? '#fca5a5' : '#fff', 'center', '900');
+        text(`${MG.record} · goals ${MG.goals} · the summer window is open`, CW / 2, 262, 22, '#93c5fd', 'center');
+        btn(`Start season ${C.season + 1}`, 56, 306, 330, 92, () => A.mgrNewSeason(), { primary: true, sub: C.goingUp ? `in the ${divById(C.country.divs[0]).name}` : C.goingDown ? `in the ${divById(C.country.divs[1]).name}` : 'Prize money · players age' });
       }
-      btn('League table', CW - 56 - 330, 350, 330, 100, () => { this.tableDiv = C.div; this.go('table'); }, { sub: `${ord(C.position)} · ${C.row.pts} pts` });
-      btn(C.news && !C.news.seen ? 'FC News ●' : 'FC News', 56, 466, 220, 96, () => { A.readNews?.(); this.go('cnews'); }, { sub: C.news ? `${C.news.stories.length} stories` : 'After a match', selected: !!(C.news && !C.news.seen), size: 26 });
-      btn('Fixtures', 292, 466, 220, 96, () => { this.page = Math.floor(Math.min(37, C.week) / 10); this.go('fixtures'); }, { size: 26, sub: 'All 38 games' });
-      btn(C.inCup ? `${C.cupName} ★` : C.cupName, 528, 466, 210, 96, () => { this.cupRound = C.cup ? C.cup.round : 0; this.go('cup'); }, { size: 24, selected: !!C.cupTie && C.cupTie.comp === 'cup' });
-      btn(C.inElite ? 'Elite Cup ★' : 'Elite Cup', 754, 466, 214, 96, () => { this.eliteTab = C.elite && C.elite.koRound >= 0 ? 'ko' : 'groups'; this.go('elite'); }, { size: 24, selected: !!C.cupTie && C.cupTie.comp === 'elite' });
-      backTo('main');
-      btn(`Level: ${C.levels[C.difficulty].name}`, 272, CH - 104, 240, 72, () => {
+      btn('League table', CW - 56 - 330, 306, 330, 92, () => { this.tableDiv = C.div; this.go('table'); }, { sub: `${ord(C.position)} · ${C.row.pts} pts` });
+      // (4.0) squad, contracts, transfers
+      const expiring = MG.squad.filter((p) => p.years <= 0 || (p.years === 1 && C.week >= 19)).length, unhappy = MG.squad.filter((p) => p.happy === 'unhappy').length;
+      btn('Squad', 56, 412, 220, 86, () => { this.page = 0; this.go('mgrSquadList'); }, { size: 26, sub: `${MG.size}/${MG.maxSquad}${expiring ? ` · ${expiring} contract${expiring > 1 ? 's' : ''} ending` : unhappy ? ` · ${unhappy} unhappy` : ' · contracts'}`, selected: !!expiring });
+      btn('Transfers', 292, 412, 220, 86, () => { this.mktPage = 0; this.go('mgrMarket'); }, { size: 26, sub: MG.window.open ? `OPEN · ${MG.window.name}` : 'Window closed', selected: MG.window.open });
+      btn(MG.offers.length ? `Offers (${MG.offers.length})` : 'Offers', 528, 412, 210, 86, () => this.go('mgrOffers'), { size: 26, sub: MG.offers.length ? 'For your players' : 'Latest moves', selected: MG.offers.length > 0 });
+      btn(C.news && !C.news.seen ? 'FC News ●' : 'FC News', 754, 412, 214, 86, () => { A.readNews?.(); this.go('cnews'); }, { sub: C.news ? `${C.news.stories.length} stories` : 'After a match', selected: !!(C.news && !C.news.seen), size: 26 });
+      btn('Fixtures', 56, 510, 220, 76, () => { this.page = Math.floor(Math.min(37, C.week) / 10); this.go('fixtures'); }, { size: 24 });
+      btn(C.inCup ? `${C.cupName} ★` : C.cupName, 292, 510, 220, 76, () => { this.cupRound = C.cup ? C.cup.round : 0; this.go('cup'); }, { size: 22, selected: !!C.cupTie && C.cupTie.comp === 'cup' });
+      btn(C.inElite ? 'Elite Cup ★' : 'Elite Cup', 528, 510, 210, 76, () => { this.eliteTab = C.elite && C.elite.koRound >= 0 ? 'ko' : 'groups'; this.go('elite'); }, { size: 22, selected: !!C.cupTie && C.cupTie.comp === 'elite' });
+      btn(`Level: ${C.levels[C.difficulty].name}`, 754, 510, 214, 76, () => {
         const order = ['beginner', 'intermediate', 'expert'];
         A.setDifficulty(order[(order.indexOf(C.difficulty) + 1) % 3]); this.draw();
-      }, { size: 21 });
+      }, { size: 20 });
+      backTo('main');
       btn('New manager career', CW - 56 - 300, CH - 104, 300, 72, () => this.go('mgrResetC'), { size: 21 });
+    }
+    // ---------- (4.0) SQUAD: everyone, with contracts ----------
+    const happyCol = (h) => (h === 'happy' ? '#86efac' : h === 'ok' ? '#fde047' : '#fca5a5');
+    const yrsTxt = (y) => (y <= 0 ? 'Ends this summer!' : y === 1 ? '1 season left' : `${y} seasons left`);
+    if (this.screen === 'mgrSquadList' && MG && MG.exists) {
+      head('SQUAD', `${MG.size}/${MG.maxSquad} players · budget ${MG.fmtM(MG.bank)} · wages ${MG.fmtW(MG.bill)} of ${MG.fmtW(MG.cap)} · tap a player`);
+      const per = 8, pages = Math.max(1, Math.ceil(MG.squad.length / per)), pg = Math.min(this.page || 0, pages - 1);
+      ['', 'POS', 'AGE', '★', 'CONTRACT', 'ROLE', ''].forEach((h, i) => text(h, [70, 400, 462, 524, 584, 790, 924][i], 126, 15, '#93c5fd', 'left', '800'));
+      MG.squad.slice(pg * per, pg * per + per).forEach((p, i) => {
+        const y = 140 + i * 56;
+        btn('', 56, y, CW - 112, 50, () => { this.mgrSel = p.mid; this.go('mgrPlayer'); }, { size: 1, selected: p.years <= 0 });
+        textFit(`${p.num}  ${p.name}`, 70, y + 25, 318, 20, '#fff', 'left', '800');
+        text(p.pos, 400, y + 25, 18, '#93c5fd', 'left', '800');
+        text(`${p.age}`, 462, y + 25, 18, '#e0e7ff', 'left', '700');
+        text(`${p.rating}`, 524, y + 25, 22, '#facc15', 'left', '900');
+        textFit(`${p.years <= 0 ? 'ENDS' : p.years + ' yr' + (p.years > 1 ? 's' : '')} · ${MG.fmtW(p.wage).replace(' a week', '')}`, 584, y + 25, 196, 17, p.years <= 0 ? '#fca5a5' : p.years === 1 ? '#fde047' : '#e0e7ff', 'left', '700');
+        textFit(MG.roleName[p.role], 790, y + 25, 124, 17, '#e0e7ff', 'left', '600');
+        g.fillStyle = happyCol(p.happy); g.beginPath(); g.arc(936, y + 25, 8, 0, Math.PI * 2); g.fill();
+        if (p.listed) text('SALE', 950, y + 25, 13, '#fca5a5', 'left', '900');
+      });
+      text('● happy  ● okay  ● unhappy (plays worse, wants to leave)', 58, 598, 15, '#93c5fd', 'left', '600');
+      backTo('mgr');
+      if (pages > 1) { btn('‹', 272, CH - 104, 80, 72, () => { this.page = Math.max(0, pg - 1); this.draw(); }, { size: 36 }); text(`${pg + 1} / ${pages}`, 400, CH - 68, 22, '#e0e7ff', 'center'); btn('›', 448, CH - 104, 80, 72, () => { this.page = Math.min(pages - 1, pg + 1); this.draw(); }, { size: 36 }); }
+      btn('Transfers', CW - 56 - 220, CH - 104, 220, 72, () => { this.mktPage = 0; this.go('mgrMarket'); }, { size: 24 });
+    }
+    if (this.screen === 'mgrPlayer' && MG && MG.exists) {
+      const p = MG.squad.find((x) => x.mid === this.mgrSel);
+      if (!p) { head('He has gone', ''); backTo('mgrSquadList'); }
+      else {
+        head(`${p.num} ${p.name}`, `${p.pos} · age ${p.age} · ★ ${p.rating} · worth ${MG.fmtM(p.value)}${p.listed ? ' · ON THE TRANSFER LIST' : ''}`);
+        g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 124, CW - 112, 250, 18); g.fill();
+        text('CONTRACT', 84, 156, 17, '#facc15', 'left', '900');
+        text(yrsTxt(p.years), 84, 190, 24, p.years <= 0 ? '#fca5a5' : p.years === 1 ? '#fde047' : '#fff', 'left', '800');
+        text(`${MG.fmtW(p.wage)} · ${MG.roleName[p.role]}`, 84, 224, 22, '#e0e7ff', 'left', '600');
+        text(p.clause ? `Release clause ${MG.fmtM(p.clause)}` : 'No release clause', 84, 258, 20, '#93c5fd', 'left', '600');
+        text('THIS SEASON', 560, 156, 17, '#facc15', 'left', '900');
+        text(`${p.apps} games · ${p.starts} starts`, 560, 190, 22, '#fff', 'left', '700');
+        text(`Fitness ${p.fit}%`, 560, 224, 20, fitCol(p.fit), 'left', '700');
+        text(p.happy === 'happy' ? 'Happy' : p.happy === 'ok' ? 'Okay' : 'UNHAPPY — he wants to play more', 560, 258, 20, happyCol(p.happy), 'left', '800');
+        text(p.role === 'star' || p.role === 'starter' ? `He was promised to be a ${MG.roleName[p.role].toLowerCase()}: he wants to start most games.` : p.role === 'rotation' ? 'Rotation: he wants to play some games.' : 'Backup: he\'s fine on the bench.', 84, 330, 18, '#93c5fd', 'left', '500');
+        btn(p.canTalk ? 'Contract talk ▶' : 'He won\'t talk yet', 56, 392, 440, 92, () => { if (p.canTalk) A.mgrRenew(p.mid); }, { primary: p.canTalk, sub: p.canTalk ? 'In your office: years, role, wages' : 'Try again in a few games' });
+        btn(p.listed ? 'Take off the list' : 'Transfer list', CW - 56 - 440, 392, 440, 92, () => { A.mgrList(p.mid); this.draw(); }, { sub: p.listed ? 'Clubs stop asking about him' : 'More clubs make offers (summer + January)' });
+        btn(`Release him (${MG.fmtM(p.releaseCost)})`, 56, 500, 440, 76, () => this.go('mgrRelC'), { size: 24, sub: 'He leaves for free · you pay half his contract' });
+        backTo('mgrSquadList');
+      }
+    }
+    if (this.screen === 'mgrRelC' && MG) {
+      const p = MG.squad.find((x) => x.mid === this.mgrSel);
+      title(p ? `Release ${p.name}?` : 'Release?', p ? `It costs ${MG.fmtM(p.releaseCost)} and he leaves straight away` : '');
+      btn('Yes, release him', 56, 240, 440, 112, () => { const r = A.mgrRelease(this.mgrSel); this.go(r && r.ok ? 'mgrSquadList' : 'mgrPlayer'); });
+      btn('No, keep him', CW - 56 - 440, 240, 440, 112, () => this.go('mgrPlayer'), { primary: true });
+    }
+    // ---------- (4.0) TRANSFER MARKET: every club's players, league by league ----------
+    if (this.screen === 'mgrMarket' && MG && MG.exists) {
+      text('TRANSFERS', 56, 52, 44, '#fff', 'left', 'italic 900');
+      const div = this.mktDiv || C.div, line = this.mktLine || 'ALL';
+      leaguePicker(div, (d) => { this.mktDiv = d; this.mktPage = 0; this.draw(); });
+      textFit(MG.window.open ? `WINDOW OPEN (${MG.window.name}${MG.window.left ? ` · ${MG.window.left} game${MG.window.left > 1 ? 's' : ''} left` : ''}) · budget ${MG.fmtM(MG.bank)} · squad ${MG.size}/${MG.maxSquad}`
+        : `Window closed: ${MG.window.name} · you can look, but not buy`, 58, 130, CW - 120, 20, MG.window.open ? '#86efac' : '#fca5a5', 'left', '700');
+      ['ALL', 'GK', 'DEF', 'MID', 'FWD'].forEach((k, i) => btn(k === 'ALL' ? 'All' : k, 56 + i * 124, 148, 116, 46, () => { this.mktLine = k; this.mktPage = 0; this.draw(); }, { size: 20, selected: line === k }));
+      btn(this.mktCheap ? 'I can afford ✓' : 'I can afford', 682, 148, 180, 46, () => { this.mktCheap = !this.mktCheap; this.mktPage = 0; this.draw(); }, { size: 18, selected: !!this.mktCheap });
+      const list = (A.mgrMarket(div, line) || []).filter((t) => !this.mktCheap || t.value <= MG.bank), per = 6, pages = Math.max(1, Math.ceil(list.length / per)), pg = Math.min(this.mktPage || 0, pages - 1);
+      text(`${list.length}`, CW - 58, 172, 18, '#93c5fd', 'right', '600');
+      list.slice(pg * per, pg * per + per).forEach((t, i) => {
+        const y = 206 + i * 62;
+        btn('', 56, y, CW - 112, 56, () => { this.mgrKey = t.key; this.mgrFee = null; this.go('mgrTarget'); }, { size: 1 });
+        badge(teamById(t.club), 66, y + 6, 44);
+        textFit(t.name, 120, y + 19, 330, 20, '#fff', 'left', '800');
+        textFit(t.clubName, 120, y + 41, 330, 15, '#93c5fd', 'left', '600');
+        text(t.pos, 470, y + 28, 18, '#93c5fd', 'left', '800');
+        text(`${t.age}`, 540, y + 28, 18, '#e0e7ff', 'left', '700');
+        text(`${t.rating}`, 600, y + 28, 24, '#facc15', 'left', '900');
+        text(MG.fmtM(t.value), CW - 76, y + 28, 22, t.value > MG.bank ? '#fca5a5' : '#86efac', 'right', '800');
+      });
+      backTo('mgr');
+      if (pages > 1) { btn('‹', 272, CH - 104, 80, 72, () => { this.mktPage = Math.max(0, pg - 1); this.draw(); }, { size: 36 }); text(`${pg + 1} / ${pages}`, 400, CH - 68, 22, '#e0e7ff', 'center'); btn('›', 448, CH - 104, 80, 72, () => { this.mktPage = Math.min(pages - 1, pg + 1); this.draw(); }, { size: 36 }); }
+      btn(MG.offers.length ? `Offers (${MG.offers.length})` : 'Offers', CW - 56 - 220, CH - 104, 220, 72, () => this.go('mgrOffers'), { size: 24 });
+    }
+    if (this.screen === 'mgrTarget' && MG && MG.exists) {
+      const t = A.mgrTarget(this.mgrKey);
+      if (!t) { head('He isn\'t there any more', ''); backTo('mgrMarket'); }
+      else {
+        const step = Math.max(0.01, Math.round(t.value * 0.05 * 100) / 100);
+        if (this.mgrFee == null || this.mgrKeyFee !== t.key) { this.mgrFee = t.value; this.mgrKeyFee = t.key; }
+        head(t.name, `${t.pos} · age ${t.age} · ★ ${t.rating} · ${t.clubName}`);
+        badge(t.club, CW - 56 - 100, 18, 100);
+        g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 124, CW - 112, 150, 18); g.fill();
+        text(`Worth about ${MG.fmtM(t.value)}`, 84, 158, 26, '#fff', 'left', '800');
+        text(`Contract: ${t.years} season${t.years > 1 ? 's' : ''} left${t.years <= 1 ? ' (his club will sell cheaper)' : ''}${t.star ? ' · their STAR player (expensive)' : ''}`, 84, 196, 19, '#e0e7ff', 'left', '600');
+        text(`He'd expect to be a ${t.expect.toLowerCase()} at your club · your budget ${MG.fmtM(MG.bank)}`, 84, 232, 19, '#93c5fd', 'left', '600');
+        if (t.agreed) {
+          text(`FEE AGREED: ${MG.fmtM(t.agreed)} ✓`, CW / 2, 318, 34, '#86efac', 'center', '900');
+          text('Now agree his contract. If he says no, you keep your money.', CW / 2, 360, 20, '#93c5fd', 'center', '600');
+          btn('Contract talk ▶', CW / 2 - 230, 400, 460, 100, () => A.mgrSign(t.key), { primary: true, sub: 'He comes to your office' });
+        } else if (!t.window) {
+          text('The transfer window is closed.', CW / 2, 330, 28, '#fca5a5', 'center', '800');
+          text(MG.window.name, CW / 2, 370, 20, '#93c5fd', 'center', '600');
+        } else {
+          text('YOUR OFFER', 84, 306, 17, '#facc15', 'left', '900');
+          btn('−', 84, 324, 90, 80, () => { this.mgrFee = Math.max(0.01, Math.round((this.mgrFee - step) * 100) / 100); this.draw(); }, { size: 44 });
+          text(MG.fmtM(this.mgrFee), 334, 364, 40, '#fff', 'center', '900');
+          btn('+', 494, 324, 90, 80, () => { this.mgrFee = Math.round((this.mgrFee + step) * 100) / 100; this.draw(); }, { size: 44 });
+          btn(`Make offer`, 610, 324, 330, 80, () => { A.mgrBid(t.key, this.mgrFee); this.draw(); }, { primary: true, size: 28, sub: `${3 - t.tries} tr${3 - t.tries === 1 ? 'y' : 'ies'} left this window` });
+          if (t.msg) textFit(t.msg.msg, CW / 2, 446, CW - 140, 24, t.msg.ok ? '#86efac' : t.msg.counter ? '#fde047' : '#fca5a5', 'center', '800');
+          if (t.msg && t.msg.counter) btn(`Offer ${MG.fmtM(t.msg.counter)}`, CW / 2 - 170, 476, 340, 70, () => { this.mgrFee = t.msg.counter; A.mgrBid(t.key, t.msg.counter); this.draw(); }, { size: 24 });
+          if (t.full) text(`Your squad is full (${MG.maxSquad}). Sell or release someone first.`, CW / 2, 566, 20, '#fca5a5', 'center', '700');
+        }
+        backTo('mgrMarket');
+      }
+    }
+    // ---------- (4.0) OFFERS for your players + the latest moves ----------
+    if (this.screen === 'mgrOffers' && MG && MG.exists) {
+      head('OFFERS', MG.window.open ? `Clubs want your players · budget ${MG.fmtM(MG.bank)}` : `The window is closed: ${MG.window.name}`);
+      if (!MG.offers.length) text(MG.window.open ? 'No offers right now. Put players on the transfer list to get more.' : 'Offers come in while a window is open.', 58, 150, 22, '#93c5fd', 'left', '600');
+      MG.offers.slice(0, 4).forEach((o, i) => {
+        const y = 128 + i * 92;
+        g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, y, CW - 112, 82, 14); g.fill();
+        badge(o.club, 68, y + 9, 64);
+        textFit(`${o.club.name} offer ${MG.fmtM(o.fee)}`, 146, y + 28, 470, 22, '#fff', 'left', '800');
+        textFit(`for ${o.name} (${o.pos} · ★ ${o.rating} · worth ${MG.fmtM(o.value)})`, 146, y + 58, 470, 17, '#93c5fd', 'left', '600');
+        btn('Sell', 640, y + 12, 150, 58, () => { A.mgrAccept(o.id); this.draw(); }, { size: 24, primary: true });
+        btn('No', 806, y + 12, 150, 58, () => { A.mgrReject(o.id); this.draw(); }, { size: 24 });
+      });
+      text('LATEST', 58, 512, 16, '#facc15', 'left', '900');
+      (MG.log.length ? MG.log.slice(0, 3) : ['Nothing yet']).forEach((l, i) => textFit(l, 58, 538 + i * 22, CW - 120, 16, '#e0e7ff', 'left', '600'));
+      backTo('mgr');
+      btn('Squad', 272, CH - 104, 200, 72, () => { this.page = 0; this.go('mgrSquadList'); }, { size: 24 });
+      btn('Transfers', 488, CH - 104, 200, 72, () => this.go('mgrMarket'), { size: 24 });
+    }
+    // ---------- (4.0) THE CONTRACT TALK (in your office) ----------
+    if (this.screen === 'mgrTalkC' && MG) {
+      const T = MG.talk2;
+      if (!T) { head('CONTRACT TALK', 'He has left the office'); btn('Back', 56, CH - 104, 220, 72, () => this.go('mgrSquadList'), { size: 26 }); }
+      else {
+        const sn = surn(T.name), O = T.offer;
+        head(`${T.kind === 'sign' ? 'SIGNING' : 'CONTRACT'} · ${sn}`, `${T.pos} · age ${T.age} · ★ ${T.rating} · worth ${MG.fmtM(T.value)}${T.fee ? ` · fee agreed ${MG.fmtM(T.fee)} with ${T.club.name}` : ''}`);
+        if (T.now) textFit(`Now: ${yrsTxt(T.now.years)} · ${MG.fmtW(T.now.wage)} · ${MG.roleName[T.now.role]}${T.now.clause ? ` · clause ${MG.fmtM(T.now.clause)}` : ''}`, 58, 126, CW - 120, 18, '#93c5fd', 'left', '600');
+        if (T.done) {
+          text(T.ok ? (T.kind === 'sign' ? 'SIGNED! ✓' : 'NEW CONTRACT ✓') : 'NO DEAL', CW / 2, 250, 64, T.ok ? '#86efac' : '#fca5a5', 'center', '900');
+          textFit(T.msg ? T.msg.msg : '', CW / 2, 330, CW - 140, 26, '#fff', 'center', 'italic 700');
+          if (T.ok) text(`${O.years} season${O.years > 1 ? 's' : ''} · ${MG.fmtW(O.wage)} · ${MG.roleName[O.role]}`, CW / 2, 380, 24, '#e0e7ff', 'center', '700');
+          btn('Back ▶', CW / 2 - 180, CH - 120, 360, 84, () => A.mgrLeaveOffice(), { primary: true, size: 30 });
+        } else {
+          const rowL = (t, y) => text(t, 58, y + 33, 20, '#bfdbfe', 'left', '700');
+          rowL('Years', 140); [1, 2, 3, 4, 5].forEach((y, i) => btn(`${y}`, 220 + i * 112, 140, 104, 66, () => { A.mgrOfferSet('years', y); this.draw(); }, { size: 26, selected: O.years === y, sub: y === T.want ? 'he wants' : ' ' }));
+          rowL('Role', 214); MG.roles.forEach((r, i) => btn(MG.roleName[r], 220 + i * 186, 214, 178, 66, () => { A.mgrOfferSet('role', r); this.draw(); }, { size: 21, selected: O.role === r, sub: r === T.exp ? 'he expects' : ' ' }));
+          rowL('Clause', 288); T.clauses.forEach((c, i) => btn(c.x ? MG.fmtM(c.fee) : 'None', 220 + i * 186, 288, 178, 66, () => { A.mgrOfferSet('clauseX', c.x); this.draw(); }, { size: 21, selected: (O.clauseX || 0) === c.x, sub: c.x === 1.5 ? 'cheaper · risky' : c.x === 0 ? 'costs more' : ' ' }));
+          rowL('Wages', 362);
+          const step = O.wage >= 10 ? 1 : 0.5;
+          btn('−', 220, 362, 80, 66, () => { A.mgrOfferSet('wage', Math.max(0.5, O.wage - step)); this.draw(); }, { size: 40 });
+          text(MG.fmtW(O.wage), 432, 395, 30, '#fff', 'center', '900');
+          btn('+', 564, 362, 80, 66, () => { A.mgrOfferSet('wage', O.wage + step); this.draw(); }, { size: 40 });
+          if (T.ask != null) { textFit(`He wants about ${MG.fmtW(T.ask)}`, 664, 378, 300, 20, '#fde047', 'left', '800'); btn('Match it', 664, 394, 150, 34, () => { A.mgrOfferSet('wage', T.ask); this.draw(); }, { size: 16 }); }
+          else textFit(`He won't be a ${MG.roleName[O.role].toLowerCase()}!`, 664, 395, 300, 20, '#fca5a5', 'left', '800');
+          g.fillStyle = 'rgba(255,255,255,0.08)'; round(g, 56, 440, CW - 112, 70, 14); g.fill();
+          textFit(T.msg ? T.msg.msg : `"${T.kind === 'sign' ? 'So, what are you offering me?' : 'You wanted to see me, boss?'}"`, CW / 2, 475, CW - 150, 24, T.msg ? (T.msg.ok ? '#86efac' : T.msg.close ? '#fde047' : '#fca5a5') : '#fff', 'center', 'italic 700');
+          const after = T.bill + O.wage;
+          textFit(`Wage bill after: ${MG.fmtW(after)} of ${MG.fmtW(T.cap)} · tries left: ${4 - T.tries}`, 58, 530, CW - 120, 18, after > T.cap ? '#fca5a5' : '#93c5fd', 'left', '600');
+          btn('Leave', 56, CH - 104, 220, 72, () => A.mgrLeaveOffice(), { size: 26 });
+          btn('Offer contract ▶', CW - 56 - 380, CH - 112, 380, 84, () => { A.mgrOffer(); this.draw(); }, { primary: true, size: 30 });
+        }
+      }
     }
     // ---------- LINE-UP (before a game) / SUBS (in a game) ----------
     if (this.screen === 'mgrSquad' && MG && MG.exists) {
@@ -1166,7 +1334,7 @@ export class Menu {
             if (pl.q) { A.mgrUnsub(pl.mid); this.mgrPick = null; }
             else if (pickedBench) { A.mgrSub(pl.mid, pickedBench); this.mgrPick = null; }
             else this.mgrPick = pickedSlot === pl.slot ? null : { slot: pl.slot, mid: pl.mid };
-          } else if (pickedBench) { A.mgrSwap(pl.slot, pickedBench); this.mgrPick = null; }
+          } else if (pickedBench || (P && P.rid)) { A.mgrSwap(pl.slot, pickedBench || P.rid); this.mgrPick = null; }
           else if (pickedSlot >= 0 && pickedSlot !== pl.slot) { A.mgrSwap(pickedSlot, pl.mid); this.mgrPick = null; }
           else this.mgrPick = pickedSlot === pl.slot ? null : { slot: pl.slot, mid: pl.mid };
         }, { size: 1, selected: pickedSlot === pl.slot || pl.q });
@@ -1179,21 +1347,32 @@ export class Menu {
         if (pl.yellow) { g.fillStyle = '#facc15'; g.fillRect(x + 92, yy + 4, 8, 11); }
         if (pl.q) text('⇄', x + 4, yy + 12, 16, '#86efac', 'left', '900');
       });
-      // the bench
-      text(live ? 'BENCH · tap who comes on' : 'BENCH', 660, 132, 18, '#facc15', 'left', '900');
-      MG.bench.forEach((b, i) => {
-        const x = 660, yy = 148 + i * 62;
-        btn('', x, yy, 324, 56, () => {
+      // the bench (7 in the matchday squad) and (4.0) the reserves (not in the squad for the match)
+      const tab = live ? 'bench' : this.mgrTab || 'bench', pickedRes = P && P.rid ? P.rid : null;
+      if (live) text('BENCH · tap who comes on', 660, 132, 18, '#facc15', 'left', '900');
+      else {
+        btn(`Bench (${MG.bench.length})`, 660, 116, 158, 42, () => { this.mgrTab = 'bench'; this.draw(); }, { size: 18, selected: tab === 'bench' });
+        btn(`Reserves (${MG.reserves.length})`, 826, 116, 158, 42, () => { this.mgrTab = 'res'; this.draw(); }, { size: 18, selected: tab === 'res' });
+      }
+      (tab === 'res' ? MG.reserves : MG.bench).forEach((b, i) => {
+        const x = 660, yy = (live ? 148 : 166) + i * 58;
+        btn('', x, yy, 324, 52, () => {
           if (live) { if (b.q) return; if (P && P.mid && P.slot !== undefined) { A.mgrSub(P.mid, b.mid); this.mgrPick = null; } else this.mgrPick = pickedBench === b.mid ? null : { id: b.mid }; }
+          else if (tab === 'res') {
+            if (pickedSlot >= 0) { A.mgrSwap(pickedSlot, b.mid); this.mgrPick = null; }   // (into the 11: the starter goes to the reserves)
+            else if (pickedBench) { A.mgrBench(MG.bench.findIndex((x2) => x2.mid === pickedBench), b.mid); this.mgrPick = null; }
+            else this.mgrPick = pickedRes === b.mid ? null : { rid: b.mid };
+          }
+          else if (pickedRes) { A.mgrBench(i, pickedRes); this.mgrPick = null; }
           else if (pickedSlot >= 0) { A.mgrSwap(pickedSlot, b.mid); this.mgrPick = null; }
           else this.mgrPick = pickedBench === b.mid ? null : { id: b.mid };
-        }, { size: 1, selected: pickedBench === b.mid || b.q });
-        textFit(`${b.num}  ${b.name}`, x + 16, yy + 19, 220, 19, '#fff', 'left', '800');
-        text(`${b.pos}`, x + 16, yy + 42, 16, '#93c5fd', 'left', '800');
-        text(b.q ? 'coming on' : `fit ${b.fit}%`, x + 70, yy + 42, 15, b.q ? '#86efac' : fitCol(b.fit), 'left', '700');
-        text(`${b.rating}`, x + 308, yy + 28, 26, '#facc15', 'right', '900');
+        }, { size: 1, selected: pickedBench === b.mid || pickedRes === b.mid || b.q });
+        textFit(`${b.num}  ${b.name}`, x + 16, yy + 17, 220, 18, '#fff', 'left', '800');
+        text(`${b.pos}`, x + 16, yy + 39, 15, '#93c5fd', 'left', '800');
+        text(b.q ? 'coming on' : `fit ${b.fit}%`, x + 70, yy + 39, 15, b.q ? '#86efac' : fitCol(b.fit), 'left', '700');
+        text(`${b.rating}`, x + 308, yy + 26, 26, '#facc15', 'right', '900');
       });
-      if (!MG.bench.length) text('No one left on the bench', 660, 180, 20, '#93c5fd', 'left', '600');
+      if (!(tab === 'res' ? MG.reserves : MG.bench).length) text(tab === 'res' ? 'No reserves' : 'No one left on the bench', 660, 196, 20, '#93c5fd', 'left', '600');
       text(live ? 'Red rating = out of position' : 'Red rating = out of position · the bar = fitness (rest tired players!)', 40, 591, 15, '#93c5fd', 'left', '500');
       backTo(this.mgrBack || 'mgr');
       if (!live) btn('Auto pick', 272, CH - 104, 200, 72, () => { A.mgrAuto(); this.mgrPick = null; this.draw(); }, { size: 24, sub: 'Best fit 11' });

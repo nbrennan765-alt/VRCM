@@ -57,8 +57,9 @@ function hi(w, h) {
 
 export function buildWorld(scene, mapId = 'starter', venue = null) {
   const arenaKey = mapId.startsWith('arena:') ? mapId.slice(6) : null;
-  const isRoom = !!(venue && venue.room), isMed = !!(venue && venue.medical), isPress = !!(venue && venue.press);
-  if (isPress) mapId = 'press';
+  const isRoom = !!(venue && venue.room), isMed = !!(venue && venue.medical), isPress = !!(venue && venue.press), isOffice = !!(venue && venue.office);
+  if (isOffice) mapId = 'office';
+  else if (isPress) mapId = 'press';
   else if (isRoom) mapId = 'locker';
   else if (isMed) mapId = 'medical';
   else if (venue) mapId = 'home';
@@ -69,7 +70,8 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
   const ctx = { group, colliders: [], screen: null, targets: [], updaters: [],
     walls: { x: L / 2 + 4, z: W / 2 + 4, h: 0.9 }, outOfPlay: true,
     crowdTex: [], crowd: 0, ballLights: [{ dir: new THREE.Vector3(0, 1, 0) }] };
-  if (isPress) pressRoom(scene, ctx, venue);
+  if (isOffice) officeRoom(scene, ctx, venue);
+  else if (isPress) pressRoom(scene, ctx, venue);
   else if (isRoom) lockerRoom(scene, ctx, venue);
   else if (isMed) medicalRoom(scene, ctx, venue);
   else if (venue) homeGround(scene, ctx, venue);
@@ -106,7 +108,7 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     screen: ctx.screen || { show() {} }, walls: ctx.walls, outOfPlay: ctx.outOfPlay,
     ballStyle: ctx.ballStyle || 'classic', ballFeel: ctx.ballFeel || null,
     ballLights: ctx.ballLights, crowd: ctx.crowd, exposure: ctx.exposure || 1, store: ctx.store || null, mirror: ctx.mirror || null,
-    arena: ctx.arena || null, flare: ctx.flare || null, seats: ctx.seats || null, door: ctx.door || null, press: ctx.press || null,
+    arena: ctx.arena || null, flare: ctx.flare || null, seats: ctx.seats || null, door: ctx.door || null, press: ctx.press || null, office: ctx.office || null,
     hasAway: !!ctx.away, med: ctx.med || null,
     nets: ctx.nets || [],   // (2.0) goal nets that bulge when the ball hits them (goalnet.js)
     // where the away fans light their flares (west end, or the small side stand)
@@ -1637,6 +1639,157 @@ function medicalRoom(scene, ctx, venue) {
   ctx.arena = { id: 'medical', hx: hx - 0.06, hz: hz - 0.3, gw: 0, gh: 0, gd: 0.3, top: H - 1.5 };
   ctx.walls = { x: hx - 0.3, z: hz - 0.3, h: H };
   ctx.door = { x: -hx + 1.0, z: DZ, w: 0.8 };   // walk in here = back to the career screen
+  ctx.outOfPlay = false;
+  ctx.crowd = 0;
+  ctx.exposure = 1.0;
+  ctx.ballLights = [{ pos: new THREE.Vector3(0, H - 0.1, 0) }];
+}
+
+
+// ---------- (4.0) THE MANAGER'S OFFICE (manager career: contract talks) ----------
+// A wooden desk with your laptop and a name plate, the club badge on the wall behind you, a big window
+// looking out over the stadium, a trophy cabinet (your trophies) and a sofa. The player comes in
+// through the door, sits in the chair across the desk, and you talk about his contract.
+function officeRoom(scene, ctx, venue) {
+  const g = ctx.group, O = venue.office, hx = 4.2, hz = 3.6, H = 3.1;
+  const [c1, c2] = O.colours;
+  scene.background = new THREE.Color(0x05070d);
+  scene.fog = new THREE.Fog(0x05070d, 60, 120);
+  g.add(new THREE.HemisphereLight(0xfff8ee, 0x3b3226, 1.25));
+  const key = new THREE.DirectionalLight(0xfff3dd, 1.1); key.position.set(3, 5, 1); g.add(key);
+  const props = new THREE.Group(); g.add(props); g.userData.scenery = props;
+  const mat = (color, rough = 0.7, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+  const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return { c, g: c.getContext('2d') }; };
+  const box = (w, h, d, m, x, y, z, parent = props) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); parent.add(b); return b; };
+  const plane = (w, h, m, x, y, z, ry = 0, parent = props) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(x, y, z); p.rotation.y = ry; parent.add(p); return p; };
+  const cyl = (rt, rb, h, m, x, y, z, seg = 16, parent = props) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m); c.position.set(x, y, z); parent.add(c); return c; };
+  // floor: warm wooden boards + a club-colour rug under the desk
+  {
+    const { c, g: q } = cv(512, 512);
+    for (let i = 0; i < 16; i++) { q.fillStyle = ['#7c4a24', '#8a552b', '#6f4220', '#80502a'][i % 4]; q.fillRect(0, i * 32, 512, 32); q.fillStyle = 'rgba(0,0,0,0.25)'; q.fillRect(0, i * 32 + 31, 512, 1); q.fillRect(((i * 197) % 512), i * 32, 2, 32); }
+    for (let i = 0; i < 1800; i++) { q.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.05)'; q.fillRect(Math.random() * 512, Math.random() * 512, 6, 1); }
+    const t = canvasTex(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2.5, 2.5);
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2, hz * 2), new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 })); f.rotation.x = -Math.PI / 2; props.add(f);
+    const rug = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.0), mat(c1, 0.95)); rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.004, -0.9); props.add(rug);
+    const rug2 = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 2.7), mat(c2 === '#ffffff' || c2 === '#fff' ? 0x1f2937 : c2, 0.95)); rug2.rotation.x = -Math.PI / 2; rug2.position.set(0, 0.006, -0.9); props.add(rug2);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2, hz * 2), mat(0xf1f0ec, 0.9)); ceil.rotation.x = Math.PI / 2; ceil.position.y = H; props.add(ceil);
+    const lamp = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
+    for (const [x, z] of [[-1.6, -1.2], [1.6, -1.2], [-1.6, 1.6], [1.6, 1.6]]) { const l = new THREE.Mesh(new THREE.CircleGeometry(0.28, 24), lamp); l.rotation.x = Math.PI / 2; l.position.set(x, H - 0.01, z); props.add(l); }
+  }
+  // walls: cream with a dark wooden lower half and a club-colour line
+  {
+    const wall = mat(0xe9e4da, 0.9), wood = mat(0x4a2e18, 0.6), stripe = mat(c1, 0.5);
+    plane(hx * 2, H, wall, 0, H / 2, hz, Math.PI); plane(hx * 2, H, wall, 0, H / 2, -hz);
+    plane(hz * 2, H, wall, -hx, H / 2, 0, Math.PI / 2); plane(hz * 2, H, wall, hx, H / 2, 0, -Math.PI / 2);
+    box(hx * 2, 1.0, 0.04, wood, 0, 0.5, -hz + 0.02); box(hx * 2, 1.0, 0.04, wood, 0, 0.5, hz - 0.02);
+    box(0.04, 1.0, hz * 2, wood, -hx + 0.02, 0.5, 0); box(0.04, 1.0, hz * 2, wood, hx - 0.02, 0.5, 0);
+    box(hx * 2, 0.06, 0.05, stripe, 0, 1.03, -hz + 0.03); box(hx * 2, 0.06, 0.05, stripe, 0, 1.03, hz - 0.03);
+    box(0.05, 0.06, hz * 2, stripe, -hx + 0.03, 1.03, 0); box(0.05, 0.06, hz * 2, stripe, hx - 0.03, 1.03, 0);
+  }
+  // behind you: the club badge, the club name and "MANAGER"
+  {
+    plane(1.3, 1.3, new THREE.MeshBasicMaterial({ map: canvasTex(O.badge), transparent: true }), 0, 2.05, -hz + 0.05);
+    const { c, g: q } = cv(1024, 200); q.clearRect(0, 0, 1024, 200);
+    q.fillStyle = '#1f2937'; q.font = '900 84px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(O.clubName.toUpperCase(), 512, 70, 1000);
+    q.fillStyle = c1; q.font = '800 52px sans-serif'; q.fillText('MANAGER\u2019S OFFICE', 512, 160);
+    plane(3.0, 0.58, new THREE.MeshBasicMaterial({ map: canvasTex(c), transparent: true }), 0, 1.25, -hz + 0.05);
+  }
+  // the DESK (between you and the player): wooden top, front panel, laptop, name plate, papers, a mug
+  const dz = -1.15, dh = 0.76;
+  {
+    const top = mat(0x5b3a1f, 0.45), side = mat(0x3f2814, 0.6);
+    box(2.2, 0.06, 0.95, top, 0, dh, dz);
+    box(2.1, dh - 0.06, 0.04, side, 0, (dh - 0.06) / 2, dz + 0.42);
+    for (const sx of [-1, 1]) box(0.06, dh - 0.03, 0.88, side, sx * 1.05, (dh - 0.03) / 2, dz);
+    // laptop (open, facing you)
+    const grey = mat(0x9ca3af, 0.35, 0.6);
+    box(0.42, 0.018, 0.29, grey, 0.35, dh + 0.04, dz - 0.12);
+    const scr = cv(256, 160); scr.g.fillStyle = '#0b1220'; scr.g.fillRect(0, 0, 256, 160); scr.g.fillStyle = c1; scr.g.fillRect(0, 0, 256, 26);
+    scr.g.fillStyle = '#e5e7eb'; scr.g.font = '700 18px sans-serif'; scr.g.fillText('SQUAD · CONTRACTS', 12, 19);
+    for (let i = 0; i < 6; i++) { scr.g.fillStyle = i % 2 ? '#1e293b' : '#111827'; scr.g.fillRect(8, 34 + i * 20, 240, 18); scr.g.fillStyle = '#93c5fd'; scr.g.fillRect(14, 39 + i * 20, 60 + (i * 37) % 90, 7); scr.g.fillStyle = '#facc15'; scr.g.fillRect(210, 39 + i * 20, 28, 7); }
+    const lid = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.26), new THREE.MeshBasicMaterial({ map: canvasTex(scr.c) }));
+    lid.position.set(0.35, dh + 0.17, dz - 0.27); lid.rotation.set(-0.25, Math.PI, 0); props.add(lid);
+    box(0.42, 0.28, 0.012, grey, 0.35, dh + 0.17, dz - 0.285).rotation.x = 0.25;
+    // name plate (facing the player): your name
+    const { c: nc, g: n } = cv(512, 128); n.fillStyle = '#facc15'; n.fillRect(0, 0, 512, 128); n.fillStyle = '#1f2937'; n.font = '900 58px sans-serif'; n.textAlign = 'center'; n.textBaseline = 'middle'; n.fillText(O.you, 256, 52, 480);
+    n.font = '700 30px sans-serif'; n.fillText('MANAGER', 256, 104);
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.1), new THREE.MeshBasicMaterial({ map: canvasTex(nc) }));
+    plate.position.set(-0.45, dh + 0.07, dz + 0.3); plate.rotation.x = -0.35; props.add(plate);
+    box(0.4, 0.1, 0.02, mat(0x1f2937, 0.4), -0.45, dh + 0.065, dz + 0.285).rotation.x = -0.35;
+    // the CONTRACT on the desk (in front of the player's chair) + a pen
+    const { c: pc, g: pq } = cv(256, 340); pq.fillStyle = '#fafafa'; pq.fillRect(0, 0, 256, 340); pq.fillStyle = '#111827'; pq.font = '800 26px serif'; pq.textAlign = 'center'; pq.fillText('CONTRACT', 128, 40);
+    pq.fillStyle = '#9ca3af'; for (let i = 0; i < 11; i++) pq.fillRect(24, 64 + i * 20, 160 + (i * 29) % 50, 4);
+    pq.fillStyle = c1; pq.fillRect(24, 300, 110, 3); pq.fillStyle = '#111827'; pq.font = '600 14px sans-serif'; pq.textAlign = 'left'; pq.fillText('signed', 24, 322);
+    const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.21, 0.28), new THREE.MeshStandardMaterial({ map: canvasTex(pc), roughness: 0.9 }));
+    paper.rotation.x = -Math.PI / 2; paper.rotation.z = 0.15; paper.position.set(-0.1, dh + 0.032, dz + 0.12); props.add(paper);
+    const pen = cyl(0.006, 0.006, 0.15, mat(0x111827, 0.3, 0.4), 0.08, dh + 0.04, dz + 0.12, 8); pen.rotation.z = Math.PI / 2; pen.rotation.y = 0.5;
+    // a mug in club colours
+    cyl(0.04, 0.035, 0.1, mat(c1, 0.4), -0.85, dh + 0.08, dz - 0.15, 16);
+  }
+  // YOUR chair (behind the desk) and the PLAYER'S chair (across the desk)
+  const chairAt = (x, z, faceZ, colour) => {
+    const m = mat(colour, 0.55), legs = mat(0x111827, 0.4, 0.5);
+    box(0.55, 0.08, 0.52, m, x, 0.47, z);
+    box(0.55, 0.62, 0.08, m, x, 0.84, z - faceZ * 0.24);
+    for (const sx of [-1, 1]) box(0.06, 0.06, 0.4, m, x + sx * 0.28, 0.66, z - faceZ * 0.02);
+    cyl(0.03, 0.03, 0.4, legs, x, 0.24, z, 8);
+    for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5; box(0.3, 0.03, 0.04, legs, x + Math.cos(a) * 0.15, 0.04, z + Math.sin(a) * 0.15).rotation.y = -a; }
+  };
+  chairAt(0, -2.05, 1, 0x111827);
+  chairAt(0, -0.1, -1, 0x7c2d12);
+  // the big WINDOW (right wall): the stadium outside, lit up
+  {
+    const W2 = 3.4, Hh = 1.5, { c, g: q } = cv(1024, 452);
+    const sky = q.createLinearGradient(0, 0, 0, 220); sky.addColorStop(0, '#0b1a3a'); sky.addColorStop(1, '#3b5b9a'); q.fillStyle = sky; q.fillRect(0, 0, 1024, 452);
+    q.fillStyle = '#1f2937'; q.beginPath(); q.moveTo(0, 300); q.lineTo(120, 150); q.lineTo(900, 150); q.lineTo(1024, 300); q.lineTo(1024, 452); q.lineTo(0, 452); q.fill();
+    for (let i = 0; i < 700; i++) { q.fillStyle = ['#e5e7eb', c1, '#9ca3af', '#f8fafc'][i % 4]; q.fillRect(130 + Math.random() * 760, 160 + Math.random() * 90, 3, 3); }
+    q.fillStyle = '#2f8a3c'; q.beginPath(); q.moveTo(70, 452); q.lineTo(220, 270); q.lineTo(800, 270); q.lineTo(954, 452); q.fill();
+    q.strokeStyle = 'rgba(255,255,255,0.8)'; q.lineWidth = 3; q.beginPath(); q.moveTo(220, 270); q.lineTo(800, 270); q.lineTo(954, 452); q.moveTo(220, 270); q.lineTo(70, 452); q.moveTo(512, 270); q.lineTo(512, 452); q.stroke();
+    for (const x of [140, 884]) { q.fillStyle = '#9ca3af'; q.fillRect(x - 3, 40, 6, 120); q.fillStyle = '#fffbe6'; q.fillRect(x - 26, 28, 52, 18); }
+    const win = plane(W2, Hh, new THREE.MeshBasicMaterial({ map: canvasTex(c) }), hx - 0.03, 1.8, -0.6, -Math.PI / 2);
+    void win;
+    const fr = mat(0x1f2937, 0.4, 0.5);
+    box(0.1, 0.08, W2 + 0.12, fr, hx - 0.05, 1.8 + Hh / 2, -0.6); box(0.2, 0.1, W2 + 0.12, fr, hx - 0.1, 1.8 - Hh / 2, -0.6);
+    for (const z of [-0.6 - W2 / 2, -0.6, -0.6 + W2 / 2]) box(0.1, Hh, 0.07, fr, hx - 0.05, 1.8, z);
+  }
+  // the TROPHY CABINET (left wall): glass shelves with your trophies (gold cups)
+  {
+    const wood = mat(0x3f2814, 0.6), glass = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.05, transparent: true, opacity: 0.18 });
+    const gold = mat(0xfacc15, 0.25, 0.9), cx = -hx + 0.3, cz = -0.9;
+    box(0.5, 2.2, 1.9, wood, cx, 1.1, cz); box(0.02, 1.9, 1.75, glass, cx + 0.26, 1.2, cz);
+    for (const y of [0.55, 1.1, 1.65]) box(0.42, 0.03, 1.75, mat(0xe5e7eb, 0.2), cx + 0.02, y, cz);
+    const n = Math.min(9, O.trophies || 0);
+    for (let i = 0; i < n; i++) {
+      const y = [0.57, 1.12, 1.67][Math.floor(i / 3)], z = cz - 0.55 + (i % 3) * 0.55;
+      cyl(0.05, 0.07, 0.04, gold, cx + 0.02, y + 0.02, z, 12); cyl(0.015, 0.015, 0.1, gold, cx + 0.02, y + 0.09, z, 8);
+      const cup = cyl(0.09, 0.04, 0.14, gold, cx + 0.02, y + 0.21, z, 16); void cup;
+      for (const s2 of [-1, 1]) { const h = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.008, 6, 12, Math.PI), gold); h.position.set(cx + 0.02, y + 0.22, z + s2 * 0.1); h.rotation.set(0, Math.PI / 2, s2 * Math.PI / 2); props.add(h); }
+    }
+    if (!n) { const { c, g: q } = cv(256, 64); q.fillStyle = '#9ca3af'; q.font = '700 26px sans-serif'; q.textAlign = 'center'; q.fillText('Your trophies go here', 128, 40); plane(0.9, 0.22, new THREE.MeshBasicMaterial({ map: canvasTex(c), transparent: true }), cx + 0.28, 1.35, cz, Math.PI / 2); }
+  }
+  // a SOFA and a plant by the door side, a TV on the wall facing you
+  {
+    const sofa = mat(0x334155, 0.85);
+    box(1.8, 0.42, 0.75, sofa, -2.2, 0.21, 2.95); box(1.8, 0.55, 0.18, sofa, -2.2, 0.62, 3.25);
+    for (const sx of [-1, 1]) box(0.18, 0.6, 0.75, sofa, -2.2 + sx * 0.9, 0.3, 2.95);
+    cyl(0.2, 0.16, 0.42, mat(0xf5f5f4, 0.6), 3.6, 0.21, 3.1, 16);
+    for (let i = 0; i < 9; i++) { const lf = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), mat(0x2f7d32, 0.8)); lf.position.set(3.6 + Math.cos(i * 2.1) * 0.15, 0.55 + (i % 3) * 0.16, 3.1 + Math.sin(i * 2.1) * 0.15); lf.scale.set(1, 1.5, 0.6); props.add(lf); }
+    const { c, g: q } = cv(512, 288); q.fillStyle = '#0b1220'; q.fillRect(0, 0, 512, 288); q.drawImage(O.badge, 186, 40, 140, 140);
+    q.fillStyle = '#e5e7eb'; q.font = '900 34px sans-serif'; q.textAlign = 'center'; q.fillText(O.clubName.toUpperCase(), 256, 225, 480); q.fillStyle = c1; q.fillRect(0, 270, 512, 18);
+    plane(1.5, 0.85, new THREE.MeshBasicMaterial({ map: canvasTex(c) }), -0.4, 1.95, hz - 0.04, Math.PI);
+    box(1.58, 0.92, 0.04, mat(0x111827, 0.3, 0.3), -0.4, 1.95, hz - 0.01);
+  }
+  // the DOOR (wall facing you, on the right): the player comes in here
+  const DX = 2.3;
+  {
+    const frame = mat(0x3f2814, 0.5), door = mat(0x6b4423, 0.55);
+    box(1.0, 2.2, 0.06, door, DX, 1.1, hz - 0.04);
+    box(0.08, 2.3, 0.1, frame, DX - 0.54, 1.15, hz - 0.05); box(0.08, 2.3, 0.1, frame, DX + 0.54, 1.15, hz - 0.05); box(1.16, 0.08, 0.1, frame, DX, 2.3, hz - 0.05);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), mat(0xfacc15, 0.25, 0.9)); knob.position.set(DX - 0.36, 1.0, hz - 0.1); props.add(knob);
+  }
+  ctx.office = { you: { x: 0, z: -2.0 }, chair: { x: 0, z: -0.1 }, door: { x: DX, z: hz - 0.5 }, desk: { z: dz, h: dh } };
+  ctx.arena = { id: 'office', hx: hx - 0.06, hz: hz - 0.3, gw: 0, gh: 0, gd: 0.3, top: H - 1.5 };
+  ctx.walls = { x: hx - 0.3, z: hz - 0.3, h: H };
   ctx.outOfPlay = false;
   ctx.crowd = 0;
   ctx.exposure = 1.0;

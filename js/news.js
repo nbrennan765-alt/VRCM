@@ -10,6 +10,11 @@ export const NEWS = [
   {
     title: 'Version 4.0',
     items: [
+      'MANAGER TRANSFERS: buy and sell players in the transfer windows (the summer, and January after Gameweek 19) · look at every club\'s players, league by league · make an offer: they say yes, ask for more, or no (3 tries) · some players won\'t join a smaller club',
+      'YOUR OFFICE: contract talks happen in your own office · the player walks in and sits across your desk · agree the years, his wages, his role (Key player, Starter, Rotation, Backup) and a release clause · he tells you if it\'s a deal, nearly there, or no way',
+      'OFFERS FOR YOUR PLAYERS: other clubs bid for your players while a window is open · sell or say no · put a player on the transfer list to get more offers · a club that pays a release clause takes him straight away',
+      'CONTRACTS + MONEY: every player has an age, a value, wages and a contract · a transfer budget and a wage budget · prize money at the end of the season · contracts run out (renew them!) · old players retire, young ones get better · youth players come up if your squad is small',
+      'HAPPY PLAYERS: players who were promised games get unhappy if they don\'t play (they play a bit worse and want to leave) · 25-man squad: 11, a bench of 7 and the reserves · signings go straight onto your bench',
       'MANAGER CAREER: a brand new mode on the home screen · you\'re the boss, not a player · pick any club in any league · its own save, so your player career stays as it is',
       'YOUR SQUAD: 18 players (11 + 7 on the bench) · pick your starting 11 and where they play · a player out of his position plays worse · Auto pick picks the best 11 for you',
       'TIRED PLAYERS: players who play every game get tired and play worse · rest them and use your bench',

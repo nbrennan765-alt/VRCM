@@ -48,7 +48,8 @@ import { FORMATIONS, formationOf, formationName } from './formations.js';
 import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
 import { Match, DIFFICULTY, levelStrength, teamStyle } from './match.js';
-import { ManagerCareer, slotPenalty, MENTALITY, PRESSING, SHAPES, TALKS, talkSet, talkResult, talkReaction, applyTactics, MAX_SUBS } from './manager.js';   // (4.0) MANAGER CAREER
+import { ManagerCareer, slotPenalty, MENTALITY, PRESSING, SHAPES, TALKS, talkSet, talkResult, talkReaction, applyTactics, MAX_SUBS,
+  ROLES, ROLE_NAME, CLAUSES, fmtM, fmtW, valueOf, MAX_SQUAD, MIN_SQUAD } from './manager.js';   // (4.0) MANAGER CAREER
 import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf, TIER_STARS, TIER_INFO, groundPoints, ELITE, AWARD_INFO, awardsOn } from './career.js';
 import { TEAMS, teamById, homeKit, awayKit, venueTier, badgeCanvas, stadiumStars, DIV_IDS, COUNTRIES, countryOfDiv, isTopDiv, divById } from './teams.js';
 import { Voice } from './voice.js';
@@ -104,7 +105,7 @@ function loadMap(id, remember = true, venue = null) {
     if (t) venue = { team: t, tier: venueTier(t) }; else id = 'starter';
   }
   world = buildWorld(scene, id, venue);
-  if (venue) world.id = venue.press ? 'press' : venue.room ? 'locker' : venue.medical ? 'medical' : 'home:' + venue.team.id;
+  if (venue) world.id = venue.office ? 'office' : venue.press ? 'press' : venue.room ? 'locker' : venue.medical ? 'medical' : 'home:' + venue.team.id;
   // some maps change the ball (snow: orange ball, slower rolling, less bounce)
   Object.assign(CONFIG.ball, BALL_DEFAULTS, world.ballFeel || {});
   renderer.toneMappingExposure = world.exposure;
@@ -349,7 +350,7 @@ const playerCareer = new Career(), mgrCareer = new ManagerCareer();
 let career = playerCareer;
 function useMgr(on) {
   if (G.match || G.halfMatch) return;   // (not in the middle of a game)
-  if (!!G.mgrMode !== !!on && (G.room || G.press || G.tunnel || G.training)) clearScenes();   // (the other career's dressing room / press room goes)
+  if (!!G.mgrMode !== !!on && (G.room || G.press || G.tunnel || G.training || G.office)) clearScenes();   // (the other career's dressing room / press room goes)
   career = on ? mgrCareer : playerCareer; G.mgrMode = !!on;
 }
 avatarReady = true;
@@ -533,6 +534,20 @@ const menu = new Menu(scene, {
   mgrGo: () => { menu.close(); leaveRoom(); },
   mgrSimRest: () => mgrSimRest(),
   mgrNewSeason: () => { G.seasonEnd = mgrCareer.newSeason(); menu.draw(); },
+  // (4.0) SQUAD, CONTRACTS AND TRANSFERS
+  mgrBench: (i, id) => { if (!mgrLive()) mgrCareer.setBench(i, id); },
+  mgrList: (id) => mgrCareer.toggleList(id),
+  mgrRelease: (id) => { const r = mgrCareer.release(id); flash(r.msg, r.ok ? '#86efac' : '#fca5a5', 3); return r; },
+  mgrRenew: (id) => mgrOffice('renew', id),
+  mgrSign: (key) => mgrOffice('sign', key),
+  mgrMarket: (div, line) => mgrCareer.transferList(div, line),
+  mgrTarget: (key) => mgrTargetView(key),
+  mgrBid: (key, fee) => { const t = mgrCareer.findTarget(key); if (!t) return { msg: 'He isn\'t there any more.' }; G.mgrBidMsg = { key, ...mgrCareer.bid(t, fee) }; return G.mgrBidMsg; },
+  mgrOfferSet: (k, v) => { const O = G.office; if (O && !O.T.done) { O.T.offer[k] = v; } },
+  mgrOffer: () => mgrOfferNow(),
+  mgrLeaveOffice: () => leaveOffice(),
+  mgrAccept: (oid) => { const r = mgrCareer.acceptOffer(oid); flash(r.msg, r.ok ? '#86efac' : '#fca5a5', 4); return r; },
+  mgrReject: (oid) => mgrCareer.rejectOffer(oid),
   pickPos: (id) => { G.newPos = id; },
   startCareer: (clubId) => { career.start(G.newPos || 'ST', clubId, G.newLevel || 'intermediate'); menu.go('hub'); },
   pickLevel: (lv) => { G.newLevel = lv; },
@@ -1001,7 +1016,7 @@ function buildMenuAvatar() {
 }
 function placeMenuMirror() {
   const sp = menu.mirrorSpot;
-  if (!sp || menu.screen === 'loading' || !avatarReady) { menuMirror.show(false); return; }
+  if (!sp || menu.screen === 'loading' || !avatarReady || G.office) { menuMirror.show(false); return; }   // (4.0: not in your office — it would hide the player)
   try {
     buildMenuAvatar();
     menuMirror.setName(prefs.name || 'Player', career.exists && career.club ? career.club.name.toUpperCase() : 'LOOKING GOOD');
@@ -1319,6 +1334,7 @@ function frame(dt, cam = camera, draw = true) {
   if (G.mode !== 'menu' && G.tunnel) tunnelStep(dt);
   if (G.mode !== 'menu' && G.ceremony) ceremonyStep(dt);
   if (G.mode !== 'menu' && G.medical) medStep(dt);
+  if (G.mode !== 'menu' && G.office) officeStep(dt);   // (4.0) the manager's office
   if (G.mode === 'menu') { // menu: slow orbit camera
     const a = G.time * 0.05;
     rig.rotation.y = 0;
@@ -1478,6 +1494,7 @@ function clearScenes() {
   if (G.tunnel) clearTunnel();
   if (G.medical) clearMedical();
   if (G.press) clearPress();
+  if (G.office) clearOffice();   // (4.0)
 }
 const KEEPER_KIT = { shirt: '#22c55e', shorts: '#111827', trim: '#14532d', second: '#16a34a', pattern: 'pin' };
 
@@ -2175,7 +2192,7 @@ function beginMatch(keepWorld = false) {
   G.match.comp = cupTie ? cupTie.comp : null; G.match.compName = cupTie ? cupTie.compName : null;
   if (G.mgrMode) {   // (4.0) MANAGER CAREER: you watch from your technical area (our AI manager isn't there: that's you)
     const m = G.match, T = career.M.tactics;
-    m.baseStyle0 = { ...m.style[0] }; m.startMids = career.M.lineup.slice(); m.startShape = T.shape;
+    m.baseStyle0 = { ...m.style[0] }; m.startMids = career.M.lineup.slice(); m.startShape = T.shape; m.startBench = career.benchIds.slice();
     if (G.mgrTalk && G.mgrTalk.pre) m.setMorale(0, G.mgrTalk.pre.v);
     mgrStyle(m);
     const me = m.managers.find((M) => M.team === 0); if (me) me.mesh.visible = false;
@@ -2481,14 +2498,18 @@ function mgrView() {
     const on = m.players.filter((p) => p.team === 0);
     xi = slots.map((sl, i) => { const p = on.find((q) => q.slot === i), sp = p && C.player(p.mid);
       return p ? { slot: i, mid: p.mid, num: p.num, name: p.pname || '', rating: p.rating, fit: sp ? sp.fit : 100, own: sp ? sp.pos : '', out: !!sp && slotPenalty(sp, sl) > 0, hurt: !!p.hurt, yellow: !!p.yellows, q: m.mgrQ.some((x) => x.off === p.mid) } : { slot: i, empty: true }; });
-    bench = M.squad.filter((p) => !on.some((q) => q.mid === p.id) && !m.mgrOff.includes(p.id) && !(m.startMids || []).filter((id) => !on.some((q) => q.mid === id)).includes(p.id));
+    bench = (m.startBench || C.benchIds).map((id) => C.player(id)).filter((p) => p && !on.some((q) => q.mid === p.id) && !m.mgrOff.includes(p.id));
   } else {
     const S = C.squad(D.club);
     xi = S.map((p) => { const sp = C.player(p.mid); return { slot: p.slot, mid: p.mid, num: p.num, name: p.name, rating: p.rating, fit: p.fit, own: sp.pos, out: slotPenalty(sp, slots[p.slot]) > 0 }; });
     bench = C.benchIds.map((id) => C.player(id));
   }
   const tk = (k) => { const p = T.takers[k] && C.player(T.takers[k]); return p ? surOf(p.name) : 'Auto'; };
-  const N = M.stats;
+  const N = M.stats, Wn = C.window, over = C.seasonOver;
+  const happyOf = (h) => (h >= 60 ? 'happy' : h >= 35 ? 'ok' : 'unhappy');
+  const row = (p) => { const r = C.rating(p); return { mid: p.id, num: p.num, name: p.name, pos: p.pos, line: p.line, age: p.age, rating: r, fit: p.fit, value: valueOf(r, p.age),
+    years: p.con.years - (over ? 1 : 0), wage: p.con.wage, role: p.con.role, clause: p.con.clause, happy: happyOf(p.happy), happyN: p.happy, listed: !!p.listed,
+    apps: p.apps || 0, starts: p.starts || 0, xi: M.lineup.includes(p.id), bench: C.benchIds.includes(p.id), canTalk: C.canTalk(p.id), releaseCost: C.releaseCost(p) }; };
   return { exists: true, live: !!m, ht: !!G.halfMatch, club: C.club, season: D.season, week: D.week, position: C.position(), divName: C.divName, shape: T.shape, shapes: SHAPES,
     slots: slots.map((sl) => ({ p: sl.p, label: sl.label, line: sl.line })), xi,
     bench: bench.map((p) => ({ mid: p.id, num: p.num, name: p.name, pos: p.pos, line: p.line, rating: C.rating(p), fit: p.fit, q: !!(m && m.mgrQ.some((x) => x.on.mid === p.id)) })),
@@ -2498,7 +2519,15 @@ function mgrView() {
     talk: G.mgrTalk || null, talks: talkSet(G.halfMatch ? G.halfMatch.score[0] : null, G.halfMatch ? G.halfMatch.score[1] : null),
     score: m ? m.score.slice() : null, minute: m ? m.minuteText || '' : '', opp: m ? m.opponent : null,
     record: `P${N.p} W${N.w} D${N.d} L${N.l}`, goals: `${N.gf}–${N.ga}`, strength: Math.round(C.lineupStrength), trophies: D.careerStats ? D.careerStats.trophies || 0 : 0,
-    level: D.difficulty || 'intermediate' };
+    level: D.difficulty || 'intermediate',
+    // (4.0) the whole squad with contracts, reserves, money, the window, offers, the latest news
+    squad: M.squad.map(row).sort((a, b) => ['GK', 'DEF', 'MID', 'FWD'].indexOf(a.line) - ['GK', 'DEF', 'MID', 'FWD'].indexOf(b.line) || b.rating - a.rating),
+    reserves: m ? [] : C.reserveIds.map((id) => C.player(id)).map((p) => ({ mid: p.id, num: p.num, name: p.name, pos: p.pos, line: p.line, rating: C.rating(p), fit: p.fit })),
+    size: M.squad.length, maxSquad: MAX_SQUAD, minSquad: MIN_SQUAD, bank: M.money.bank, cap: M.money.cap, bill: C.wageBill, fmtM, fmtW, roleName: ROLE_NAME, roles: ROLES,
+    window: { open: !!Wn.open, name: Wn.name, left: Wn.left || 0 },
+    offers: M.offers.map((o) => { const p = C.player(o.pid); return p ? { id: o.id, pid: o.pid, name: p.name, pos: p.pos, rating: C.rating(p), club: teamById(o.club), fee: o.fee, value: valueOf(C.rating(p), p.age) } : null; }).filter(Boolean),
+    log: M.log.slice(0, 8).map((l) => l.txt), lastClause: M.lastClause || null, note: M.seasonNote || null,
+    talk2: G.office ? officeView() : null };
 }
 // tactics on the pitch: the club's own way of playing + your mentality and pressing (+ the team-talk mood)
 function mgrStyle(m) {
@@ -2582,7 +2611,10 @@ function endManagerMatch() {
   const mins = {}, end = 90;
   for (const id of m.startMids || []) mins[id] = end;
   for (const x of m.subs) if (x.team === 0 && x.onMid) { mins[x.offMid] = Math.min(mins[x.offMid] ?? end, x.minute); mins[x.onMid] = Math.max(1, end - x.minute); }
-  C.afterMatch(mine, theirs, mins);
+  const nOff = C.M.offers.length, gone = C.M.lastClause;
+  C.afterMatch(mine, theirs, mins, (m.startMids || []).slice());
+  if (C.M.lastClause && C.M.lastClause !== gone) flash(`${C.M.lastClause.name} has gone: ${C.M.lastClause.club} paid his release clause (${fmtM(C.M.lastClause.fee)})`, '#fca5a5', 6);
+  else if (C.M.offers.length > nOff) flash(`New transfer offer${C.M.offers.length - nOff > 1 ? 's' : ''} for your players · check Offers`, '#fde047', 5);
   if (m.startShape && m.startShape !== C.M.tactics.shape) C.setShape(C.M.tactics.shape);   // (the line-up fits the new shape next time)
   G.fulltime = { home: teamById(fx.home), away: teamById(fx.away), hg, ag, outcome: res.outcome, position: C.position(),
     cup: res.cup || res.elite ? { round: res.round, won: res.won, pens: res.pens, final: res.final, name: m.compName, knockout: res.cup } : null,
@@ -2591,6 +2623,110 @@ function endManagerMatch() {
   G.mgrTalk = null;
   stopMatch();
   openMenu('mgrFull');
+}
+
+// ---------- (4.0) THE MANAGER'S OFFICE: contract talks ----------
+// The player walks in through the door and sits across the desk from you. On your menu you pick the
+// years, his role, a release clause and his wages; he tells you what he thinks (a speech bubble too).
+function mgrTargetView(key) {
+  const C = mgrCareer, t = C.findTarget(key); if (!t) return null;
+  const club = teamById(t.club), b = C.M.bids[key], W = C.window;
+  return { ...t, club: club, ask: C.askingFee(t), agreed: C.agreedFee(key), tries: b && b.w === W.key ? b.n : 0, window: W.open, msg: G.mgrBidMsg && G.mgrBidMsg.key === key ? G.mgrBidMsg : null,
+    expect: ROLE_NAME[C.expectRole(t.rating)], full: C.M.squad.length >= MAX_SQUAD };
+}
+function mgrOffice(kind, ref) {
+  const C = mgrCareer;
+  const who = kind === 'renew' ? C.player(ref) : C.findTarget(ref); if (!who) return false;
+  if (kind === 'renew' && !C.canTalk(who.id)) { flash(`${surOf(who.name)} doesn't want to talk yet. Try again in a few games.`, '#fca5a5', 3); return false; }
+  if (kind === 'sign' && !C.agreedFee(who.key)) { flash('Agree a fee with his club first.', '#fca5a5', 3); return false; }
+  const info = C.talkInfo(kind, who);
+  const offer = { years: Math.min(5, Math.max(1, info.want)), role: info.exp, clauseX: 2, wage: 0 };
+  offer.wage = C.asking(kind, info, offer) || 1;
+  const T = { kind, who, info, offer, tries: 0, msg: null, done: false, back: menu.screen };
+  startOffice(T);
+  return true;
+}
+function startOffice(T) {
+  const C = mgrCareer, club = C.club, D = C.data;
+  if (G.room) { for (const mt of G.room.mates) scene.remove(mt.mesh); G.room = null; }
+  loadMap('office', false, { team: club, office: { colours: [club.c1, club.c2], clubName: club.name, badge: badgeCanvas(club, 256), you: prefs.name || 'Boss', trophies: (D.careerStats && D.careerStats.trophies) || 0 } });
+  CONFIG.role = 'outfield'; if (gloves.held) gloves.release(ball); gloves.on = false;
+  const O = world.office, from = T.kind === 'sign' ? teamById(T.who.club) : club, gk = T.who.line === 'GK';
+  const kit = homeKit(from), mats = kitMats(gk ? { ...KEEPER_KIT, badge: kit.badge } : kit);
+  const mesh = buildPlayer(mats, 5, gk, { num: T.kind === 'renew' ? T.who.num : undefined });
+  mesh.position.set(O.door.x, 0, O.door.z); mesh.rotation.y = Math.PI; scene.add(mesh);
+  const bub = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
+  bub.scale.set(1.5, 0.49, 1); bub.visible = false; scene.add(bub);
+  G.office = { T, mesh, bub, tex: [], phase: 'in', t: 0, k: 0, sayT: 0, away: 0,
+    path: [new THREE.Vector3(O.door.x, 0, O.door.z - 0.9), new THREE.Vector3(0.75, 0, 0.75), new THREE.Vector3(O.chair.x, 0, O.chair.z + 0.62)] };
+  setPlayer(O.you.x, O.you.z, Math.PI);   // behind your desk, facing the chair (and the door)
+  ball.place(-3.4, -3.0); ball.vel.set(0, 0, 0); ball.spin.set(0, 0, 0);
+  G.fulltime = null; loco.stop(); sound.crowd(0);
+  flash(`YOUR OFFICE · ${T.kind === 'sign' ? 'signing' : 'contract talk with'} ${T.who.name}`, '#fde047', 3);
+  headInfo(); menu.open('mgrTalkC', headWorld, G.bodyYaw + 0.6);   // (the menu on your left, so you can see him)
+}
+function officeSay(txt, mood = null) {
+  const O = G.office; if (!O || !txt) return;
+  const tx = bubbleTexture(txt.replace(/^"|"$/g, ''), mood === 'good' ? true : mood === 'mad' ? 'mad' : false); O.tex.push(tx);
+  O.bub.material.map = tx; O.bub.material.needsUpdate = true; O.sayT = 4.5;
+}
+function clearOffice() {
+  const O = G.office; if (!O) return;
+  scene.remove(O.mesh); scene.remove(O.bub); for (const t of O.tex) t.dispose(); O.bub.material.dispose();
+  G.office = null;
+}
+function leaveOffice() {
+  const O = G.office, back = O ? (O.T.kind === 'sign' && O.T.done ? 'mgrSquadList' : O.T.back || 'mgrSquadList') : 'mgr';
+  clearOffice();
+  if (menu.isOpen) menu.go(back); else openMenu(back);
+}
+function mgrOfferNow() {
+  const O = G.office; if (!O || O.T.done) return null;
+  const r = mgrCareer.offerContract(O.T);
+  O.T.msg = r; if (r.ok || r.end) { O.T.done = true; O.T.ok = !!r.ok; O.leaveT = r.ok ? 2.5 : 0.8; }
+  officeSay(r.msg, r.ok ? 'good' : r.end ? 'mad' : null);
+  if (r.ok) { sound.roar?.(); flash(O.T.kind === 'sign' ? `SIGNED! ${O.T.who.name} joins ${mgrCareer.club.name} · he's on your bench (Line-up to start him)` : `${O.T.who.name} signs a new contract`, '#86efac', 5); }
+  return r;
+}
+function officeView() {
+  const O = G.office, T = O.T, C = mgrCareer, ask = C.asking(T.kind, T.info, T.offer);
+  return { kind: T.kind, name: T.who.name, pos: T.who.pos, age: T.info.age, rating: T.info.rating, value: T.info.value, want: T.info.want, exp: T.info.exp, offer: { ...T.offer },
+    ask, tries: T.tries || 0, msg: T.msg, done: T.done, ok: !!T.ok, fee: T.kind === 'sign' ? C.agreedFee(T.who.key) : 0, club: T.kind === 'sign' ? teamById(T.who.club) : null,
+    now: T.kind === 'renew' ? { years: T.who.con.years - (C.seasonOver ? 1 : 0), wage: T.who.con.wage, role: T.who.con.role, clause: T.who.con.clause } : null,
+    clauses: CLAUSES.map((x) => ({ x, fee: x ? Math.round(T.info.value * x * 100) / 100 : 0 })), bill: C.wageBill - (T.kind === 'renew' ? T.who.con.wage : 0), cap: C.money.cap };
+}
+function officeStep(dt) {
+  const O = G.office, m = O.mesh, U = m.userData, W = world.office; O.t += dt;
+  if (!U.legs) return;
+  const [L0, L1] = U.legs;
+  const walk = (to, speed = 1.25) => {
+    const d = to.clone().sub(m.position); d.y = 0; const len = d.length();
+    if (len < 0.05) return true;
+    m.position.addScaledVector(d.normalize(), Math.min(len, speed * dt)); m.rotation.y = Math.atan2(d.x, d.z);
+    const sw = Math.sin(O.t * 7.5) * 0.5; L0.hip.rotation.x = sw; L1.hip.rotation.x = -sw; L0.knee.rotation.x = Math.max(0, -sw) * 0.8; L1.knee.rotation.x = Math.max(0, sw) * 0.8;
+    U.arms[0].rotation.set(-sw * 0.6, 0, 0.1); U.arms[1].rotation.set(sw * 0.6, 0, -0.1);
+    return false;
+  };
+  const stand = () => { m.position.y = 0; L0.hip.rotation.x = L1.hip.rotation.x = 0; L0.knee.rotation.x = L1.knee.rotation.x = 0; };
+  if (O.phase === 'in') {
+    if (walk(O.path[O.k])) { O.k++; if (O.k >= O.path.length) { O.phase = 'sit'; officeSay(O.T.kind === 'sign' ? '"Hi boss. So, what are you offering me?"' : '"You wanted to see me, boss?"'); } }
+  } else if (O.phase === 'sit') {
+    m.position.set(W.chair.x, -0.4, W.chair.z + 0.06); m.rotation.y = Math.PI;
+    L0.hip.rotation.x = L1.hip.rotation.x = -1.5; L0.knee.rotation.x = L1.knee.rotation.x = 1.5;
+    U.arms[0].rotation.set(-0.7, 0, 0.25); U.arms[1].rotation.set(-0.7, 0, -0.25);
+    const happy = O.T.done && O.T.ok;
+    U.head.rotation.set(0.05 + Math.sin(O.t * 0.5) * 0.04, Math.sin(O.t * 0.35) * 0.15, 0);
+    if (happy) { U.arms[1].rotation.set(-2.6 + Math.sin(O.t * 8) * 0.1, 0, -0.2); }   // (a fist pump)
+    if (O.T.done && (O.leaveT -= dt) <= 0) { O.phase = 'out'; stand(); O.k = 0; O.outPath = [new THREE.Vector3(W.chair.x, 0, W.chair.z + 0.62), new THREE.Vector3(0.75, 0, 0.75), new THREE.Vector3(W.door.x, 0, W.door.z - 0.9), new THREE.Vector3(W.door.x, 0, W.door.z + 0.3)]; }
+  } else if (O.phase === 'out') {
+    if (O.k < O.outPath.length && walk(O.outPath[O.k], 1.4)) O.k++;
+    if (O.k >= O.outPath.length) m.visible = false;
+  }
+  // his speech bubble
+  O.sayT -= dt; O.bub.visible = O.sayT > 0 && m.visible;
+  if (O.bub.visible) O.bub.position.set(m.position.x, m.position.y + 2.35, m.position.z);
+  // closed the menu by mistake? it comes back
+  if (!menu.isOpen) { O.away += dt; if (O.away > 2) { O.away = 0; headInfo(); menu.open('mgrTalkC', headWorld, G.bodyYaw + 0.6); } } else O.away = 0;
 }
 
 // ---------- THE MEDICAL ROOM (0.8) ----------
