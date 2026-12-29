@@ -147,13 +147,13 @@ const clamp = THREE.MathUtils.clamp;
 // on the back, shorts, skin, striped socks, rounded boots. Skin tone and hair vary.
 const cap = (r, len, rs = 12) => new THREE.CapsuleGeometry(r, len, 6, rs);
 // 0.8: an athletic limb from y = top down to y = top − len: round ends, a muscle bulge (rMid) and a taper
-function limb(len, rTop, rMid, rBot, midAt = 0.35, top = 0.006, segs = 14) {
+function limb(len, rTop, rMid, rBot, midAt = 0.35, top = 0.006, segs = 14, lo = false) {
   const pts = [], R = (t) => (t < midAt ? rTop + (rMid - rTop) * Math.sin((t / midAt) * Math.PI / 2)
     : rBot + (rMid - rBot) * Math.cos(((t - midAt) / (1 - midAt)) * Math.PI / 2));
-  const yTop = top - rTop * 0.6, yBot = top - len + rBot * 0.6;
-  for (let i = 0; i <= 4; i++) { const a = (i / 4) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-4, rBot * Math.sin(a)), yBot - rBot * 0.6 * Math.cos(a))); }
-  for (let i = 1; i < 10; i++) { const t = 1 - i / 10; pts.push(new THREE.Vector2(R(t), yTop + (yBot - yTop) * t)); }
-  for (let i = 0; i <= 4; i++) { const a = Math.PI / 2 - (i / 4) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-4, rTop * Math.sin(a)), yTop + rTop * 0.6 * Math.cos(a))); }
+  const yTop = top - rTop * 0.6, yBot = top - len + rBot * 0.6, E = lo ? 2 : 4, M = lo ? 5 : 10;   // (2.0: lo = the far-away version)
+  for (let i = 0; i <= E; i++) { const a = (i / E) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-4, rBot * Math.sin(a)), yBot - rBot * 0.6 * Math.cos(a))); }
+  for (let i = 1; i < M; i++) { const t = 1 - i / M; pts.push(new THREE.Vector2(R(t), yTop + (yBot - yTop) * t)); }
+  for (let i = 0; i <= E; i++) { const a = Math.PI / 2 - (i / E) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-4, rTop * Math.sin(a)), yTop + rTop * 0.6 * Math.cos(a))); }
   return new THREE.LatheGeometry(pts, segs);
 }
 const down = (geo, len) => { geo.translate(0, -len / 2, 0); return geo; };
@@ -190,6 +190,32 @@ const GEO = {
   numPlate: new THREE.PlaneGeometry(0.24, 0.24),
   numFront: new THREE.PlaneGeometry(0.08, 0.08),
 };
+// (2.0) FAR-AWAY PLAYERS: the same shapes with fewer triangles (a player ~22 m+ away uses these). Same size, same
+// joints, same kit — from that far it looks the same, and a full match draws about a third of the triangles.
+// Tiny face details (eyes, brows, nose, ears) are left off: they're a few pixels at that distance.
+const LO_SKIP = new Set([GEO.vneck, GEO.ear, GEO.eye, GEO.pupil, GEO.brow, GEO.nose]);
+const GEO_LO = new Map([
+  [GEO.chest, (() => { const g = new THREE.CylinderGeometry(0.215, 0.17, 0.52, 10, 2);
+    const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i), x = p.getX(i), z = p.getZ(i);
+      const k = 1 + 0.1 * Math.cos((y / 0.52) * Math.PI); p.setXYZ(i, x * k, y, z * k * 0.64); }
+    g.computeVertexNormals(); return g; })()],
+  [GEO.shoulders, (() => { const g = new THREE.SphereGeometry(0.215, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1.06, 0.45, 0.64); return g; })()],
+  [GEO.shorts, (() => { const g = new THREE.CylinderGeometry(0.18, 0.205, 0.2, 10); g.scale(1, 1, 0.72); return g; })()],
+  [GEO.shortLeg, down(new THREE.CylinderGeometry(0.098, 0.112, 0.24, 7), 0.24)],
+  [GEO.thigh, limb(0.432, 0.074, 0.078, 0.054, 0.3, 0.006, 7, true)],
+  [GEO.shin, limb(0.4, 0.056, 0.066, 0.046, 0.3, 0.004, 7, true)],
+  [GEO.sockTop, down(new THREE.CylinderGeometry(0.068, 0.066, 0.05, 7), 0.05)],
+  [GEO.boot, (() => { const g = new THREE.CapsuleGeometry(0.056, 0.2, 2, 6); g.rotateX(Math.PI / 2); g.scale(1, 0.72, 1); g.translate(0, -0.035, 0.07); return g; })()],
+  [GEO.upperArm, limb(0.31, 0.05, 0.053, 0.04, 0.4, 0.005, 6, true)],
+  [GEO.sleeve, down(new THREE.CylinderGeometry(0.08, 0.072, 0.22, 7), 0.22)],
+  [GEO.foreArm, limb(0.296, 0.044, 0.046, 0.032, 0.25, 0.008, 6, true)],
+  [GEO.hand, new THREE.SphereGeometry(0.052, 6, 4)],
+  [GEO.glove, new THREE.SphereGeometry(0.078, 6, 4)],
+  [GEO.neck, new THREE.CylinderGeometry(0.05, 0.058, 0.1, 6)],
+  [GEO.head, new THREE.SphereGeometry(0.112, 12, 8)],
+  [GEO.hair, new THREE.SphereGeometry(0.117, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55)],
+]);
+export const LOD_FAR = 24, LOD_NEAR = 20;   // swap to the far version beyond 24 m, back to full detail inside 20 m
 // realistic shading: soft sheen on skin, fabric-like kits (lit by the stadium + reflections)
 export const SKINS = [0x8d5524, 0xc68642, 0xe0ac69, 0xf1c27d, 0x5c3a21, 0xffdbac].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.62, envMapIntensity: 0.5 }));
 export const HAIRS = [0x111111, 0x2b1a0e, 0x5a3a1a, 0x1a1a1a, 0xb8860b].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, envMapIntensity: 0.3 }));
@@ -424,10 +450,12 @@ function bakePlayer(root, parts, torso, bones) {
   root.updateMatrixWorld(true);
   const maps = [];
   for (const p of parts) { const t = p.material.map; if (t && t.image && !maps.includes(t)) maps.push(t); }
-  const A = atlasFor(maps), geos = [];
+  const A = atlasFor(maps), geos = [], geosLo = [];
   for (const p of parts) {
     const bone = p.parent === root ? torso : p.parent, bi = bones.indexOf(bone);
-    const geo = p.geometry.clone();
+    for (const lo of [false, true]) {   // (2.0) the full model, then the far-away one
+    if (lo && LO_SKIP.has(p.geometry)) continue;
+    const geo = (lo ? GEO_LO.get(p.geometry) || p.geometry : p.geometry).clone();
     geo.applyMatrix4(p.matrixWorld);   // (the root is at the origin while it's built)
     const n = geo.attributes.position.count, uv = geo.attributes.uv, R = p.material.map ? A.regions.get(p.material.map) : null;
     for (let i = 0; i < n; i++) {
@@ -442,16 +470,22 @@ function bakePlayer(root, parts, torso, bones) {
     geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
     geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
     for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv', 'color', 'skinIndex', 'skinWeight'].includes(k)) geo.deleteAttribute(k);
-    geos.push(geo.index ? geo : geo);
+    (lo ? geosLo : geos).push(geo);
+    }
     p.parent.remove(p);
   }
   // all indexed or none (mergeGeometries needs them the same)
-  const anyIndexed = geos.some((g) => g.index), allIndexed = geos.every((g) => g.index);
-  const list = anyIndexed && !allIndexed ? geos.map((g) => (g.index ? g.toNonIndexed() : g)) : geos;
-  const merged = mergeGeometries(list, false);
-  geos.forEach((g) => g.dispose()); if (list !== geos) list.forEach((g) => g.dispose());
+  const bake = (gs) => {
+    const anyIndexed = gs.some((g) => g.index), allIndexed = gs.every((g) => g.index);
+    const list = anyIndexed && !allIndexed ? gs.map((g) => (g.index ? g.toNonIndexed() : g)) : gs;
+    const merged = mergeGeometries(list, false);
+    gs.forEach((g) => g.dispose()); if (list !== gs) list.forEach((g) => g.dispose());
+    return merged;
+  };
+  const merged = bake(geos), mergedLo = bake(geosLo);
+  merged.computeBoundingSphere(); mergedLo.boundingSphere = merged.boundingSphere.clone();
   const body = new THREE.SkinnedMesh(merged, A.mat);
-  body.userData.ownGeo = true;
+  body.userData.ownGeo = true; body.userData.geoHi = merged; body.userData.geoLo = mergedLo; body.userData.far = false;
   root.add(body);
   root.updateMatrixWorld(true);
   body.bind(new THREE.Skeleton(bones));
@@ -595,7 +629,7 @@ export class Match {
     // shared materials (skins, hair, boots…) stay; per-kit + number materials are freed
     const shared = new Set([...SKINS, ...HAIRS, ...BOOTS, WHITE, SOLE, GK_GLOVE, SHADOW_MAT, EYE_W, EYE_P, BROW]);
     this.group.traverse((o) => {
-      if (o.userData && o.userData.ownGeo) { o.geometry.dispose(); if (o.skeleton) o.skeleton.dispose(); }
+      if (o.userData && o.userData.ownGeo) { o.geometry.dispose(); if (o.userData.geoHi) { o.userData.geoHi.dispose(); o.userData.geoLo.dispose(); } if (o.skeleton) o.skeleton.dispose(); }
       if (!o.material) return;
       for (const mt of Array.isArray(o.material) ? o.material : [o.material]) if (!shared.has(mt)) { mt.map?.dispose(); mt.dispose?.(); }
     });
@@ -1310,6 +1344,24 @@ export class Match {
     this.leaving.push({ p, to: new THREE.Vector3(clamp(p.pos.x, -L / 2 + 2, L / 2 - 2), 0, Math.sign(p.pos.z || 1) * (W / 2 + 5)) });
   }
   // (0.8) all the players' shadows in ONE mesh (instanced): one draw call instead of one per player
+  // (2.0) far-away players (and referees, managers) use their lighter model — it looks the same from that far
+  lod(cam) {
+    if (!cam) return;
+    const F2 = LOD_FAR * LOD_FAR, N2 = LOD_NEAR * LOD_NEAR;
+    const go = (mesh) => {
+      const B = mesh && mesh.userData && mesh.userData.body;
+      if (!B || !B.userData.geoLo) return;
+      const d2 = (mesh.position.x - cam.x) ** 2 + (mesh.position.z - cam.z) ** 2;
+      const far = B.userData.far ? d2 > N2 : d2 > F2;
+      if (far !== B.userData.far) { B.userData.far = far; B.geometry = far ? B.userData.geoLo : B.userData.geoHi; }
+    };
+    for (const p of this.players) go(p.mesh);
+    if (this.ref && this.ref.all) for (const o of this.ref.all) go(o.mesh);
+    if (this.ref && this.ref.fourth) go(this.ref.fourth.mesh);
+    for (const m of this.managers || []) go(m.mesh);
+    for (const o of this.leaving || []) if (o.p) go(o.p.mesh);
+    for (const side of this.bench || []) for (const s of side) go(s);   // the subs on the bench
+  }
   drawShadows() {
     if (!this.shadowMesh) { this.shadowMesh = new THREE.InstancedMesh(SHADOW_GEO, SHADOW_MAT, 40); this.shadowMesh.frustumCulled = false; this.group.add(this.shadowMesh); }
     const S = this.shadowMesh; let k = 0;

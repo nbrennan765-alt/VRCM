@@ -664,6 +664,7 @@ function replayVR(dt, Lh, Rh) {
   }
   if (online.active) physics(dt, false);   // an online game keeps going for everyone else (your boots are out of it)
   fullReplay.step(dt);
+  if (fullReplay.v && fullReplay.v.m) fullReplay.v.m.lod(headWorld);   // (2.0) the replay camera flies: detail follows it
   replayHud(dt);
 }
 function replayDesk(dt, want, ev) {
@@ -678,6 +679,7 @@ function replayDesk(dt, want, ev) {
   } else { FRZ.redrawT -= dt; if (FRZ.redrawT <= 0 && menu.screen === 'replay') { FRZ.redrawT = 0.25; menu.draw(); } }
   if (online.active) physics(dt, false);
   fullReplay.step(dt);
+  if (fullReplay.v && fullReplay.v.m) fullReplay.v.m.lod(headWorld);
   replayHud(dt);
 }
 function replayHud(dt) {
@@ -2052,6 +2054,7 @@ function matchStep(dt) {
   if (!G.match) return;
   userObj.pos.set(headWorld.x, 0, headWorld.z); userObj.vel.copy(rigVel);
   G.match.update(dt, ball, userObj, G.time);
+  G.match.lod(headWorld);   // (2.0) far-away players: lighter models, smoother frames
   holdUserBack(dt);   // (2.0)
   // (0.8) goal kick / their keeper has the ball: you can't go in their 6-yard box
   const BX = G.match.clearBox?.();

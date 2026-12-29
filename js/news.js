@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'SMOOTHER MATCHES: players far away now use a lighter model (they look exactly the same from that far) · a match has about half as much to draw, so your frame rate stays steadier',
       'ROUNDED BOOT TOPS: the sock collar on the Knit and Blaze boots now has a soft, rounded top (no more hard ring or rough edge)',
       'NEW BOOT SHAPE — BLAZE: a laced speed boot with a tall knitted sock collar, a faceted upper, flame slashes over the heel and bladed studs · works with every boot colour · pick it in the Locker (SHAPE › Blaze)',
       'FIXED: it no longer says YOU ARE OFFSIDE after you score (the warning only shows when a team-mate passes to you while you\'re offside)',
