@@ -458,6 +458,8 @@ const menu = new Menu(scene, {
   skipMatch: () => skipInjured(),
   medical: () => { if (online.active || online.phase === 'searching') online.leave(true); startMedical(); },
   resume: () => menu.close(),
+  // (2.0) How to play: shown once, the first time the menu opens on the home screen (not mid-match)
+  firstHowto: () => { if (prefs.seenHowto || G.match || G.mode !== 'vr') return false; prefs.seenHowto = true; savePrefs(); return true; },   // (in the headset only)
   // (2.0) full game replays
   watchReplay: () => startFullReplay(),
   replayToggle: () => { fullReplay.toggle(); menu.draw(); },

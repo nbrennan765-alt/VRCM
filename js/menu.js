@@ -252,6 +252,7 @@ export class Menu {
 
   // ---------- open / close ----------
   open(screen = 'main', headWorld, yaw) {
+    if (screen === 'main' && this.actions.firstHowto && this.actions.firstHowto()) screen = 'howto';   // (2.0) shown once, the first time
     this.screen = screen; this.isOpen = true; this.hover = -1;
     if (headWorld) {
       // float 1.3 m in front of your eyes, facing you
@@ -1655,6 +1656,40 @@ export class Menu {
       }
     }
 
+    // ---------- (2.0) HOW TO PLAY: the real controls, in short lines ----------
+    if (this.screen === 'howto') {
+      title('How to play', 'Your controllers are your boots');
+      const key = (k, x, y, w = 150) => { g.fillStyle = '#facc15'; round(g, x, y - 19, w, 38, 19); g.fill(); textFit(k, x + w / 2, y + 1, w - 14, 19, '#0b1120', 'center', '900'); };
+      const head = (t, x, y) => { text(t, x, y, 18, '#93c5fd', 'left', '900'); g.fillStyle = 'rgba(147,197,253,0.35)'; g.fillRect(x, y + 14, 440, 2); };
+      const rows = (x, y, list, w = 150) => list.forEach(([k, d], i) => { key(k, x, y + i * 46, w); textFit(d, x + w + 14, y + i * 46 + 1, 466 - w - 14, 21, '#fff', 'left', '700'); });
+      const L = 50, R = 528;
+      head('MOVE AND KICK', L, 196);
+      rows(L, 236, [
+        ['Swing', 'Swing a controller to kick'],
+        ['Left stick', 'Run'],
+        ['Hold Grip', 'Sprint'],
+        ['Right stick', 'Turn'],
+        ['Hold Trigger', 'Laces (instep) — a harder shot'],
+        ['Head + chest', 'The ball bounces off them too'],
+      ]);
+      head('BUTTONS', R, 196);
+      rows(R, 236, [
+        ['Hold Y', 'Open / close this menu'],
+        ['B', 'Ball to your feet (free play)'],
+        ['A', 'Call for the ball (matches)'],
+      ]);
+      head('GOALKEEPERS', R, 386);
+      rows(R, 426, [
+        ['Tap Y', 'Switch gloves / feet'],
+        ['Trigger', 'Catch near the ball · let go to throw'],
+        ['Trigger', 'Away from the ball: dive'],
+      ]);
+      head('REPLAYS', L, 532);
+      textFit('Menu › Watch replay · fly round · A pause · B 2× · X back 10 s', L, 572, 450, 20, '#e0e7ff', 'left', '700');
+      textFit('Tip: keep your controllers low, where your feet would be', L, 636, 560, 19, '#94a3b8', 'left', '700');
+      btn('Got it', CW - 56 - 220, CH - 104, 220, 72, () => this.go('main'), { primary: true, size: 30 });
+    }
+
     // ---------- What's new ----------
     if (this.screen === 'news') {
       const N = NEWS[0], maxW = CW - 88 - 56, lh = 25, top = 178, bottom = CH - 124;
@@ -1999,7 +2034,7 @@ export class Menu {
   drawSide(key) {
     const S = this.side[key], st = this.lastState;
     if (!S || !st) return;
-    const DOCK_SCREENS = ['main', 'online', 'friends', 'locker', 'shop', 'maps', 'stadiums', 'custom', 'settings', 'news', 'discord', 'practice', 'hub'];
+    const DOCK_SCREENS = ['main', 'online', 'friends', 'locker', 'shop', 'maps', 'stadiums', 'custom', 'settings', 'news', 'discord', 'practice', 'hub', 'howto'];
     const show = this.isOpen && !st.inMatch && (key === 'left' ? this.screen === 'main' : DOCK_SCREENS.includes(this.screen) && !(st.online && st.online.phase && st.online.phase !== 'off' && this.screen === 'online'));
     S.mesh.visible = show;
     if (!show) { S.items = []; return; }
@@ -2108,6 +2143,7 @@ export class Menu {
       ['STORE', () => { this.shopTab = this.shopTab || 'bundles'; A.ensureId?.(); this.go('shop'); }, ['shop']],
       ['MAPS', () => this.go('maps'), ['maps', 'stadiums']],
       ['NEWS', () => this.go('news'), ['news']],
+      ['HELP', () => this.go('howto'), ['howto']],   // (2.0) How to play
       ['@gear', () => this.go('settings'), ['settings']],   // (Settings: a gear, to fit)
     ];
     let x = 122; const ty = 10, th = H - 20;
