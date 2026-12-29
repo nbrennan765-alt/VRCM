@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'INVITES: AJayy and Doxyy can now invite every player to their public lobby — you get a message with a JOIN button that takes you straight there (an invite lasts 10 minutes)',
       'MORE REALISTIC PLAYERS: the AI players have real faces now (eyebrows, eyes, a nose, lips, a proper jaw and chin), hairstyles with a hairline (short, buzz cut, quiff, curly, afro, shaved), beards and stubble, more skin tones, rounded sleeves, hands and boot-shaped boots · far-away players still use the lighter model, so it stays smooth',
       'EXPERT IS HARDER: on Expert the other team is a bit better — a little quicker, sharper passing and shooting, harder tackles, faster thinking, they fall for your skills less and their keeper is sharper',
       'YOUR NAME: shows exactly how you type it everywhere (capitals wherever you want, like AJayy.) · a full stop can go at the end · Caps Lock (tap ⇧ twice) is easier to hit',

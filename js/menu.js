@@ -789,6 +789,15 @@ export class Menu {
         const VC = O.voice || {};
         btn('Voice chat', CW - 56 - 300, 384, 300, 72, () => this.go('voice'), { icon: 'people', size: 26,
           sub: !VC.enabled ? 'Off (Settings)' : VC.error ? 'Mic blocked' : !VC.micOn ? 'Your mic is off' : VC.muteAll ? 'Everyone muted' : 'Mic on · mute people' });
+        // (2.0) AJayy + Doxyy: invite every player to this lobby
+        const IVs = st.invite || {};
+        if (O.phase === 'practice' && IVs.can) {
+          if (IVs.approved) {
+            btn('📣 Invite everyone', CW - 56 - 300, 470, 220, 76, () => A.inviteSend(), { primary: true, size: 22, sub: IVs.text });
+            btn('Text', CW - 56 - 72, 470, 72, 76, () => A.inviteText(), { size: 18, sub: 'change' });
+          } else btn(IVs.asked ? 'Waiting for approval…' : '📣 Set up invites', CW - 56 - 300, 470, 300, 76, () => A.inviteAsk(), { size: 22, sub: IVs.code ? `Approve code ${IVs.code} on the Helper Dashboard` : 'Asks for permission (once)' });
+          if (IVs.msg) text(IVs.msg, 56, 520, 20, '#fde047', 'left', '700');
+        }
         if (O.phase === 'private' && O.host && !O.gsPhase) btn(R.length >= 2 ? 'Start match' : 'Waiting for friends…', CW - 56 - 300, 470, 300, 76, () => { if (R.length >= 2) { A.startPrivate(); this.close(); } }, { primary: R.length >= 2, size: 28 });
         btn('Back to game', CW - 56 - 300, CH - 104, 300, 72, () => this.close(), { primary: true, size: 28 });
         btn('Leave', CW - 56 - 300 - 236, CH - 104, 220, 72, () => { A.leaveOnline(); this.go('online'); }, { size: 28 });
@@ -949,6 +958,19 @@ export class Menu {
       }
       if (R && R.mode) btn('Play again', CW - 56 - 300, CH - 104, 300, 72, () => { A.findMatch(R.mode); this.go('online'); }, { primary: true, size: 30 });
       btn('Menu', 56, CH - 104, 220, 72, () => this.go('main'), { size: 30 });
+    }
+
+    // ---------- (2.0) AN INVITE from AJayy / Doxyy: join their lobby ----------
+    if (this.screen === 'invite') {
+      const P = st.invite && st.invite.pending;
+      if (!P) { title('Invite', 'That invite has run out'); back(); }
+      else {
+        title('📣 You\'re invited!', `From ${P.name} (${P.pid}) · for ${P.mins} more minute${P.mins === 1 ? '' : 's'}`);
+        text(`“${P.text}”`, CW / 2, 250, 44, '#fff', 'center', '900');
+        text(`${P.name}'s public lobby · ${P.mapName}`, CW / 2, 306, 26, '#93c5fd', 'center', '700');
+        btn('Join', 56, 360, 440, 128, () => A.inviteJoin(), { primary: true, sub: 'Go to their lobby now' });
+        btn('Not now', CW - 56 - 440, 360, 440, 128, () => A.inviteLater(), { sub: 'Maybe next time' });
+      }
     }
 
     // ---------- (2.0) YOU'RE INJURED: play on? / watch or quick sim ----------

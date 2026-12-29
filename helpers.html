@@ -156,6 +156,14 @@
       <button class="btn small" id="b-out">Sign out</button>
     </div>
 
+    <!-- (2.0) PUBLIC INVITES: the owner lets AJayy's and Doxyy's games invite everyone to their lobby -->
+    <div class="card" id="c-invites" hidden>
+      <h2>📣 Invite permissions</h2>
+      <p class="hint">In a public lobby, AJayy (A-0) and Doxyy (B-3) can tap <b>Set up invites</b> in the game. Their request shows here with a 4-letter code — check it matches the code on their screen, then tap Approve. After that, their <b>Invite everyone</b> button works.</p>
+      <div id="invs"><p class="hint">Loading…</p></div>
+      <button class="btn small" id="b-invs">Refresh</button>
+    </div>
+
     <!-- (1.0) PLAYER REPORTS: locked so only helpers can read them -->
     <div class="card" id="c-reports">
       <h2>🚩 Player reports <span class="rcount zero" id="t-rcount">0</span></h2>
@@ -229,6 +237,7 @@ import { indexFromId, checkOwnerCode } from './js/ids.js';
 import { checkMessage } from './js/names.js';
 import * as N from './js/giftnet.js';
 import { fetchReports } from './js/reportnet.js';
+import { fetchRequests, fetchApprovals, approveEvent, shortCode } from './js/invites.js';
 // the helper list is always loaded fresh (so "Check again" works straight after AJayy adds you)
 const { HELPERS } = await import('./js/gifts.js?t=' + Date.now());
 
@@ -370,7 +379,34 @@ function route() {
   $('t-role').className = 'pill' + (me.helper.badge === 'owner' ? ' gold' : '');
   $('l-all').hidden = !me.helper.all;
   buildCoins(); drawGrid(); update(); show('v-send'); loadHistory(); loadReports();
+  $('c-invites').hidden = me.helper.badge !== 'owner'; if (me.helper.badge === 'owner') loadInvites();
 }
+// (2.0) invite permissions (owner only): approve AJayy's / Doxyy's game key
+async function loadInvites() {
+  const box = $('invs'); box.innerHTML = '<p class="hint">Loading…</p>';
+  try {
+    const opts = window.__giftRelays ? { relays: window.__giftRelays, ms: 3000 } : {};
+    const [reqs, ok] = await Promise.all([fetchRequests(opts), fetchApprovals(opts, true)]);
+    if (!reqs.length) { box.innerHTML = '<p class="hint">No requests yet. In the game, go into a public lobby, open the menu and tap “Set up invites”.</p>'; return; }
+    box.innerHTML = '';
+    for (const r of reqs) {
+      const on = ok.get(r.pid) && ok.get(r.pid).key === r.key;
+      const row = document.createElement('div'); row.className = 'rep';
+      const when = new Date(r.at * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      row.innerHTML = `<b></b> <span class="pill"></span><br><span class="hint" style="margin:0">Code <b style="font-size:20px;letter-spacing:3px">${shortCode(r.key)}</b> · asked ${when}</span><br>`;
+      row.querySelector('b').textContent = `${r.name || 'Player'} (${r.pid})`;
+      row.querySelector('.pill').textContent = on ? '✓ Approved' : 'Waiting';
+      const b = document.createElement('button'); b.className = 'btn small' + (on ? '' : ' green'); b.textContent = on ? 'Approved ✓' : 'Approve'; b.disabled = on;
+      b.onclick = async () => {
+        b.disabled = true; b.textContent = 'Sending…';
+        try { const res = await N.publish(approveEvent(me.sk, r.pid, r.key), opts); b.textContent = res.ok > 0 ? 'Approved ✓' : 'Couldn\'t send · try again'; if (res.ok > 0) row.querySelector('.pill').textContent = '✓ Approved'; else b.disabled = false; }
+        catch (e) { b.textContent = 'Couldn\'t send · try again'; b.disabled = false; }
+      };
+      row.appendChild(b); box.appendChild(row);
+    }
+  } catch (e) { box.innerHTML = '<p class="hint">Couldn\'t load (no internet?). Tap Refresh.</p>'; }
+}
+$('b-invs').onclick = () => loadInvites();
 
 // ---------- 1. sign in ----------
 $('b-helper').onclick = () => { $('c-helper').hidden = false; $('c-owner').hidden = true; };

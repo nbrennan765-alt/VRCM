@@ -34,7 +34,8 @@ import { managerOf, buildManager, teamTalk, halfTimeTalk } from './managers.js';
 import { pressQuestions, pressDue, reaction as pressReaction, TONES as PRESS_TONES, PROMISES } from './press.js';
 import { badgeOf, badgeFor, picksFor } from './badges.js';
 import { GIFTS } from './gifts.js';
-import { fetchMyGifts, newSecret } from './giftnet.js';
+import { fetchMyGifts, newSecret, pubOf } from './giftnet.js';
+import { INVITE_PIDS, INVITE_LIFE, INVITE_TEXTS, requestEvent, inviteEvent, fetchApprovals, fetchInvites, shortCode, publish as publishInvite } from './invites.js';   // (2.0) public invites
 import { fetchBoard, postEntry, ranked, lbPub } from './leaderboard.js';
 import { Presence, MAX_FRIENDS, FRIEND_LEN } from './presence.js';
 import { Commentator } from './commentary.js';
@@ -357,6 +358,9 @@ const menu = new Menu(scene, {
     cel: prefs.cel || 'none', celName: celName(prefs.cel || 'none'),   // (2.0)
     hurt: G.hurt ? { step: G.hurt.step, serious: G.hurt.serious, name: G.hurt.inj.name, days: daysText(G.hurt.inj.days), playOnDays: daysText(Math.round(G.hurt.inj.days * 1.4) + 1) } : null,   // (2.0)
     watching: !!(G.watch && G.match),
+    invite: { can: canInvite(), approved: IV.approved, asked: IV.asked, code: canInvite() && prefs.invKey ? shortCode(pubOf(prefs.invKey)) : '', text: INVITE_TEXTS[IV.text], msg: IV.msg,
+      pending: G.invite ? { name: G.invite.name, pid: G.invite.pid, text: G.invite.text, mapName: G.invite.map === 'practice' ? 'Practice Cage' : mapLabel(G.invite.map),
+        mins: Math.max(1, Math.ceil((INVITE_LIFE - (Date.now() / 1000 - G.invite.at)) / 60)) } : null },   // (2.0)
     ball: prefs.ball, balls: [...BALLS, ...SHOP_BALLS.filter((b) => prefs.owned.balls.includes(b.id))], teams: TEAMS, name: prefs.name,
     coins: prefs.coins, owned: prefs.owned, owner: prefs.owner, playerId: prefs.owner ? OWNER_ID : prefs.playerId, badge: badgeFor(prefs.owner ? OWNER_ID : prefs.playerId, prefs.badgePick), badgeOn: prefs.showBadge !== false,
     badgePicks: !!picksFor(badgeOf(prefs.owner ? OWNER_ID : prefs.playerId)),   // (2.0) owner + co-owners can change their badge
@@ -520,6 +524,9 @@ const menu = new Menu(scene, {
   medical: () => { if (online.active || online.phase === 'searching') online.leave(true); startMedical(); },
   resume: () => menu.close(),
   hurtPick: (k) => hurtPick(k),                       // (2.0) the injury question
+  inviteAsk: () => inviteAsk(), inviteSend: () => inviteSend(),   // (2.0) public invites
+  inviteText: () => { IV.text = (IV.text + 1) % INVITE_TEXTS.length; menu.draw(); },
+  inviteJoin: () => inviteJoin(), inviteLater: () => { G.invite = null; G.inviteShow = false; menu.go('main'); },
   watchSim: () => { if (G.watch && G.match) quickSimRest(); },   // (2.0) watching: skip to the final score
   // (2.0) LEADERBOARD
   openBoard: () => { G.lb = G.lb || { by: 'ovr' }; menu.go('leaderboard'); loadBoard(); },
@@ -819,7 +826,71 @@ window.__online = online;
 
 // after switching map the player moved, so re-open the menu in front of them
 function menuReopen() { const sc = menu.screen; headInfo(); menu.open(sc, headWorld, G.bodyYaw); }
-function openMenu(screen = 'main') { headInfo(); menu.open(screen, headWorld, G.bodyYaw); }
+function openMenu(screen = 'main') {
+  if (screen === 'main' && G.invite && G.inviteShow && !inviteBusy()) { screen = 'invite'; G.inviteShow = false; }   // (2.0) an invite is waiting
+  headInfo(); menu.open(screen, headWorld, G.bodyYaw);
+}
+// ---------- (2.0) PUBLIC INVITES (js/invites.js): AJayy + Doxyy invite everyone to their lobby ----------
+const myPid = () => (prefs.owner ? OWNER_ID : prefs.playerId) || null;
+const canInvite = () => INVITE_PIDS.includes(myPid());
+const inviteBusy = () => !!(G.match || G.tunnel || G.ceremony || G.press || G.cinema || G.halfMatch || (fullReplay && fullReplay.active));
+const IV = { approved: null, asked: false, sentAt: 0, text: 0, msg: '', pollT: null };
+function invKey() { if (!prefs.invKey) { prefs.invKey = newSecret(); savePrefs(); } return prefs.invKey; }
+const relayOpts = () => (window.__giftRelays ? { relays: window.__giftRelays, ms: 3000 } : {});
+async function inviteCheck(fresh = false) {   // is my invite key approved?
+  if (!canInvite() || typeof WebSocket === 'undefined') return;
+  try {
+    const ok = await fetchApprovals(relayOpts(), fresh), A = ok.get(myPid()), was = IV.approved;
+    IV.approved = !!(A && prefs.invKey && A.key === pubOf(prefs.invKey));
+    if (IV.approved && was === false) { IV.msg = 'Invites are on! Tap “Invite everyone” in a public lobby'; flash('📣 Invites approved', '#fde047', 3); }
+  }
+  catch (e) { /* no internet */ }
+  if (menu.isOpen) menu.draw();
+}
+async function inviteAsk() {
+  if (!canInvite()) return;
+  IV.msg = 'Asking…'; menu.draw();
+  try {
+    const r = await publishInvite(requestEvent(invKey(), myPid(), prefs.name || 'Player'), relayOpts());
+    IV.asked = r.ok > 0; IV.msg = r.ok > 0 ? `Asked! Approve code ${shortCode(pubOf(invKey()))} on the Helper Dashboard` : 'Couldn\'t reach the network · try again';
+  } catch (e) { IV.msg = 'Couldn\'t reach the network · try again'; }
+  menu.draw();
+  if (IV.asked && !IV.pollT) { let n = 0; IV.pollT = setInterval(() => { if (IV.approved || ++n > 40) { clearInterval(IV.pollT); IV.pollT = null; return; } inviteCheck(true); }, 15000); }
+}
+async function inviteSend() {
+  if (!canInvite() || !IV.approved) return;
+  if (online.phase !== 'practice' || !online.roomId) { IV.msg = 'Go into a public lobby first'; menu.draw(); return; }
+  const wait = 120 - (Date.now() - IV.sentAt) / 1000;
+  if (wait > 0) { IV.msg = `You can send another invite in ${Math.ceil(wait)} s`; menu.draw(); return; }
+  IV.msg = 'Sending…'; menu.draw();
+  try {
+    const r = await publishInvite(inviteEvent(invKey(), { pid: myPid(), name: prefs.name || 'Player', room: online.roomId, map: online.mapNow(), text: INVITE_TEXTS[IV.text] }), relayOpts());
+    if (r.ok > 0) { IV.sentAt = Date.now(); IV.msg = 'Invite sent to everyone! It lasts 10 minutes'; flash('📣 Invite sent to everyone', '#fde047', 3); }
+    else IV.msg = 'Couldn\'t reach the network · try again';
+  } catch (e) { IV.msg = 'Couldn\'t reach the network · try again'; }
+  menu.draw();
+}
+// everyone: look for invites every minute
+async function invitePoll() {
+  if (typeof WebSocket === 'undefined') return;
+  let list = [];
+  try { list = await fetchInvites(relayOpts()); } catch (e) { return; }
+  prefs.invSeen = prefs.invSeen || [];
+  const me = myPid(), nowS = Date.now() / 1000;
+  const inv = list.find((i) => i.pid !== me && !prefs.invSeen.includes(i.id) && !(online.active && online.roomId === i.room) && nowS - i.at < INVITE_LIFE);
+  if (!inv) return;
+  prefs.invSeen = [...prefs.invSeen, inv.id].slice(-30); savePrefs();
+  G.invite = inv; G.inviteShow = true;
+  if (menu.isOpen && !inviteBusy() && !['name', 'hurt', 'fulltime', 'loading', 'replay'].includes(menu.screen)) { G.inviteShow = false; menu.go('invite'); }
+  else if (!G.match) flash(`📣 ${inv.name} invites everyone to their lobby · open the menu to join`, '#fde047', 6);
+}
+function inviteJoin() {
+  const inv = G.invite; G.invite = null; G.inviteShow = false;
+  if (!inv || Date.now() / 1000 - inv.at > INVITE_LIFE) { flash('That invite has run out', '#fca5a5', 3); menu.go('main'); return; }
+  if (inviteBusy()) { flash('Finish what you\'re playing first', '#fca5a5', 3); return; }
+  online.joinPracticeRoom(inv.room, inv.map); menu.go('online');
+}
+setTimeout(() => { invitePoll(); inviteCheck(); }, 6000); setInterval(invitePoll, 60000);
 
 // ---------- (2.0) GOAL CELEBRATIONS ----------
 // you scored: online, everyone else's game plays your celebration on your avatar (celebrations.js);
@@ -3236,7 +3307,7 @@ window.__ceremony = (T) => startCeremony(T);
 window.__trophyWon = (res) => trophyWon(res);
 window.__sceneAction = () => sceneAction();
 window.__hurt = (kind) => hurtYou(rollInjury(kind || 'contact'));   // (0.8 tests)
-window.__hurtChoice = (off) => hurtChoice(off); window.__hurtYou = (days, name = 'Test injury') => hurtYou({ name, days });   // (tests, 2.0)
+window.__hurtChoice = (off) => hurtChoice(off); window.__invitePoll = () => invitePoll(); window.__inviteCheck = (f) => inviteCheck(f);   // (tests, 2.0) window.__hurtYou = (days, name = 'Test injury') => hurtYou({ name, days });   // (tests, 2.0)
 window.__med = { start: () => startMedical(), action: () => medAction(), near: () => medNear(), line: () => medLine(), view: () => bodyView() };
 window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, menu, camera, renderer, scene, flares };
 Object.defineProperty(window.VRCM, 'world', { get: () => world });   // (tests)
