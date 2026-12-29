@@ -1328,6 +1328,8 @@ function frame(dt, cam = camera, draw = true) {
   if (G.ceremony && G.mode === 'vr' && (G.ceremony.state === 'held' || G.ceremony.state === 'lifted')) {
     feet.left.mesh.visible = feet.right.mesh.visible = false; legs.visible = false;
   }
+  // (2.0) gloves out: no boots or legs either — your controllers are your hands
+  if (gloves.on && G.mode === 'vr') { feet.left.mesh.visible = feet.right.mesh.visible = false; legs.visible = false; }
   // (2.0) full game replays: remember this moment / while watching, hide the live game
   if (fullReplay) { if (fullReplay.active) hideLiveForReplay(); else fullReplay.record(dt, replaySource()); }
   if (draw) renderer.render(scene, cam);
@@ -2822,7 +2824,7 @@ function physics(dt, withFeet) {
     if (withFeet && !theirSetPiece()) {   // (2.0) their set piece: the ball is theirs until they take it
       for (const side of ['left', 'right']) {
         const f = feet[side];
-        if (!f.visible || f.ghostT > 0) continue;            // tracking glitch: this boot ignores the ball for a moment
+        if (!f.visible || f.ghostT > 0 || gloves.on) continue;   // tracking glitch: this boot ignores the ball for a moment (2.0: no boots with gloves on)
         const sp = f.collide(ball, i / n, rigVel);
         if (sp > 0) onTouch(sp, f.power);
       }
