@@ -34,7 +34,8 @@ import { managerOf, buildManager, teamTalk, halfTimeTalk } from './managers.js';
 import { pressQuestions, pressDue, reaction as pressReaction, TONES as PRESS_TONES, PROMISES } from './press.js';
 import { badgeOf, badgeFor, picksFor } from './badges.js';
 import { GIFTS } from './gifts.js';
-import { fetchMyGifts } from './giftnet.js';
+import { fetchMyGifts, newSecret } from './giftnet.js';
+import { fetchBoard, postEntry, ranked, lbPub } from './leaderboard.js';
 import { Presence, MAX_FRIENDS, FRIEND_LEN } from './presence.js';
 import { Commentator } from './commentary.js';
 import { Replay } from './replay.js';
@@ -237,6 +238,47 @@ async function checkNetGifts() {
 const giftById = (id) => GIFTS.find((x) => x.id === id) || (prefs.netGifts && prefs.netGifts[id]) || null;
 setTimeout(checkGifts, 2600);
 setInterval(checkNetGifts, 120000);
+
+// (2.0) THE ONLINE LEADERBOARD (js/leaderboard.js): your game posts your name, ID, overall rating, online goals and
+// career goals now and then (only when they've changed, at most every 5 minutes); the menu shows everyone's.
+const lbOpts = () => (window.__giftRelays ? { relays: window.__giftRelays, ms: 3000 } : {});
+function lbMine() {
+  const pid = prefs.owner ? OWNER_ID : prefs.playerId || '';
+  return { name: prefs.name || '', pid, ovr: ratings.overall(), goals: prefs.onlineGoals || 0,
+    cgoals: (career.data && career.data.careerStats && career.data.careerStats.goals) || 0,
+    bd: picksFor(badgeOf(pid)) ? prefs.badgePick || undefined : undefined, ver: VERSION };
+}
+async function lbPost(force = false) {
+  if (typeof WebSocket === 'undefined' || !prefs.name) return false;
+  if (!prefs.lbKey) { prefs.lbKey = newSecret(); savePrefs(); }   // your own leaderboard key (made once, kept on the headset)
+  const m = lbMine(), sig = `${m.name}|${m.pid}|${m.ovr}|${m.goals}|${m.cgoals}|${m.bd || ''}`;
+  if (sig === prefs.lbSig && !force) return false;
+  if (!force && Date.now() - (G.lbPostedAt || 0) < 5 * 60e3) return false;
+  G.lbPostedAt = Date.now();
+  try { const r = await postEntry(prefs.lbKey, m, lbOpts()); if (r.ok > 0) { prefs.lbSig = sig; savePrefs(); return true; } } catch (e) { /* no internet: next time */ }
+  return false;
+}
+setTimeout(() => lbPost(), 20000); setInterval(() => lbPost(), 60000);
+function buildBoard() {
+  const L = G.lb; if (!L || !L.all) return;
+  const by = L.by || 'ovr', list = ranked(L.all, by), myKey = prefs.lbKey ? lbPubCache() : null;
+  const i = list.findIndex((r) => r.key === myKey);
+  L.rows = list.slice(0, 10).map((r, k) => ({ rank: k + 1, name: r.name, pid: r.pid, badge: r.pid ? badgeFor(r.pid, r.bd) : null, value: r[by], me: r.key === myKey }));
+  L.me = i >= 0 ? { rank: i + 1, value: list[i][by] } : null;
+  L.total = list.length;
+}
+let _lbPub = null;
+function lbPubCache() { if (!_lbPub || _lbPub[0] !== prefs.lbKey) _lbPub = [prefs.lbKey, lbPub(prefs.lbKey)]; return _lbPub[1]; }
+async function loadBoard() {
+  const L = G.lb; L.status = 'loading'; L.rows = L.rows || [];
+  try { await lbPost(true); } catch (e) { /* fine */ }
+  try {
+    const { rows, answered } = await fetchBoard(lbOpts());
+    if (!answered && !rows.length) L.status = 'offline';
+    else { L.all = rows; L.status = rows.length ? 'ok' : 'empty'; buildBoard(); }
+  } catch (e) { L.status = 'offline'; }
+  if (menu.isOpen && menu.screen === 'leaderboard') menu.draw();
+}
 window.__checkNetGifts = checkNetGifts;
 window.__checkGifts = checkGifts;
 // (tests) load a club's stadium: window.__stadium('mred') — used to measure how much each stadium costs to draw
@@ -291,6 +333,7 @@ const menu = new Menu(scene, {
     inMatch: G.match || G.halfMatch ? (G.halfMatch ? 'HALF-TIME · ' : '') + matchLine() : null,
     // (2.0) full game replay: can the last game be watched here? / what's playing
     replayOK: !!(fullReplay && !fullReplay.active && fullReplay.canWatch(world.id, G.match)),
+    lb: G.lb || null,   // (2.0) leaderboard
     replay: fullReplay && fullReplay.active ? { line: fullReplay.line(), t: fullReplay.time, len: fullReplay.length, playing: fullReplay.playing, speed: fullReplay.speed } : null,
     career: career.exists ? careerSummary() : null,
     rating: ratings.view(),   // (1.0)
@@ -458,6 +501,9 @@ const menu = new Menu(scene, {
   skipMatch: () => skipInjured(),
   medical: () => { if (online.active || online.phase === 'searching') online.leave(true); startMedical(); },
   resume: () => menu.close(),
+  // (2.0) LEADERBOARD
+  openBoard: () => { G.lb = G.lb || { by: 'ovr' }; menu.go('leaderboard'); loadBoard(); },
+  lbSort: (by) => { G.lb.by = by; buildBoard(); menu.draw(); },
   // (2.0) How to play: shown once, the first time the menu opens on the home screen (not mid-match)
   firstHowto: () => { if (prefs.seenHowto || G.match || G.mode !== 'vr') return false; prefs.seenHowto = true; savePrefs(); return true; },   // (in the headset only)
   // (2.0) full game replays
@@ -522,7 +568,7 @@ var online = new Online({
   // (1.0) players' own balls in public practice (one each)
   newBall: (style) => { const b = new Ball(scene, { material: xbMaterial(style) }); b.setLights(world.ballLights); b.sync(); return b; },
   myBallStyle: () => ballStyleNow(),
-  myGoal: (kind) => { if (kind !== 'empty') ratings.add('shooting', 1, 'goal', 1.5); },   // (1.0) you scored online (not into an empty net)
+  myGoal: (kind) => { if (kind !== 'empty') { ratings.add('shooting', 1, 'goal', 1.5); prefs.onlineGoals = (prefs.onlineGoals || 0) + 1; savePrefs(); } },   // (1.0) you scored online (not into an empty net) · (2.0) counts for the leaderboard
   myDefend: () => { if (!gloves.on) ratings.add('defending', 1, 'tackle', 1); },          // (1.0) you won it back from the other team
   myPass: () => ratings.add('passing', 2, 'pass', 0.8),                                   // (1.0) your pass reached a team-mate
   // (1.0) add friends in a lobby

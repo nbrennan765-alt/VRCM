@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 2.0',
     items: [
+      'ONLINE LEADERBOARD: see the best VRCM players — by overall rating, online goals or career goals · Play online › Leaderboard · your spot updates by itself every few minutes',
       'HOW TO PLAY: a new HELP tab in the menu shows every control — kicking, running, sprinting, the instep, the buttons, goalkeeping and replays · new players see it the first time they open the menu',
       'SMOOTHER MATCHES: players far away now use a lighter model (they look exactly the same from that far) · a match has about half as much to draw, so your frame rate stays steadier',
       'ROUNDED BOOT TOPS: the sock collar on the Knit and Blaze boots now has a soft, rounded top (no more hard ring or rough edge)',

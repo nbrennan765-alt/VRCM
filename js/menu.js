@@ -519,7 +519,7 @@ export class Menu {
       const idTxt = `ID ${st.owner ? 'A-0' : st.playerId || 'pending'}`;
       text(idTxt, x + 20, y + 56, 18, '#93c5fd', 'left', '700');
       g.save(); if (!st.badgeOn) g.globalAlpha = 0.35;   // (your badge is turned off: faded)
-      if (st.badge === 'owner') drawBadge(g, 'owner', x + w - 18, y + 39, 34, 'right');   // (0.7) the red OWNER badge
+      if (st.badge === 'owner') drawBadge(g, 'owner', x + w - 18, y + 27, 30, 'right');   // (0.7) the red OWNER badge (2.0: a little higher, clear of the coins)
       else if (st.badge) { g.font = '700 18px sans-serif'; drawBadge(g, st.badge, x + 20 + g.measureText(idTxt).width + 10, y + 56, 22); }
       g.restore();
       if (st.badge === 'owner') text(`🪙 ${st.coins}`, x + w - 20, y + 62, 18, '#facc15', 'right', '900');   // (1.0) the owner sees his coins too
@@ -697,6 +697,7 @@ export class Menu {
       if (O.phase === 'off') {
         label('Region', 58, 204);
         Object.entries(st.regions).forEach(([id, nm], i) => btn(nm, 190 + i * 252, 172, 238, 64, () => A.setRegion(id), { selected: O.region === id, size: 25 }));
+        btn('Leaderboard', CW - 56 - 252, 172, 252, 64, () => A.openBoard(), { icon: 'trophy', iconSize: 30, size: 24 });   // (2.0)
         const mw = (CW - 112 - 24) / 3, need = { '1v1': 2, '2v2': 4, '3v3': 6 };
         st.modes.forEach((m, i) => {
           const x = 56 + i * (mw + 12);
@@ -1654,6 +1655,39 @@ export class Menu {
         btn('Back to replay', CW - 56 - 320, CH - 104, 320, 72, () => this.close(), { primary: true, size: 28 });
         btn('Exit replay', 56, CH - 104, 260, 72, () => A.replayExit(), { size: 28 });
       }
+    }
+
+    // ---------- (2.0) LEADERBOARD ----------
+    if (this.screen === 'leaderboard') {
+      const L = st.lb || {}, by = L.by || 'ovr';
+      title('Leaderboard', 'The best VRCM players, from everyone\'s game');
+      [['ovr', 'Overall'], ['goals', 'Online goals'], ['cgoals', 'Career goals']].forEach(([id, nm], i) =>
+        btn(nm, 56 + i * 214, 168, 202, 52, () => A.lbSort(id), { selected: by === id, size: 22 }));
+      const rows = L.rows || [];
+      if (!rows.length) {
+        const msg = L.status === 'offline' ? 'No internet right now — try again in a moment'
+          : L.status === 'empty' ? 'No one on it yet — play a match and be the first!' : 'Loading…';
+        text(msg, CW / 2, 400, 28, '#e0e7ff', 'center', '800');
+      } else {
+        const MED = ['#facc15', '#d1d5db', '#d97706'];
+        rows.forEach((r, i) => {
+          const y = 246 + i * 37;
+          if (r.me) { g.fillStyle = 'rgba(250,204,21,0.16)'; round(g, 50, y - 4, CW - 100, 34, 10); g.fill(); }
+          else if (i % 2 === 0) { g.fillStyle = 'rgba(255,255,255,0.04)'; round(g, 50, y - 4, CW - 100, 34, 10); g.fill(); }
+          text(`#${r.rank}`, 70, y + 13, 22, MED[i] || '#93c5fd', 'left', '900');
+          let nx = 140;
+          textFit(r.name + (r.me ? '  (you)' : ''), nx, y + 13, 470, 22, '#fff', 'left', '800');
+          g.font = '800 22px sans-serif'; nx += Math.min(470, g.measureText(r.name + (r.me ? '  (you)' : '')).width) + 12;
+          if (r.badge) drawBadge(g, r.badge, nx, y + 13, 24, 'left');
+          if (r.pid) text(r.pid, CW - 260, y + 13, 18, '#94a3b8', 'right', '700');
+          text(Number(r.value).toLocaleString('en-GB'), CW - 70, y + 13, 24, '#fff', 'right', '900');
+        });
+      }
+      const me = L.me;
+      text(me ? `You: #${me.rank} of ${L.total} · ${Number(me.value).toLocaleString('en-GB')}` : 'You\'re not on it yet — it updates every few minutes', 56, CH - 128, 20, '#facc15', 'left', '800');
+      text('Scores come from each player\'s own game.', 56, CH - 98, 16, '#64748b', 'left', '700');
+      btn('Refresh', CW - 56 - 200, CH - 104, 200, 72, () => A.openBoard(), { size: 26 });
+      btn('‹ Back', CW - 56 - 200 - 16 - 180, CH - 104, 180, 72, () => this.go('online'), { size: 26 });
     }
 
     // ---------- (2.0) HOW TO PLAY: the real controls, in short lines ----------
