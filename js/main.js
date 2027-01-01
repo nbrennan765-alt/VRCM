@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CONFIG, inOwnBox } from './config.js';
-import { buildWorld, disposeWorld, mapAvailable, MAPS, mirrorOnly } from './world.js';
+import { buildWorld, disposeWorld, mapAvailable, MAPS, mirrorOnly, WEAR } from './world.js';
 import { Ball, BALLS, ballById, makeBallTexture } from './ball.js';
 import { Foot, footTarget, yawQuat, legReach, BOOT_SHAPES } from './feet.js';
 import { XRInput, BTN } from './input.js';
@@ -47,7 +47,7 @@ import { pickRefKit } from './referee.js';
 import { FORMATIONS, formationOf, formationName } from './formations.js';
 import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
-import { Match, DIFFICULTY, levelStrength, teamStyle } from './match.js';
+import { Match, DIFFICULTY, levelStrength, teamStyle, MUD } from './match.js';
 import { ManagerCareer, slotPenalty, MENTALITY, PRESSING, SHAPES, TALKS, talkSet, talkResult, talkReaction, applyTactics, MAX_SUBS,
   ROLES, ROLE_NAME, CLAUSES, fmtM, fmtW, valueOf, MAX_SQUAD, MIN_SQUAD } from './manager.js';   // (4.0) MANAGER CAREER
 import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf, TIER_STARS, TIER_INFO, groundPoints, ELITE, AWARD_INFO, awardsOn } from './career.js';
@@ -860,6 +860,46 @@ function applyWeather() {
     rain.show(scene, true); sound.rain(true);
   }
 }
+// (5.0) a COLD NIGHT? Night matches in the winter months (November – March) always are; other night matches sometimes.
+// 0 = not cold, up to 1 = freezing. (Day matches at the small grounds are never cold enough to see your breath.)
+function coldNight(seed) {
+  const bg = scene.background, night = !!(bg && bg.isColor && bg.r + bg.g + bg.b < 0.3);
+  if (!night) return 0;
+  const mo = new Date().getMonth(), winter = mo >= 10 || mo <= 2;
+  let h = 7; for (const ch of String(seed)) h = (h * 31 + ch.charCodeAt(0)) % 100003;
+  return winter ? (mo === 11 || mo <= 1 ? 1 : 0.7) : (h % 100 < 25 ? 0.6 : 0);
+}
+// (5.0) DERBY DAY: the home fans hold up a giant banner over their end (club colours, the badge, the name)
+function derbyTifo(team) {
+  const S = world.tifo; if (!S) return null;
+  const W2 = 1024, H2 = Math.max(128, Math.min(512, Math.round(1024 * S.h / S.w)));
+  const c = document.createElement('canvas'); c.width = W2; c.height = H2;
+  const g = c.getContext('2d'), c1 = team.c1, c2 = team.c2 === team.c1 ? '#ffffff' : team.c2;
+  const n = 14; for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? c2 : c1; g.fillRect((W2 / n) * i, 0, W2 / n + 1, H2); }
+  g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, 0, W2, H2 * 0.08); g.fillRect(0, H2 * 0.92, W2, H2 * 0.08);
+  const bs = H2 * 0.78; g.drawImage(badgeCanvas(team, 256), W2 / 2 - bs / 2, H2 / 2 - bs / 2, bs, bs);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  const word = (t, x) => { let fs = Math.round(H2 * 0.3); g.font = `italic 900 ${fs}px sans-serif`; while (g.measureText(t).width > W2 * 0.3 && fs > 12) { fs -= 2; g.font = `italic 900 ${fs}px sans-serif`; }
+    g.lineWidth = fs * 0.14; g.strokeStyle = '#0b0f18'; g.strokeText(t, x, H2 / 2); g.fillStyle = '#ffffff'; g.fillText(t, x, H2 / 2); };
+  word('OUR CITY', W2 * 0.2); word(team.short, W2 * 0.8);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const mat = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide });
+  G.tifoT = G.tifoT || { value: 0 };
+  mat.onBeforeCompile = (sh) => {   // it ripples gently, like a big sheet held up by the crowd
+    sh.uniforms.uT = G.tifoT;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.z += sin(position.x * 0.45 + uT * 1.6) * 0.14 + sin(position.y * 0.9 + position.x * 0.21 + uT * 2.3) * 0.07;');
+  };
+  mat.customProgramCacheKey = () => 'vrcm-tifo';
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(S.w, S.h, 24, 6), mat);
+  mesh.position.copy(S.pos); mesh.rotation.order = 'YXZ'; mesh.rotation.set(-S.tilt, S.rotY, 0);
+  world.group.add(mesh);
+  return mesh;
+}
+function clearTifo() {
+  if (!G.tifo) return;
+  G.tifo.parent?.remove(G.tifo); G.tifo.geometry.dispose(); G.tifo.material.map?.dispose(); G.tifo.material.dispose(); G.tifo = null;
+}
 function clearWeather() {
   rain.show(scene, false); sound.rain(false); CONFIG.wind.x = 0; CONFIG.wind.z = 0;
   Object.assign(CONFIG.ball, BALL_DEFAULTS, world.ballFeel || {}); renderer.toneMappingExposure = world.exposure;
@@ -1375,6 +1415,12 @@ function frame(dt, cam = camera, draw = true) {
   flares.update(dt);
   // (5.0) derby day: the fans keep the flares going all match
   if (G.match && G.match.derby && !G.match.finished && !G.match.htBreak && (G.derbyFlareT -= dt) <= 0) { flares.burst(Math.random() < 0.5 ? 1 : -1, world.flare, 3, 7); G.derbyFlareT = 22 + Math.random() * 20; }
+  // (5.0) the pitch wears and (in the rain) the kits get muddy as a career match goes on · the derby banner ripples
+  if (G.match && G.match.venue) {
+    const k = Math.min(1, (G.match.gameMin || 0) / 90), wet = !!(G.weather && G.weather.kind === 'rain');
+    MUD.value = wet ? 0.12 + 0.8 * k : 0; WEAR.value.x = 0.2 + (wet ? 0.75 : 0.45) * k; WEAR.value.y = wet ? 1 : 0;
+  } else if (MUD.value || WEAR.value.x) { MUD.value = 0; WEAR.value.x = 0; }
+  if (G.tifo && G.tifoT) G.tifoT.value += dt;
   for (const t of world.targets) { // hit targets pulse
     if (t.flash > 0) { t.flash -= dt; t.mesh.scale.setScalar(1 + 0.35 * Math.abs(Math.sin(t.flash * 10))); }
     else t.mesh.scale.setScalar(1);
@@ -1831,6 +1877,11 @@ function startTunnel() {
     people.push({ mesh: m, team: 2, idx: -1, x: dx * 0.9, z: mouthZ - 0.35 - (i === 1 ? 0 : 0.25), spot: new THREE.Vector3(dx, 0, lineZ) });
   });
   for (const P of people) { P.pos = new THREE.Vector3(P.x, 0, P.z); P.startZ = P.z; P.ph = Math.random() * 6; P.mesh.position.copy(P.pos); P.mesh.rotation.y = 0; scene.add(P.mesh); }
+  // (5.0) MASCOTS: every player walks out holding the hand of a young mascot in the home club's kit (you too)
+  const kidMats = mats[fx.isHome ? 0 : 1], kids = [];
+  const kid = () => { const k = buildPlayer(kidMats, 5, false, { noNumber: true, noShadow: true, noBeard: true }); k.scale.setScalar(0.6); scene.add(k); kids.push(k); return k; };
+  for (const P of people) if (P.team < 2) { P.kid = kid(); P.kid.position.set(P.x + (P.team === 0 ? -0.36 : 0.36), 0, P.z); }
+  people.youKid = kid(); people.kids = kids;
   // a gold ring on the grass: your spot in the line-up
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.42, 32), new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.9, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2; ring.position.set(people.youSpot.x, 0.02, lineZ); ring.visible = false; scene.add(ring);
@@ -1882,6 +1933,17 @@ function tunnelStep(dt) {
     let dr = want - P.mesh.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
     P.mesh.rotation.y += dr * Math.min(1, dt * 6);
     P.mesh.position.copy(P.pos);
+    if (P.kid) {   // (5.0) the mascot: beside him holding his hand, then standing in front of him in the line-up
+      const yaw = P.mesh.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw), side = P.team === 0 ? 1 : -1;   // ours on his right, theirs on his left
+      const tx = P.there ? P.pos.x + fx * 0.5 : P.pos.x - fz * 0.36 * side, tz = P.there ? P.pos.z + fz * 0.5 : P.pos.z + fx * 0.36 * side;
+      walkKid(P.kid, tx, tz, yaw, P.there ? 0 : side, dt);
+      if (!P.there) { if (side > 0) arms[0].rotation.z = -0.32; else arms[1].rotation.z = 0.32; }   // his hand reaches down to the mascot
+    }
+  }
+  if (T.people.youKid) {   // your mascot: on your right, then in front of you on your ring
+    const fwx = -Math.sin(G.bodyYaw), fwz = -Math.cos(G.bodyYaw), on = T.youOut && Math.hypot(headWorld.x - T.people.youSpot.x, headWorld.z - T.people.youSpot.z) < 0.9;
+    const tx = on ? headWorld.x + fwx * 0.5 : headWorld.x - fwz * 0.36, tz = on ? headWorld.z + fwz * 0.5 : headWorld.z + fwx * 0.36;
+    walkKid(T.people.youKid, tx, tz, Math.atan2(fwx, fwz), on ? 0 : 1, dt);
   }
   T.ring.material.opacity = 0.55 + Math.sin(T.t * 5) * 0.35;
   // kick-off once everyone is lined up (you on your ring, or after a while)
@@ -1889,9 +1951,23 @@ function tunnelStep(dt) {
   if (T.youOut && ready >= T.people.length && (youThere || T.outT > 14)) { T.endT = (T.endT || 0) + dt; if (T.endT > 1.5) endTunnel(); }
   else if (!T.youOut && T.walkT > 30) endTunnel();   // stayed in the tunnel: off we go anyway
 }
+// (5.0) move a mascot toward (tx, tz) with little walking steps · hand = which side his hand is held (1 = left, -1 = right, 0 = none)
+function walkKid(K, tx, tz, yaw, hand, dt) {
+  const dx = tx - K.position.x, dz = tz - K.position.z, d = Math.hypot(dx, dz), k = Math.min(1, dt * 7);
+  K.position.x += dx * k; K.position.z += dz * k;
+  const sp = d * 7;
+  K.userData.ph = (K.userData.ph || 0) + Math.min(sp, 3) * dt * 4.2;
+  const sw = Math.min(1, sp / 1.4) * 0.5, { legs, arms } = K.userData, ph = K.userData.ph;
+  legs[0].hip.rotation.x = Math.sin(ph) * sw; legs[1].hip.rotation.x = -Math.sin(ph) * sw;
+  legs[0].knee.rotation.x = Math.max(0, -Math.sin(ph)) * sw; legs[1].knee.rotation.x = Math.max(0, Math.sin(ph)) * sw;
+  arms[0].rotation.set(hand < 0 ? 0 : -Math.sin(ph) * sw * 0.6, 0, hand < 0 ? -0.95 : -0.08);
+  arms[1].rotation.set(hand > 0 ? 0 : Math.sin(ph) * sw * 0.6, 0, hand > 0 ? 0.95 : 0.08);
+  let dr = yaw - K.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); K.rotation.y += dr * Math.min(1, dt * 6);
+}
 function clearTunnel() {
   const T = G.tunnel; if (!T) return;
   for (const P of T.people) scene.remove(P.mesh);
+  for (const k of T.people.kids || []) scene.remove(k);   // (5.0) the mascots
   T.tun.dispose(); scene.remove(T.ring); T.ring.geometry.dispose(); T.ring.material.dispose();
   G.tunnel = null;
 }
@@ -2117,7 +2193,9 @@ function beginMatch(keepWorld = false) {
   G.hurt = null;
   replay.reset(); G.replayAt = 0;   // (0.9)
   G.weather = weatherFor(`${D.season}-${D.week}-${fx.home}-${fx.away}-${cupTie ? cupTie.comp : 'lg'}`, !!world.ballFeel);   // (0.9) (no rain on the snow pitch)
+  G.cold = coldNight(`${D.season}-${D.week}-${fx.home}`);   // (5.0) cold night: breath, long sleeves, gloves
   G.match = new Match({
+    cold: G.cold,
     scene, kits, userSlot: career.mySlot, minutes: 6, formations: [career.myShape, career.oppShape(opp)], ai: DIFFICULTY[D.difficulty || 'expert'], names: [club.short, opp.short],
     teams: [club, opp],   // (0.6: each club's manager + dugout)
     lights: world.ballLights,   // (0.8: floodlights → each player casts a soft shadow from every light tower)
@@ -2218,6 +2296,7 @@ function beginMatch(keepWorld = false) {
   // (5.0) DERBY DAY: louder, flares all match, harder tackles and a bit of nerves (more mistakes)
   if (isDerby(club.id, opp.id)) {
     const m = G.match; m.derby = true; G.derbyFlareT = 8;
+    clearTifo(); G.tifo = derbyTifo(homeTeam);   // (5.0) the giant banner
     for (const t of [0, 1]) m.style[t] = { ...m.style[t], tackleMul: (m.style[t].tackleMul || 1) * 1.12, errMul: (m.style[t].errMul || 1) * 1.06 };
     if (m.baseStyle0) m.baseStyle0 = { ...m.baseStyle0, tackleMul: (m.baseStyle0.tackleMul || 1) * 1.12, errMul: (m.baseStyle0.errMul || 1) * 1.06 };
   }
@@ -2274,7 +2353,7 @@ function goalFx(side, late = false, who = null) {
 function stopMatch() {
   G.htT = 0; G.hurt = null; G.body = null; G.watch = null; G.sentOff = null; CONFIG.move.fitScale = 1;
   replay.reset(); G.replayAt = 0;   // (0.9)
-  clearWeather(); G.weather = null;
+  clearWeather(); G.weather = null; clearTifo(); MUD.value = 0; WEAR.value.x = 0;   // (5.0)
   if (G.halfMatch) { if (G.match) G.halfMatch.dispose(); else G.match = G.halfMatch; G.halfMatch = null; }   // quit at half-time
   if (!G.match) return;
   if (fullReplay && fullReplay.active) endFullReplay(false);
@@ -2379,7 +2458,7 @@ function startHalfTime() {
   if (G.hurt) { if (G.hurt.serious) { hurtPick('sim'); return; } hurtPick('on'); }   // (a question still open at the whistle)
   for (const p of [...m.players, ...(m.managers || [])]) m.endMood(p);
   if (m.celeb) { m.celeb = null; m.resetPoses?.(); }
-  m.group.visible = false;
+  m.group.visible = false; m.boys?.land();   // (5.0) (a ball boy's throw in the air: show the real ball again)
   G.match = null; G.htT = 0; G.screenHoldT = 0;
   clearWeather();   // (0.9) (no rain in the locker room)
   if (gloves.held) gloves.release(ball);
@@ -2391,6 +2470,7 @@ function secondHalf() {
   G.halfMatch = null;
   loadMap('stadium', false, m.venue);
   G.match = m; m.group.visible = true; m.htBreak = false;
+  if (m.derby) { G.tifo = null; G.tifo = derbyTifo(m.venue.team); }   // (5.0) the banner is back up (the old one went with the map)
   if (m.mgr) m.mgrSubNow();   // (4.0) your half-time changes come out for the second half
   applyWeather();   // (0.9)
   CONFIG.role = positionById(career.data.player.pos).id === 'GK' ? 'keeper' : 'outfield';

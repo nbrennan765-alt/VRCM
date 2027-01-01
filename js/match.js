@@ -17,6 +17,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Referees } from './referee.js';
 import { FORMATIONS } from './formations.js';
 import { CONFIG } from './config.js';
+import { Breath } from './breath.js';        // (5.0) breath on cold nights
+import { BallBoys } from './ballboys.js';    // (5.0) ball boys round the pitch
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width, G = 9.81;
 const GW = CONFIG.goal.width, GH = CONFIG.goal.height;
@@ -372,6 +374,69 @@ const shinGeo = (segs = 14, lo = false) => muscle(limb(0.4, 0.054, 0.062, 0.04, 
 const upperArmGeo = (segs = 14, lo = false) => muscle(limb(0.33, 0.054, 0.06, 0.043, 0.45, 0.005, segs, lo), 0.33, bump(0.55, 0.03, 0.12), bump(0.4, 0.04, 0.06));   // biceps + triceps (a bit past the elbow, so a bent arm looks joined)
 const foreArmGeo = (segs = 14, lo = false) => { const g = limb(0.32, 0.046, 0.05, 0.029, 0.24, 0.032, segs, lo); g.scale(1, 1, 0.9); return g; };   // (starts a little above the elbow)
 
+// (5.0) REAL BOOTS for every AI player (they had a plain rounded lump): a shaped upper (low at the toe, a higher
+// collar round the ankle), a soleplate in its own colour with studs, a laces panel and a flash down each side.
+// In the foot's space: heel at z -0.085, toe at z 0.225, the sole sits on the grass.
+const BOOT_Z0 = -0.085, BOOT_LEN5 = 0.31, BOOT_Y0 = -0.066;
+const BW5 = knots([[0, 0.022], [0.05, 0.035], [0.14, 0.042], [0.35, 0.047], [0.62, 0.052], [0.8, 0.049], [0.93, 0.038], [1, 0.016]]);   // half-width
+const BH5 = knots([[0, 0.082], [0.06, 0.098], [0.2, 0.098], [0.34, 0.088], [0.5, 0.066], [0.7, 0.05], [0.86, 0.036], [1, 0.014]]);      // height over the sole
+function bootPt(t, a, grow = 0) {   // a point on the upper: t heel → toe, a round the foot (0 = outside edge on the sole, π/2 = top)
+  const c = Math.cos(a), s = Math.sin(a), W = BW5(t) + grow, H = BH5(t) + grow;
+  const x = W * Math.sign(c) * Math.pow(Math.abs(c), s >= 0 ? 0.7 : 0.35);
+  const y = BOOT_Y0 + (s >= 0 ? H * Math.pow(s, 0.75) : 0.004 * s);
+  return [x, y, BOOT_Z0 + t * BOOT_LEN5];
+}
+function gridGeo(nu, nv, f, closeU = true, caps = null) {   // a tube of nu × nv points (closed round u), optional end fans
+  const pos = [], idx = [];
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) pos.push(...f(i / (closeU ? nu : nu - 1), j / (nv - 1)));
+  const U = closeU ? nu : nu - 1;
+  for (let j = 0; j < nv - 1; j++) for (let i = 0; i < U; i++) {
+    const a = j * nu + i, b = j * nu + (i + 1) % nu, c = a + nu, d = b + nu;
+    idx.push(a, b, c, b, d, c);   // (faces point outward)
+  }
+  if (caps) for (const [j, pt, flip] of caps) {   // fan at ring j round a centre point
+    const ci = pos.length / 3; pos.push(...pt);
+    for (let i = 0; i < nu; i++) { const a = j * nu + i, b = j * nu + (i + 1) % nu; if (flip) idx.push(ci, b, a); else idx.push(ci, a, b); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
+  g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+const bootUpperGeo = (nu, nv) => gridGeo(nu, nv, (u, v) => bootPt(v, u * Math.PI * 2), true,
+  [[0, [0, BOOT_Y0 + 0.042, BOOT_Z0 - 0.006], true], [nv - 1, [0, BOOT_Y0 + 0.006, BOOT_Z0 + BOOT_LEN5 + 0.004], false]]);
+const bootSoleGeo = (nv) => {   // a flat plate a little wider than the upper, rounded at the toe and heel
+  const sec = [[-1.02, 0.3], [-1, -1], [1, -1], [1.02, 0.3], [1, 1], [-1, 1]];
+  return gridGeo(sec.length, nv, (u, v) => {
+    const t = 0.01 + v * 0.98, k = Math.round(u * sec.length) % sec.length, [sx, sy] = sec[k], W = BW5(t) * 1.06 + 0.002;
+    return [sx * W, BOOT_Y0 - 0.0065 + sy * 0.0065, BOOT_Z0 + t * BOOT_LEN5];
+  }, true, [[0, [0, BOOT_Y0 - 0.0065, BOOT_Z0 - 0.002], true], [nv - 1, [0, BOOT_Y0 - 0.0065, BOOT_Z0 + BOOT_LEN5 + 0.002], false]]);
+};
+const bootStudsGeo = () => {
+  const list = [];
+  for (const [x, t] of [[0.026, 0.86], [-0.026, 0.86], [0.03, 0.66], [-0.03, 0.66], [0.022, 0.12], [-0.022, 0.12]]) {
+    const g = new THREE.CylinderGeometry(0.0055, 0.0075, 0.011, 6, 1); g.translate(x, BOOT_Y0 - 0.0185, BOOT_Z0 + t * BOOT_LEN5); list.push(g);
+  }
+  const out = mergeGeometries(list); list.forEach((g) => g.dispose()); return out;
+};
+// a ribbon stuck on the upper: t from t0 to t1, centred on angle ac(t), half-width hw(t) (radians round the foot)
+const bootRibbon = (n, t0, t1, ac, hw, mirror = false) => gridGeo(3, n, (u, v) => {
+  const t = t0 + (t1 - t0) * v, a0 = ac(t) + (u * 2 - 1) * hw(t), a = mirror ? Math.PI - a0 : a0;
+  return bootPt(t, a, 0.0016);
+}, false);
+const bootFlashGeo = (n) => {   // (original design: a sweeping flash from low at the heel up toward the laces, both sides)
+  const ac = (t) => 0.28 + 0.75 * sm(0.2, 0.78, t), hw = (t) => 0.13 * Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.16) / 0.62)));
+  const a = bootRibbon(n, 0.16, 0.78, ac, hw), b = bootRibbon(n, 0.16, 0.78, ac, hw, true);
+  const out = mergeGeometries([a, b]); a.dispose(); b.dispose(); return out;
+};
+const bootLacesGeo = () => bootRibbon(6, 0.36, 0.7, () => Math.PI / 2, (t) => 0.42 * (1 - 0.35 * (t - 0.36) / 0.34));
+// colour sets: [upper, flash + laces, soleplate]
+const BOOT_SETS = [[0x19c6d0, 0xffffff, 0xf1f5f9], [0xef4444, 0x111111, 0x111111], [0x111111, 0xa3e635, 0xa3e635], [0xf8fafc, 0x2563eb, 0x2563eb],
+  [0xfacc15, 0x111111, 0xf8fafc], [0x22c55e, 0xffffff, 0x111111], [0xf97316, 0x111111, 0x111111], [0xec4899, 0xffffff, 0xffffff],
+  [0x7c3aed, 0xfacc15, 0xfacc15], [0x1e3a8a, 0xf97316, 0xf8fafc], [0xe5e7eb, 0xdc2626, 0x111111], [0x0f172a, 0xf8fafc, 0xdc2626]];
+const plainMats = new Map();
+const plainMat = (hex, rough = 0.42) => { const k = hex + ':' + rough; if (!plainMats.has(k)) plainMats.set(k, new THREE.MeshStandardMaterial({ color: hex, roughness: rough, envMapIntensity: 0.6 })); return plainMats.get(k); };
+
 const GEO = {
   // VRFS-style footballer: slim athletic body, baggy kit, chunky boots and hands, a face
   chest: torsoGeo(24, 10),   // (2.0) a real V-shaped chest in a loose shirt
@@ -384,12 +449,13 @@ const GEO = {
   shin: shinGeo(),                                                              // socks pulled up to the knee (2.0: a real calf at the back)
   sockTop: down(new THREE.CylinderGeometry(0.068, 0.066, 0.05, 14), 0.05),
   sockStripe: down(new THREE.CylinderGeometry(0.0665, 0.065, 0.022, 14), 0.022),
-  boot: (() => { const g = cap(0.056, 0.2, 12); g.rotateX(Math.PI / 2); g.scale(1, 0.72, 1);   // (2.0) a boot shape: a low, pointed toe and a higher heel
-    const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), y = p.getY(i), t = sm(-0.02, 0.15, z);
-      p.setXYZ(i, p.getX(i) * (1 - 0.18 * t), y < 0 ? y : y * (1 - 0.45 * t) + 0.01 * (1 - t), z); }
-    g.computeVertexNormals(); g.translate(0, -0.035, 0.07); return g; })(),
-  sole: (() => { const g = new THREE.BoxGeometry(0.1, 0.018, 0.29); g.translate(0, -0.07, 0.07); return g; })(),
-  bootStripe: (() => { const g = new THREE.BoxGeometry(0.114, 0.012, 0.12); g.translate(0, -0.03, 0.04); return g; })(),
+  boot: bootUpperGeo(16, 13),     // (5.0) a real boot shape (see bootPt)
+  sole: bootSoleGeo(12),          // (5.0) soleplate…
+  studs: bootStudsGeo(),          // …with studs
+  bootStripe: bootFlashGeo(10),   // (5.0) a flash down each side
+  laces: bootLacesGeo(),          // (5.0) the laces panel
+  armband: new THREE.CylinderGeometry(0.0758, 0.0748, 0.044, 16, 1, true),   // (5.0) the captain's armband (on the left sleeve)
+  cuff: new THREE.CylinderGeometry(0.031, 0.03, 0.026, 10, 1, true),           // (5.0) the cuff of a long sleeve
   upperArm: upperArmGeo(),
   sleeve: sleeveGeo(14, 6),   // (2.0) loose sleeves to the elbow, with a rounded shoulder (no flat top) and open at the end
   foreArm: foreArmGeo(),
@@ -415,7 +481,7 @@ const GEO = {
 // Tiny face details (eyes, brows, nose, ears) are left off: they're a few pixels at that distance.
 // (2.0) the shirt numbers sit just off the new chest shape
 const NUM_BACK_Z = torsoDepth(1.36 - 1.3, 0, false) + 0.006, NUM_FRONT_Z = torsoDepth(1.45 - 1.3, -0.075, true) + 0.006;
-const LO_SKIP = new Set([GEO.vneck, GEO.collar, GEO.ear, GEO.eye, GEO.pupil, GEO.brow, GEO.nose, GEO.moustache]);
+const LO_SKIP = new Set([GEO.vneck, GEO.collar, GEO.ear, GEO.eye, GEO.pupil, GEO.brow, GEO.nose, GEO.moustache, GEO.studs, GEO.laces, GEO.bootStripe, GEO.cuff]);
 const GEO_LO = new Map([
   [GEO.chest, torsoGeo(10, 4)],
   [GEO.shoulders, yokeGeo(10, 3)],
@@ -424,7 +490,9 @@ const GEO_LO = new Map([
   [GEO.thigh, thighGeo(7, true)],
   [GEO.shin, shinGeo(7, true)],
   [GEO.sockTop, down(new THREE.CylinderGeometry(0.068, 0.066, 0.05, 7), 0.05)],
-  [GEO.boot, (() => { const g = new THREE.CapsuleGeometry(0.056, 0.2, 2, 6); g.rotateX(Math.PI / 2); g.scale(1, 0.72, 1); g.translate(0, -0.035, 0.07); return g; })()],
+  [GEO.boot, bootUpperGeo(8, 7)],
+  [GEO.sole, bootSoleGeo(5)],
+  [GEO.armband, new THREE.CylinderGeometry(0.0758, 0.0748, 0.044, 8, 1, true)],
   [GEO.upperArm, upperArmGeo(6, true)],
   [GEO.sleeve, sleeveGeo(7, 3)],
   [GEO.foreArm, foreArmGeo(6, true)],
@@ -455,6 +523,10 @@ const WHITE = new THREE.MeshStandardMaterial({ color: 0xf3f4f6, roughness: 0.8, 
 const SOLE = new THREE.MeshLambertMaterial({ color: 0x111111 });
 const BOOTS = [0x19c6d0, 0xef4444, 0x111111, 0xf8fafc, 0xfacc15, 0x22c55e].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.4, envMapIntensity: 0.6 }));
 const GK_GLOVE = new THREE.MeshLambertMaterial({ color: 0x15161a });
+const PLAYER_GLOVE = new THREE.MeshStandardMaterial({ color: 0x1b1d23, roughness: 0.7 });   // (5.0) players' winter gloves
+// yellow armband — black on a yellow / gold shirt
+const armbandFor = (hex) => { const h = new THREE.Color(hex || '#ffffff').getHSL({}); return ARMBAND[h.h > 0.1 && h.h < 0.2 && h.s > 0.45 && h.l > 0.35 ? 1 : 0]; };
+export const ARMBAND = [new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 }), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.55 })];
 const EYE_W = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
 const EYE_P = new THREE.MeshStandardMaterial({ color: 0x1b130c, roughness: 0.2 });
 const BROW = new THREE.MeshStandardMaterial({ color: 0x1a1410, roughness: 0.9 });
@@ -495,6 +567,7 @@ export function kitMats(kit) {
   return {
     shirt: cloth(canvasMap(shirtCanvas(kit), true)),
     shoulders: new THREE.MeshStandardMaterial({ color: kit.pattern === 'yoke' ? (kit.second || kit.shirt) : kit.shirt, roughness: 0.62, envMapIntensity: 0.4 }),
+    longSleeve: new THREE.MeshStandardMaterial({ color: sleeveCol, roughness: 0.66, envMapIntensity: 0.4 }),   // (5.0) long sleeves
     sleeve: cloth(canvasMap(stripCanvas(64, 64, (g, w, h) => paintSleeve(g, w, h, sleeveCol, trim)))),   // (2.0) double cuff
     shorts: cloth(canvasMap(stripCanvas(128, 64, (g, w, h) => {
       g.fillStyle = css(kit.shorts); g.fillRect(0, 0, w, h);
@@ -546,10 +619,12 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
   const skin = opts.skin || SKINS[si];
   // (0.8) every part goes in `parts`; at the end they're baked into ONE skinned mesh (see bakePlayer)
   const parts = [], torso = new THREE.Bone(); root.add(torso);
+  // (5.0) the bottom of the shirt is on its own joint, so it can flap and billow when he runs (see Match.animate)
+  const hem = new THREE.Bone(); hem.position.y = 1.42; hem.userData.hem = true; torso.add(hem);
   const add = (parent, geo, mat, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); parent.add(o); parts.push(o); return o; };
   const sockMat = opts.sock !== undefined ? sockMaterial(opts.sock, m.trim.color) : m.sock;
   // body (front of the player faces +z)
-  add(root, GEO.chest, m.shirt, 0, 1.3, 0);
+  add(root, GEO.chest, m.shirt, 0, 1.3, 0).userData.flap = true;
   add(root, GEO.shoulders, m.shoulders || m.shirt, 0, 1.54, 0);
   add(root, GEO.collar, m.trim || WHITE, 0, 1.607, 0);   // (2.0) a collar round the neck (the old white V stuck out upside down)
   add(root, GEO.shorts, m.shorts, 0, 0.98, 0);
@@ -581,9 +656,12 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
     const nums = new THREE.Mesh(mergeGeometries([back, front]), new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
     back.dispose(); front.dispose(); nums.userData.ownGeo = true; root.add(nums);
   }
-  const boot = opts.boot !== undefined ? new THREE.MeshStandardMaterial({ color: opts.boot, roughness: 0.4, envMapIntensity: 0.6 }) : BOOTS[Math.floor(Math.random() * BOOTS.length)];
+  // (5.0) boots: an upper, a flash + laces and a soleplate, each in its own colour
+  const bset = opts.boot !== undefined ? [opts.boot, opts.boot === 0xffffff || opts.boot === 0xf8fafc ? 0x111111 : 0xffffff, 0x1f2937] : BOOT_SETS[Math.floor(Math.random() * BOOT_SETS.length)];
+  const bootM = plainMat(bset[0], 0.36), flashM = plainMat(bset[1], 0.5), soleM = plainMat(bset[2], 0.55), studM = plainMat(0xc8ccd2, 0.35);
+  const longArms = !!opts.longSleeves && !opts.jacket, sleeveM = longArms ? (m.longSleeve || m.shoulders || skin) : null;
   const legs = [], arms = [];
-  const bones = [torso, head], elbows = [];
+  const bones = [torso, head, hem], elbows = [];
   for (const s of [-1, 1]) {
     const hip = new THREE.Bone(); hip.position.set(s * 0.1, 0.95, 0); root.add(hip);
     const knee = new THREE.Bone(); knee.position.y = -0.44; hip.add(knee);
@@ -593,20 +671,22 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
       add(hip, GEO.thigh, opts.trousers || skin);   // (managers: long trousers)
       add(knee, GEO.shin, opts.trousers || sockMat);
       add(knee, GEO.sockTop, opts.trousers || m.sockTop || sockMat, 0, 0.02, 0);   // turnover in the trim colour (the stripes are painted on)
-      add(foot, GEO.boot, boot); add(foot, GEO.sole, SOLE); add(foot, GEO.bootStripe, WHITE);
+      add(foot, GEO.boot, bootM); add(foot, GEO.sole, soleM); add(foot, GEO.studs, studM); add(foot, GEO.bootStripe, flashM); add(foot, GEO.laces, flashM);
     }
     legs.push({ hip, knee });
     const sh = new THREE.Bone(); sh.position.set(s * 0.232, 1.5, 0); root.add(sh);
-    add(sh, GEO.sleeve, m.sleeve || m.shirt); add(sh, GEO.upperArm, opts.jacket || skin);   // (managers: long sleeves)
+    add(sh, GEO.sleeve, m.sleeve || m.shirt); add(sh, GEO.upperArm, opts.jacket || sleeveM || skin);   // (managers: long sleeves) (5.0: cold nights: some players wear long sleeves)
+    if (opts.captain && s === 1) add(sh, GEO.armband, opts.captain, 0, -0.135, 0);   // (5.0) the captain's armband, on his left arm
     const elbow = new THREE.Bone(); elbow.position.y = -0.3; elbow.rotation.x = -0.35; sh.add(elbow);
     bones.push(hip, knee, foot, sh, elbow); elbows.push(elbow);
-    add(elbow, GEO.foreArm, opts.jacket || (gk ? (m.shoulders || m.shirt) : skin));
-    add(elbow, gk ? GEO.glove : GEO.hand, gk ? GK_GLOVE : skin, 0, -0.3, 0);
+    add(elbow, GEO.foreArm, opts.jacket || (gk ? (m.shoulders || m.shirt) : sleeveM || skin));
+    if (longArms && !gk) add(elbow, GEO.cuff, m.trim || WHITE, 0, -0.282, 0);
+    add(elbow, gk ? GEO.glove : GEO.hand, gk ? GK_GLOVE : opts.gloves ? PLAYER_GLOVE : skin, 0, -0.3, 0);   // (5.0) thin gloves on cold nights
     sh.rotation.z = s * 0.1; arms.push(sh);
   }
   // soft shadow on the grass under the player
   if (!opts.noShadow) { const sh = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.012; root.add(sh); }   // (match players: one shared shadow mesh, see Match.drawShadows)
-  root.userData = { legs, arms, head, elbows };
+  root.userData = { legs, arms, head, elbows, hem };
   bakePlayer(root, parts, torso, bones);
   return root;
 }
@@ -644,8 +724,34 @@ function atlasFor(maps) {
   });
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   const out = { mat: new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.66, envMapIntensity: 0.45 }), regions };
+  addMud(out.mat);   // (5.0) muddy in the rain
   byKey.set(key, out);
   return out;
+}
+// (5.0) MUD: in a rain match the boots, socks, knees and shorts slowly get splashed with mud as the match goes on.
+// One number for everyone (MUD.value, 0 = clean … 1 = filthy, main.js sets it); the splashes are fixed to each
+// player's body, so they don't crawl about when he runs. Cheap: skipped completely when it's 0.
+export const MUD = { value: 0 };
+function addMud(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uMud = MUD;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMudP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMudP = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vMudP; uniform float uMud;
+float mudH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float mudN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(mudH(i), mudH(i + vec3(1.0, 0.0, 0.0)), f.x), mix(mudH(i + vec3(0.0, 1.0, 0.0)), mudH(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+             mix(mix(mudH(i + vec3(0.0, 0.0, 1.0)), mudH(i + vec3(1.0, 0.0, 1.0)), f.x), mix(mudH(i + vec3(0.0, 1.0, 1.0)), mudH(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  if (uMud > 0.001) {
+    float low = 1.0 - smoothstep(0.06, 0.72, vMudP.y);
+    float n = mudN(vMudP * 23.0) * 0.6 + mudN(vMudP * 6.5) * 0.4;
+    float m = smoothstep(0.55, 0.85, n + (low * 0.42 + 0.05) * uMud - 0.12) * clamp(low + 0.15, 0.0, 1.0);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.21, 0.15, 0.1), m * min(1.0, uMud * 1.3) * 0.88);
+  }`);
+  };
+  mat.customProgramCacheKey = () => 'vrcm-mud-1';
 }
 let _fabric = null;
 function fabricPattern(g) {
@@ -664,7 +770,7 @@ function bakePlayer(root, parts, torso, bones) {
   const maps = [];
   for (const p of parts) { const t = p.material.map; if (t && t.image && !maps.includes(t)) maps.push(t); }
   maps.sort((a, b) => b.image.width * b.image.height - a.image.width * a.image.height);   // (2.0) the shirt, then the face, get the big slots
-  const A = atlasFor(maps), geos = [], geosLo = [];
+  const A = atlasFor(maps), geos = [], geosLo = [], hemI = bones.findIndex((b) => b.userData && b.userData.hem);
   for (const p of parts) {
     const bone = p.parent === root ? torso : p.parent, bi = bones.indexOf(bone);
     for (const lo of [false, true]) {   // (2.0) the full model, then the far-away one
@@ -681,6 +787,10 @@ function bakePlayer(root, parts, torso, bones) {
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) { si[i * 4] = Math.max(0, bi); sw[i * 4] = 1; }
+    if (p.userData.flap && hemI >= 0) {   // (5.0) the lower shirt follows the hem joint (more toward the bottom)
+      const P = geo.attributes.position;
+      for (let i = 0; i < n; i++) { const w = sm(1.33, 1.06, P.getY(i)); if (w > 0) { si[i * 4 + 1] = hemI; sw[i * 4] = 1 - w; sw[i * 4 + 1] = w; } }
+    }
     geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
     geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
     for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv', 'color', 'skinIndex', 'skinWeight'].includes(k)) geo.deleteAttribute(k);
@@ -768,6 +878,18 @@ export class Match {
     const gkMats = [kitMats({ shirt: '#22c55e', shorts: '#111827', trim: '#14532d', second: '#16a34a', pattern: 'pin', badge: opts.kits[0].badge }),
                     kitMats({ shirt: '#facc15', shorts: '#111827', trim: '#111827', second: '#eab308', pattern: 'pin', badge: opts.kits[1].badge })];
     this.gkMats0 = gkMats[0];
+    // (5.0) COLD NIGHTS: lots of players wear long sleeves, some wear gloves (and you can see their breath)
+    this.cold = opts.cold || 0;
+    // (5.0) CAPTAINS: each team's best player (not you) wears the armband
+    const captains = [0, 1].map((team) => {
+      let best = -1, bv = -1e9;
+      for (let slot = 0; slot < 11; slot++) {
+        if (team === 0 && slot === opts.userSlot) continue;
+        const v = opts.ratings ? opts.ratings[team][slot] : opts.offsets ? opts.offsets[team][slot] : slot === 4 ? 1 : 0;
+        if (v > bv) { bv = v; best = slot; }
+      }
+      return best;
+    });
     for (let team = 0; team < 2; team++) {
       for (let slot = 0; slot < 11; slot++) {
         if (team === 0 && slot === opts.userSlot) continue; // that's you
@@ -776,7 +898,8 @@ export class Match {
         // difficulty: how sharp the OTHER team is (and on Beginner your teammates are solid)
         const ai = (opts.ai || DIFFICULTY.expert)[team === 0 ? 'mine' : 'theirs'];
         const num = opts.nums && opts.nums[team] ? opts.nums[team][slot] : undefined;   // (4.0) the manager's squad: each player's own number
-        const mesh = buildPlayer(slot === 0 ? gkMats[team] : mats[team], slot, slot === 0, { noShadow: true, num });
+        const cap = slot === captains[team] ? armbandFor(slot === 0 ? (team === 0 ? '#22c55e' : '#facc15') : opts.kits[team].shirt) : null;
+        const mesh = buildPlayer(slot === 0 ? gkMats[team] : mats[team], slot, slot === 0, { noShadow: true, num, captain: cap, ...this.dress() });
         mesh.rotation.order = 'YXZ';   // (0.9) leaning (running, heading, falling) is relative to where he faces
         this.group.add(mesh);
         const p = { team, slot, line: this.form[team][slot].line, gk: slot === 0, mesh, skill: s, ai, rating: opts.ratings ? opts.ratings[team][slot] : Math.round(s),
@@ -817,6 +940,9 @@ export class Match {
       mesh.position.copy(M.pos); this.group.add(mesh); this.managers.push(M);
     }
     this.colliders.push({ p: this.ref.ref, a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.2, soft: true, bounce: 0.3 });
+    // (5.0) ball boys round the pitch (career + manager matches in a stadium) · breath on cold nights
+    this.boys = opts.teams ? new BallBoys(this.group, this.scene, { buildPlayer, kitMats }, L, W) : null;
+    this.breath = this.cold > 0 ? new Breath(this.group) : null;
     // SUBSTITUTIONS (0.7): each manager makes 3 changes in the second half (at a throw-in, goal kick, free kick…)
     this.subs = []; this.usedNums = [new Set(), new Set()];
     this.injuries = []; this.injQ = [];   // (0.8) hurt players: our team's (career slots) + the ones waiting to come off
@@ -843,16 +969,19 @@ export class Match {
 
   // (2.0) the match is over but its replay can still be watched: take it off the pitch (dispose() later)
   park() {
+    if (this.boys) this.boys.dispose();
     for (const p of [...this.players, ...(this.managers || [])]) this.endMood(p);
     if (this.bubbles) { for (const t of this.bubbles.values()) t.dispose(); this.bubbles.clear(); }
     this.scene.remove(this.group);
   }
   dispose() {
+    if (this.boys) this.boys.dispose();
+    if (this.breath) { this.breath.dispose(); this.breath = null; }
     for (const p of [...this.players, ...(this.managers || [])]) this.endMood(p);
     if (this.bubbles) { for (const t of this.bubbles.values()) t.dispose(); this.bubbles.clear(); }
     this.scene.remove(this.group);
     // shared materials (skins, hair, boots…) stay; per-kit + number materials are freed
-    const shared = new Set([...SKINS, ...HAIRS, ...BOOTS, WHITE, SOLE, GK_GLOVE, SHADOW_MAT, EYE_W, EYE_P, BROW]);
+    const shared = new Set([...SKINS, ...HAIRS, ...BOOTS, ...plainMats.values(), PLAYER_GLOVE, ...ARMBAND, WHITE, SOLE, GK_GLOVE, SHADOW_MAT, EYE_W, EYE_P, BROW]);
     this.group.traverse((o) => {
       if (o.userData && o.userData.ownGeo) { o.geometry.dispose(); if (o.userData.geoHi) { o.userData.geoHi.dispose(); o.userData.geoLo.dispose(); } if (o.skeleton) o.skeleton.dispose(); }
       if (!o.material) return;
@@ -860,6 +989,11 @@ export class Match {
     });
   }
 
+  // (5.0) long sleeves / gloves for a player (more on cold nights; a few players always wear long sleeves)
+  dress() {
+    const c = this.cold || 0, long = Math.random() < 0.08 + 0.5 * c;
+    return { longSleeves: long, gloves: c > 0 && Math.random() < (long ? 0.55 : 0.15) * c };
+  }
   dir(team) { return team === 0 ? 1 : -1; }
   // formation position for a player (world coordinates), optionally shifted by the game state
   homePos(team, slot, out, ball, attacking) {
@@ -1384,6 +1518,7 @@ export class Match {
     this.frozen = true; this.shot = null; this.offside = null;
     for (const p of this.players) p.wallPos = null;
     this.say({ throw: 'Throw-in', corner: 'Corner', goalkick: 'Goal kick' }[kind]);
+    if (this.boys && this.ballRef) this.boys.trigger(spot, this.ballRef);   // (5.0) a ball boy throws it back
     this.ref?.onRestart(kind, team, spot);
   }
 
@@ -1662,6 +1797,7 @@ export class Match {
   // (2.0) far-away players (and referees, managers) use their lighter model — it looks the same from that far
   lod(cam) {
     if (!cam) return;
+    this.camPos = cam;
     const F2 = LOD_FAR * LOD_FAR, N2 = LOD_NEAR * LOD_NEAR;
     const go = (mesh) => {
       const B = mesh && mesh.userData && mesh.userData.body;
@@ -1676,6 +1812,7 @@ export class Match {
     for (const m of this.managers || []) go(m.mesh);
     for (const o of this.leaving || []) if (o.p) go(o.p.mesh);
     for (const side of this.bench || []) for (const s of side) go(s);   // the subs on the bench
+    if (this.boys) for (const b of this.boys.boys) go(b.mesh);        // (5.0) the ball boys
   }
   drawShadows() {
     if (!this.shadowMesh) { this.shadowMesh = new THREE.InstancedMesh(SHADOW_GEO, SHADOW_MAT, 40); this.shadowMesh.frustumCulled = false; this.group.add(this.shadowMesh); }
@@ -1698,7 +1835,7 @@ export class Match {
     const s = this.o.strengths[0] + rnd(-3, 3), ai = (this.o.ai || DIFFICULTY.expert).mine;
     const used = this.usedNums[team];
     let num; do num = pick([12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28, 29, 30]); while (used.has(num) && used.size < 15); used.add(num);
-    const mesh = buildPlayer(gk ? this.gkMats0 : this.mats[team], slot, gk, { num, noShadow: true });
+    const mesh = buildPlayer(gk ? this.gkMats0 : this.mats[team], slot, gk, { num, noShadow: true, ...this.dress() });
     mesh.rotation.order = 'YXZ';
     this.group.add(mesh);
     const home = -11;
@@ -1807,7 +1944,7 @@ export class Match {
     }
     if (wasHurt) { p.hurt = false; p.speed = p.baseSpeed || p.speed; }   // (the sub has fresh legs)
     // the sub: a new player (his own number) in the same position, fresh legs
-    const mesh = buildPlayer(p.gk ? (team === 0 && this.gkMats0 ? this.gkMats0 : this.mats[team]) : this.mats[team], p.slot, p.gk, { num, noShadow: true });
+    const mesh = buildPlayer(p.gk ? (team === 0 && this.gkMats0 ? this.gkMats0 : this.mats[team]) : this.mats[team], p.slot, p.gk, { num, noShadow: true, ...this.dress() });
     mesh.rotation.order = 'YXZ';
     this.group.add(mesh);
     const was = p.pos.clone();
@@ -2130,6 +2267,8 @@ export class Match {
   // ---------- main update (call before ball physics) ----------
   update(dt, ball, user, time) {
     this.lastUser = user; this.ballRef = ball; this.timeNow = time;
+    if (this.boys) this.boys.update(dt, ball, this);                       // (5.0)
+    if (this.breath) this.breath.update(dt, this.players, this.camPos);    // (5.0)
     this.punchCool = Math.max(0, (this.punchCool || 0) - dt);
     if (this.finished) { this.ref.update(dt, ball, user); this.updateManagers(dt, ball); this.applyMoods(dt); this.drawShadows(); return; }
     if (this.so) { this.shootout(dt, ball, user, time); this.drawShadows(); return; }
@@ -2613,6 +2752,14 @@ export class Match {
     legs[0].knee.rotation.x = Math.max(0, Math.sin(p.phase)) * swing * 1.5 + 0.08 * Math.min(1, sp / 3); legs[1].knee.rotation.x = Math.max(0, -Math.sin(p.phase)) * swing * 1.5 + 0.08 * Math.min(1, sp / 3);
     arms[0].rotation.x = -Math.sin(p.phase) * swing * 0.8; arms[1].rotation.x = Math.sin(p.phase) * swing * 0.8;
     arms[0].rotation.z = -0.1; arms[1].rotation.z = 0.1;   // (0.9) back to his sides (kicks / jumps push them out)
+    // (5.0) THE SHIRT FLAPS: the faster he runs, the more the bottom of his shirt billows out and flutters
+    const hem = p.mesh.userData.hem;
+    if (hem) {
+      const k = Math.min(1, sp / 6.5); p.flapT = (p.flapT || 0) + dt * (7 + 6 * k);
+      const f1 = Math.sin(p.flapT * 1.7), f2 = Math.sin(p.flapT * 2.9 + 1.3);
+      hem.rotation.x = k * (0.03 + 0.03 * f1); hem.rotation.z = k * 0.025 * f2;
+      hem.scale.set(1 + k * (0.035 + 0.02 * f2), 1, 1 + k * (0.06 + 0.03 * f1));
+    }
     let plant = 0, plantLeg = -1;                          // (0.9) how much a pose needs the standing foot kept on the grass
     // (0.9) KICKING: wind-up (leg back, heel up, arms out) → strike → follow-through, on the kicking foot
     let kw = 0, kf = 0, hipK = 0, kneeK = 0, hipP = 0, kneeP = 0, armK = 0;
@@ -2897,7 +3044,7 @@ export class Match {
         const gx = d * (L / 2 + 0.5), tz = (Math.random() < 0.5 ? -1 : 1) * rnd(1.4, GW / 2 - 0.5);
         const sp = clamp(19 + (p.skill - 60) * 0.12, 18, 25), dist = Math.hypot(gx - ball.pos.x, tz - ball.pos.z), t = dist / sp;
         this.kickTo(p, ball, new THREE.Vector3(gx, 0, tz), sp, (rnd(1.5, 2.2) - ball.pos.y) / t + 0.5 * G * t * 0.9, time);
-        ball.spin.set(0, -Math.sign(tz) * d * rnd(8, 14), 0);   // curl it round the wall
+        ball.spin.set(0, -Math.sign(tz) * d * rnd(5.6, 9.8), 0);   // curl it round the wall (5.0: ×0.7 — the ball curls more now, so the same bend)
         this.shot = { team: p.team, decided: false };
       } else {
         const m = nearest.find((q) => !this.isOffside(R.team, q) && q.pos.distanceTo(p.pos) > 6) || nearest[0];

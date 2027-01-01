@@ -26,8 +26,8 @@ export const CONFIG = {
     airK: 0.053,             // ½·air density·area / mass (size-5 ball, 430 g)
     cdSlow: 0.45,            // drag coefficient for slow balls (lobs, floated passes)
     cdFast: 0.18,            // drag coefficient for hard shots (above ~14 m/s)
-    liftSlope: 0.66,         // Magnus lift per unit spin ratio (rω/v): how much spin curls the ball (0.6: a third less curl — ~2 m instead of ~3 m)
-    liftMax: 0.21,           // most lift spin can give
+    liftSlope: 0.95,         // Magnus lift per unit spin ratio (rω/v): how much spin curls the ball (5.0: more curl again — was 0.66)
+    liftMax: 0.28,           // most lift spin can give (5.0: was 0.21)
     spinDecay: 0.12,         // spin lost per second in the air
     bounce: 0.68,            // bounciness on grass (gentle landings)
     bounceMin: 0.5,          // bounciness for very hard landings
@@ -53,7 +53,7 @@ export const CONFIG = {
     powerGain: 1.1,         // controller speed × this in power-kick mode (scaled by shooting)
     touchBounce: 0.55,      // how bouncy normal contact is
     softTouchSpeed: 2.9,    // (old, before 0.8: touches now blend smoothly into kicks between 1.6 and 5 m/s)
-    curlWrap: 2.0,          // (0.8) extra spin from the boot wrapping round the ball (curl strength)
+    curlWrap: 3.0,          // (0.8) extra spin from the boot wrapping round the ball (curl strength) (5.0: inside/outside of the boot only, was 2.0 everywhere)
     // 0.6: each boot is FIXED to its controller like the end of a leg (like VRFS), so swinging your arm
     // swings the boot out in a big arc, about 2× faster than your hand, like a real leg. swingGain tops
     // the kick up a little so a full swing hits as hard as before.

@@ -182,7 +182,7 @@ export class Ball {
         const rr = B.rollingResistance + slow + late * (B.rollSlowResist ?? 0.5), gd = B.grassDrag + late * (B.rollSlowDrag ?? 0.45);
         if (hs > 0) {
           // just after a dribble touch the ball "sits down" a bit more, so it stays near your feet
-          const grip = this.dribbleT > 0 ? 1.1 : 0;
+          const grip = this.dribbleT > 0 ? 0.45 : 0;   // (5.0) was 1.1: the ball stopped dead by your feet (felt stuck to your boot)
           const ns = Math.max(0, hs - rr * dt) * Math.exp(-(gd + grip) * dt);
           v.x *= ns / hs; v.z *= ns / hs;
         }

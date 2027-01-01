@@ -108,6 +108,7 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     screen: ctx.screen || { show() {} }, walls: ctx.walls, outOfPlay: ctx.outOfPlay,
     ballStyle: ctx.ballStyle || 'classic', ballFeel: ctx.ballFeel || null,
     ballLights: ctx.ballLights, crowd: ctx.crowd, exposure: ctx.exposure || 1, store: ctx.store || null, mirror: ctx.mirror || null,
+    tifo: ctx.tifo || null,   // (5.0) where a derby banner goes
     arena: ctx.arena || null, flare: ctx.flare || null, seats: ctx.seats || null, door: ctx.door || null, press: ctx.press || null, office: ctx.office || null,
     hasAway: !!ctx.away, med: ctx.med || null,
     nets: ctx.nets || [],   // (2.0) goal nets that bulge when the ball hits them (goalnet.js)
@@ -242,6 +243,7 @@ function homeGround(scene, ctx, venue) {
     ctx.crowd = 1; ctx.flare = { x: L / 2 + 12.8, y: 2.1 };
     g.add(loft(bowl, [[0, 0], [0, 1.6]], teamDark));
     crowdTiers(g, ctx, bowl, 0.3, 1.6, 15, 9.5, 17, { ...crowdOpts, floor: 0x24262d, awayHere: true });
+    ctx.tifo = tifoSpot(bowl, 0.3, 1.6, 15, 9.5, ctx.awayEnd);
     g.add(loft(bowl, [[15, 9.5], [15, 12.6], [16.5, 12.6]], concrete));
     fascia(g, bowl, 14.95, 10.0, 12.2, team, true);
     crowdTiers(g, ctx, bowl, 16.5, 12.6, 28, 22, 14, { ...crowdOpts, floor: 0x24262d });
@@ -275,6 +277,7 @@ function homeGround(scene, ctx, venue) {
     ctx.crowd = 0.95;
     g.add(loft(bowl, [[0, 0], [0, 1.6]], dark));
     crowdTiers(g, ctx, bowl, 0.3, 1.6, 15, 9.5, 17, { ...crowdOpts, awayHere: true });
+    ctx.tifo = tifoSpot(bowl, 0.3, 1.6, 15, 9.5, ctx.awayEnd);
     g.add(loft(bowl, [[15, 9.5], [15, 12.4], [16.5, 12.4]], concrete));
     fascia(g, bowl, 14.95, 9.9, 12.0, team, (hsh & 1) === 0);
     crowdTiers(g, ctx, bowl, 16.5, 12.4, 28, 22, 13, crowdOpts);
@@ -296,6 +299,7 @@ function homeGround(scene, ctx, venue) {
     ctx.crowd = 0.85;
     g.add(loft(bowl, [[0, 0], [0, 1.4]], dark));
     crowdTiers(g, ctx, bowl, 0.3, 1.4, 19, 12.5, 20, { ...crowdOpts, awayHere: true });
+    ctx.tifo = tifoSpot(bowl, 0.3, 1.4, 19, 12.5, ctx.awayEnd);
     g.add(loft(bowl, [[19, 12.5], [19, 15.5]], teamDark));
     fascia(g, bowl, 18.95, 12.9, 15.1, team);
     g.add(loft(bowl, [[19.5, 15.5], [7, 17.5]], new THREE.MeshLambertMaterial({ color: 0x31353e, side: THREE.DoubleSide })));
@@ -355,6 +359,7 @@ function homeGround(scene, ctx, venue) {
       ctx.awayFlareAt = new THREE.Vector3(sx * (L / 2 + 7.6), 1.6, 0); ctx.awayAlong = new THREE.Vector3(0, 0, 1);
       straightStand(g, 26, -sx * (L / 2 + 7), 0, sx * Math.PI / 2, terrace, { rows: 4, roof: false, color: 0x4b5563, ctx });
     }
+    ctx.tifo = { pos: new THREE.Vector3(0, 1.75, -(W / 2 + 5.7)), rotY: 0, tilt: 0, w: 26, h: 3.1 };   // (5.0) derby banner: hung on the front of the main stand
     clubhouse(g, -(L / 2 + 16), -(W / 2 + 18), Math.PI / 4);
     for (let i = 0; i < 30; i++) {
       const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 0.25;
@@ -1834,6 +1839,10 @@ function grassDetail() {
   return t;
 }
 // stripeW: width of one mowing stripe (metres, along x); x0: where the stripes start
+// (5.0) A WORN PITCH: as a career match goes on, the goalmouths, the penalty spots, the centre spot and the strips
+// along the touchlines get worn (tired yellowish grass — or MUD in the rain). main.js sets WEAR.value:
+// x = how worn (0 = perfect), y = how wet (0 dry … 1 mud), z/w = half the pitch length/width.
+export const WEAR = { value: new THREE.Vector4(0, 0, L / 2, W / 2) };
 export function grassMaterial(map, { stripeW = 0, x0 = 0, detail = 1, sheen = 0.07 } = {}) {
   const m = new THREE.MeshLambertMaterial({ map });
   const det = grassDetail();
@@ -1841,9 +1850,10 @@ export function grassMaterial(map, { stripeW = 0, x0 = 0, detail = 1, sheen = 0.
     sh.uniforms.uDetail = { value: det };
     sh.uniforms.uStripe = { value: new THREE.Vector3(stripeW, x0, sheen) };
     sh.uniforms.uDetAmt = { value: detail };
+    sh.uniforms.uWear = WEAR;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;\nuniform sampler2D uDetail;\nuniform vec3 uStripe;\nuniform float uDetAmt;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;\nuniform sampler2D uDetail;\nuniform vec3 uStripe;\nuniform float uDetAmt;\nuniform vec4 uWear;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         {
           vec2 p = vGW.xz;
@@ -1855,6 +1865,19 @@ export function grassMaterial(map, { stripeW = 0, x0 = 0, detail = 1, sheen = 0.
             float sp = mod(floor((vGW.x - uStripe.y) / uStripe.x), 2.0) * 2.0 - 1.0;
             vec3 V = normalize(cameraPosition - vGW);
             diffuseColor.rgb *= 1.0 + uStripe.z * sp * clamp(V.x * 1.6, -1.0, 1.0);
+          }
+          if (uWear.x > 0.001) {
+            float gx = uWear.z - abs(p.x);
+            float goal = exp(-pow(max(gx - 2.2, 0.0) / 3.2, 2.0)) * exp(-pow(p.y / 4.2, 2.0)) * step(-0.3, gx);   // in front of the goal
+            float pen = exp(-(pow(gx - 11.0, 2.0) + p.y * p.y) / 0.9);                                             // the penalty spots
+            float ctr = exp(-dot(p, p) / 2.6);                                                                      // the centre spot
+            float wing = exp(-pow((uWear.w - abs(p.y)) / 1.6, 2.0)) * 0.35 * step(abs(p.x), uWear.z);               // the linesmen's strips
+            float zone = clamp(goal + pen * 0.85 + ctr * 0.75 + wing, 0.0, 1.0);
+            float e1 = texture2D(uDetail, p * 0.9 + vec2(0.31, 0.17)).r * 2.0 - 1.0;   // broken up: bare bits and tufts of grass
+            float e2 = texture2D(uDetail, p * 0.27).r * 2.0 - 1.0;
+            float w = smoothstep(0.3, 0.7, zone * uWear.x * 1.05 + e1 * 0.5 + e2 * 0.3) * step(0.03, zone);
+            vec3 worn = mix(vec3(0.38, 0.41, 0.21), vec3(0.25, 0.19, 0.12), uWear.y);   // dry: tired yellow-green · wet: mud
+            diffuseColor.rgb = mix(diffuseColor.rgb, worn * (0.85 + 0.35 * (d1 - 1.0)), w * mix(0.55, 0.75, uWear.y));
           }
         }`);
   };
@@ -2330,6 +2353,11 @@ function crowdStrip({ fill = 0.94, seat = '#1c1f27', hats = false, aisles = true
 }
 
 // a long banner in the away club's colours hung on the front of the away end
+// (5.0) where a DERBY-DAY giant banner goes in a bowl: laid over the home end's lower tier (the end the away fans aren't in)
+function tifoSpot(bowl, o0, h0, o1, h1, awayEnd) {
+  const sx = awayEnd === 1 ? -1 : 1, off = (o0 + o1) / 2 + 0.6, len = Math.hypot(o1 - o0, h1 - h0);
+  return { pos: new THREE.Vector3(sx * (bowl.A + off + 0.5), (h0 + h1) / 2 + 2.1, 0), rotY: sx > 0 ? -Math.PI / 2 : Math.PI / 2, tilt: Math.atan2(h1 - h0, o1 - o0), w: Math.min(40, bowl.B * 0.75), h: len * 0.8 };
+}
 function awayBanner(group, away, len, pos, rotY) {
   const { c, g } = hi(1024, 64);
   g.fillStyle = away.c1; g.fillRect(0, 0, 1024, 64);
