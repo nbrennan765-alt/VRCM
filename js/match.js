@@ -19,6 +19,7 @@ import { FORMATIONS } from './formations.js';
 import { CONFIG } from './config.js';
 import { Breath } from './breath.js';        // (5.0) breath on cold nights
 import { BallBoys } from './ballboys.js';    // (5.0) ball boys round the pitch
+import { LAST } from './career.js';           // (5.0) surnames for subs' shirts
 
 const L = CONFIG.pitch.length, W = CONFIG.pitch.width, G = 9.81;
 const GW = CONFIG.goal.width, GH = CONFIG.goal.height;
@@ -292,9 +293,10 @@ function hairMat(base) {
 }
 const FACE_TEX = [false, true].map((st) => { const t = new THREE.CanvasTexture(faceCanvas(st)); t.colorSpace = THREE.SRGBColorSpace; return t; });
 const faceMats = new Map();   // skin material + face → the head's material (shared)
+const FACE_MATS = new Set();  // (5.0) (the same materials, to spot skin when baking)
 function faceMat(skin, stubble) {
   const k = skin.uuid + (stubble ? 's' : '');
-  if (!faceMats.has(k)) faceMats.set(k, new THREE.MeshStandardMaterial({ color: skin.color, map: FACE_TEX[stubble ? 1 : 0], roughness: 0.6 }));
+  if (!faceMats.has(k)) { const m = new THREE.MeshStandardMaterial({ color: skin.color, map: FACE_TEX[stubble ? 1 : 0], roughness: 0.6 }); faceMats.set(k, m); FACE_MATS.add(m); }
   return faceMats.get(k);
 }
 // ---------- (2.0) MORE REALISTIC BODIES ----------
@@ -481,6 +483,13 @@ const GEO = {
 // Tiny face details (eyes, brows, nose, ears) are left off: they're a few pixels at that distance.
 // (2.0) the shirt numbers sit just off the new chest shape
 const NUM_BACK_Z = torsoDepth(1.36 - 1.3, 0, false) + 0.006, NUM_FRONT_Z = torsoDepth(1.45 - 1.3, -0.075, true) + 0.006;
+// (5.0) the name across the back: a strip that follows the curve of the shirt, just below the collar
+const NAME_Y = 1.512, NAME_SPLIT = 256 / 320;   // (NAME_SPLIT: the number's part of the shirt picture, from the bottom)
+GEO.nameStrip = (() => {
+  const g = new THREE.PlaneGeometry(0.27, 0.0675, 10, 1), P = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < P.count; i++) { P.setZ(i, torsoDepth(NAME_Y - 1.3 + P.getY(i), P.getX(i), false) + 0.007); uv.setY(i, NAME_SPLIT + uv.getY(i) * (1 - NAME_SPLIT)); }
+  g.rotateY(Math.PI); g.translate(0, NAME_Y, 0); g.computeVertexNormals(); return g;
+})();
 const LO_SKIP = new Set([GEO.vneck, GEO.collar, GEO.ear, GEO.eye, GEO.pupil, GEO.brow, GEO.nose, GEO.moustache, GEO.studs, GEO.laces, GEO.bootStripe, GEO.cuff]);
 const GEO_LO = new Map([
   [GEO.chest, torsoGeo(10, 4)],
@@ -535,6 +544,16 @@ function numberTex(num, ink, edge) {
   const g = c.getContext('2d'); g.font = '900 92px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.lineJoin = 'round'; g.lineWidth = 9; g.strokeStyle = edge; g.strokeText(String(num), 64, 70);   // outline so it reads on any pattern
   g.fillStyle = ink; g.fillText(String(num), 64, 70);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// (5.0) the back of the shirt: the NAME on top (a band 64 high), the number under it (256 × 256) — see NAME_SPLIT
+function shirtTex(num, name, ink, edge) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 320;
+  const g = c.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  let fs = 46; g.font = `900 ${fs}px sans-serif`;
+  while (g.measureText(name).width > 238 && fs > 18) { fs -= 2; g.font = `900 ${fs}px sans-serif`; }
+  g.lineWidth = Math.max(4, fs * 0.16); g.strokeStyle = edge; g.strokeText(name, 128, 34); g.fillStyle = ink; g.fillText(name, 128, 34);
+  g.font = '900 184px sans-serif'; g.lineWidth = 18; g.strokeText(String(num), 128, 204); g.fillText(String(num), 128, 204);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 function inkFor(hex) { const c = new THREE.Color(hex); return c.r * 0.3 + c.g * 0.59 + c.b * 0.11 > 0.6 ? '#111111' : '#ffffff'; }
@@ -649,12 +668,18 @@ export function buildPlayer(m, slot = 5, gk = false, opts = {}) {
   add(head, GEO.nose, skin, 0, -0.01, 0.1);
   // shirt numbers: big on the back, small on the front
   if (!opts.noNumber) {   // (referees have no numbers)
-    const numTex = numberTex(opts.num ?? NUMBERS[slot] ?? slot + 1, m.ink, m.edge || 'rgba(0,0,0,0)');   // (opts.num: a sub's own number)
-    // back + front numbers in one mesh (0.8: one draw call)
-    const back = GEO.numPlate.clone(); back.rotateY(Math.PI); back.translate(0, 1.36, -NUM_BACK_Z);
-    const front = GEO.numFront.clone(); front.translate(-0.075, 1.45, NUM_FRONT_Z);
-    const nums = new THREE.Mesh(mergeGeometries([back, front]), new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
-    back.dispose(); front.dispose(); nums.userData.ownGeo = true; root.add(nums);
+    const num = opts.num ?? NUMBERS[slot] ?? slot + 1;   // (opts.num: a sub's own number)
+    const nm = opts.shirtName ? String(opts.shirtName).trim().split(/\s+/).pop().toUpperCase().slice(0, 12) : '';
+    // back + front numbers in one mesh (0.8: one draw call) · (5.0) with his NAME across the back, above the number
+    // (one picture: the name along the top, the number under it — each plate shows its own part)
+    const numTex = nm ? shirtTex(num, nm, m.ink, m.edge || 'rgba(0,0,0,0)') : numberTex(num, m.ink, m.edge || 'rgba(0,0,0,0)');
+    const back = GEO.numPlate.clone(), front = GEO.numFront.clone(), list = [back, front];
+    if (nm) for (const g of [back, front]) { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * NAME_SPLIT); }
+    back.rotateY(Math.PI); back.translate(0, 1.36, -NUM_BACK_Z);
+    front.translate(-0.075, 1.45, NUM_FRONT_Z);
+    if (nm) list.push(GEO.nameStrip.clone());
+    const nums = new THREE.Mesh(mergeGeometries(list), new THREE.MeshBasicMaterial({ map: numTex, transparent: true }));
+    list.forEach((g) => g.dispose()); nums.userData.ownGeo = true; root.add(nums);
   }
   // (5.0) boots: an upper, a flash + laces and a soleplate, each in its own colour
   const bset = opts.boot !== undefined ? [opts.boot, opts.boot === 0xffffff || opts.boot === 0xf8fafc ? 0x111111 : 0xffffff, 0x1f2937] : BOOT_SETS[Math.floor(Math.random() * BOOT_SETS.length)];
@@ -732,13 +757,15 @@ function atlasFor(maps) {
 // One number for everyone (MUD.value, 0 = clean … 1 = filthy, main.js sets it); the splashes are fixed to each
 // player's body, so they don't crawl about when he runs. Cheap: skipped completely when it's 0.
 export const MUD = { value: 0 };
+// (5.0) SWEAT: late in a match the players' skin (face, neck, arms, legs) gets a wet shine under the lights. 0 … 1, main.js sets it.
+export const SWEAT = { value: 0 };
 function addMud(mat) {
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uMud = MUD;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMudP;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMudP = position;');
+    sh.uniforms.uMud = MUD; sh.uniforms.uSweat = SWEAT;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMudP;\nattribute float aSkin;\nvarying float vSkin;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMudP = position; vSkin = aSkin;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vMudP; uniform float uMud;
+varying vec3 vMudP; uniform float uMud; varying float vSkin; uniform float uSweat;
 float mudH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 float mudN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(mudH(i), mudH(i + vec3(1.0, 0.0, 0.0)), f.x), mix(mudH(i + vec3(0.0, 1.0, 0.0)), mudH(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
@@ -749,9 +776,14 @@ float mudN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f
     float n = mudN(vMudP * 23.0) * 0.6 + mudN(vMudP * 6.5) * 0.4;
     float m = smoothstep(0.55, 0.85, n + (low * 0.42 + 0.05) * uMud - 0.12) * clamp(low + 0.15, 0.0, 1.0);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.21, 0.15, 0.1), m * min(1.0, uMud * 1.3) * 0.88);
-  }`);
+  }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  roughnessFactor = mix(roughnessFactor, 0.2, vSkin * uSweat);   // sweaty skin shines under the lights
+  diffuseColor.rgb *= 1.0 - 0.08 * vSkin * uSweat;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  totalEmissiveRadiance += vec3(1.0, 0.95, 0.9) * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0) * 0.18 * vSkin * uSweat;   // a wet sheen round the edges`);
   };
-  mat.customProgramCacheKey = () => 'vrcm-mud-1';
+  mat.customProgramCacheKey = () => 'vrcm-mud-2';
 }
 let _fabric = null;
 function fabricPattern(g) {
@@ -773,6 +805,7 @@ function bakePlayer(root, parts, torso, bones) {
   const A = atlasFor(maps), geos = [], geosLo = [], hemI = bones.findIndex((b) => b.userData && b.userData.hem);
   for (const p of parts) {
     const bone = p.parent === root ? torso : p.parent, bi = bones.indexOf(bone);
+    const isSkin = SKINS.includes(p.material) || FACE_MATS.has(p.material);
     for (const lo of [false, true]) {   // (2.0) the full model, then the far-away one
     if (lo && LO_SKIP.has(p.geometry)) continue;
     const geo = (lo ? GEO_LO.get(p.geometry) || p.geometry : p.geometry).clone();
@@ -791,9 +824,10 @@ function bakePlayer(root, parts, torso, bones) {
       const P = geo.attributes.position;
       for (let i = 0; i < n; i++) { const w = sm(1.33, 1.06, P.getY(i)); if (w > 0) { si[i * 4 + 1] = hemI; sw[i * 4] = 1 - w; sw[i * 4 + 1] = w; } }
     }
+    geo.setAttribute('aSkin', new THREE.Float32BufferAttribute(new Float32Array(n).fill(isSkin ? 1 : 0), 1));   // (5.0) for the sweat shine
     geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
     geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv', 'color', 'skinIndex', 'skinWeight'].includes(k)) geo.deleteAttribute(k);
+    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv', 'color', 'skinIndex', 'skinWeight', 'aSkin'].includes(k)) geo.deleteAttribute(k);
     (lo ? geosLo : geos).push(geo);
     }
     p.parent.remove(p);
@@ -899,7 +933,8 @@ export class Match {
         const ai = (opts.ai || DIFFICULTY.expert)[team === 0 ? 'mine' : 'theirs'];
         const num = opts.nums && opts.nums[team] ? opts.nums[team][slot] : undefined;   // (4.0) the manager's squad: each player's own number
         const cap = slot === captains[team] ? armbandFor(slot === 0 ? (team === 0 ? '#22c55e' : '#facc15') : opts.kits[team].shirt) : null;
-        const mesh = buildPlayer(slot === 0 ? gkMats[team] : mats[team], slot, slot === 0, { noShadow: true, num, captain: cap, ...this.dress() });
+        const shirtName = opts.shirtNames && opts.shirtNames[team] ? opts.shirtNames[team][slot] : undefined;   // (5.0) his name on his back
+        const mesh = buildPlayer(slot === 0 ? gkMats[team] : mats[team], slot, slot === 0, { noShadow: true, num, captain: cap, shirtName, ...this.dress() });
         mesh.rotation.order = 'YXZ';   // (0.9) leaning (running, heading, falling) is relative to where he faces
         this.group.add(mesh);
         const p = { team, slot, line: this.form[team][slot].line, gk: slot === 0, mesh, skill: s, ai, rating: opts.ratings ? opts.ratings[team][slot] : Math.round(s),
@@ -1153,6 +1188,7 @@ export class Match {
   // to the fouled team — or a PENALTY if it happened in the penalty box.
   foul(offender, victim, victimIsUser, ball) {
     this.halfEvents.fouls++;
+    if (this.o.onTurf) this.o.onTurf(victimIsUser ? ball.pos : victim.pos, 1);   // (5.0) grass flies up
     const team = victimIsUser ? 0 : victim.team;
     const spot = ball.pos.clone();
     if (!victimIsUser) { victim.fallT = 1.9; victim.fallDir = Math.random() < 0.5 ? -1 : 1; victim.vel.set(0, 0, 0); }
@@ -1835,7 +1871,7 @@ export class Match {
     const s = this.o.strengths[0] + rnd(-3, 3), ai = (this.o.ai || DIFFICULTY.expert).mine;
     const used = this.usedNums[team];
     let num; do num = pick([12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28, 29, 30]); while (used.has(num) && used.size < 15); used.add(num);
-    const mesh = buildPlayer(gk ? this.gkMats0 : this.mats[team], slot, gk, { num, noShadow: true, ...this.dress() });
+    const mesh = buildPlayer(gk ? this.gkMats0 : this.mats[team], slot, gk, { num, noShadow: true, shirtName: this.o.shirtNames ? pick(LAST) : undefined, ...this.dress() });
     mesh.rotation.order = 'YXZ';
     this.group.add(mesh);
     const home = -11;
@@ -1944,7 +1980,7 @@ export class Match {
     }
     if (wasHurt) { p.hurt = false; p.speed = p.baseSpeed || p.speed; }   // (the sub has fresh legs)
     // the sub: a new player (his own number) in the same position, fresh legs
-    const mesh = buildPlayer(p.gk ? (team === 0 && this.gkMats0 ? this.gkMats0 : this.mats[team]) : this.mats[team], p.slot, p.gk, { num, noShadow: true, ...this.dress() });
+    const mesh = buildPlayer(p.gk ? (team === 0 && this.gkMats0 ? this.gkMats0 : this.mats[team]) : this.mats[team], p.slot, p.gk, { num, noShadow: true, shirtName: this.o.shirtNames ? (inc ? inc.name : pick(LAST)) : undefined, ...this.dress() });
     mesh.rotation.order = 'YXZ';
     this.group.add(mesh);
     const was = p.pos.clone();
@@ -2453,6 +2489,7 @@ export class Match {
             if (Math.random() < foulP) { this.foul(p, carrier, !!lt.user, ball); this.animate(p, ball, dt); continue; }
             const chance = clamp(lt.user ? 0.3 : 0.4 + (p.skill - carrier.skill) * 0.02, 0.15, 0.7) * p.ai.tackle * this.style[p.team].tackleMul;
             if (Math.random() > chance) { p.cool = 0.7; this.animate(p, ball, dt); continue; }
+            if (this.o.onTurf) this.o.onTurf(ball.pos, 0.6);   // (5.0) a tackle: a few bits of grass fly up
           }
           this.deferKick = true; this.decide(p, ball, time, user); this.deferKick = false;
           p.cool = Math.max(-0.1, p.cool + p.ai.think + this.style[p.team].tempo); // weaker AI hesitates; expert AI reacts faster

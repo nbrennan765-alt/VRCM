@@ -67,6 +67,7 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
   else if (!mapAvailable(mapId) || !MAPS.some((m) => m.id === mapId)) mapId = 'starter';
   const group = new THREE.Group();
   scene.add(group);
+  LAST_PITCH = null;
   const ctx = { group, colliders: [], screen: null, targets: [], updaters: [],
     walls: { x: L / 2 + 4, z: W / 2 + 4, h: 0.9 }, outOfPlay: true,
     crowdTex: [], crowd: 0, ballLights: [{ dir: new THREE.Vector3(0, 1, 0) }] };
@@ -103,6 +104,11 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
       for (const a of ctx.away.mats) for (const tex of Object.values(a.set)) tex.offset.y = -Math.abs(Math.sin(t * af + 1)) * aAmp;
     }
   });
+  // (5.0) the flags (only at club grounds: career matches + Club stadiums)
+  if (venue && !isOffice && !isPress && !isRoom && !isMed && ctx.flagSpots && ctx.flagSpots.length) {
+    const F = crowdFlags(group, ctx.flagSpots, venue.team, ctx.awayKit);
+    ctx.updaters.push((dt) => F.update(dt, cheerT > 0, awayT > 0 && awayMood === 'cheer'));
+  }
   return {
     id: mapId, group: ctx.group, colliders: ctx.colliders, targets: ctx.targets,
     screen: ctx.screen || { show() {} }, walls: ctx.walls, outOfPlay: ctx.outOfPlay,
@@ -112,6 +118,7 @@ export function buildWorld(scene, mapId = 'starter', venue = null) {
     arena: ctx.arena || null, flare: ctx.flare || null, seats: ctx.seats || null, door: ctx.door || null, press: ctx.press || null, office: ctx.office || null,
     hasAway: !!ctx.away, med: ctx.med || null,
     nets: ctx.nets || [],   // (2.0) goal nets that bulge when the ball hits them (goalnet.js)
+    pitch: isOffice || isPress || isRoom || isMed ? null : LAST_PITCH,      // (5.0) the pitch picture + size (3D grass blades; none in the rooms)
     // where the away fans light their flares (west end, or the small side stand)
     awayFlare: ctx.away && ctx.awayFlareAt ? { at: ctx.awayFlareAt, along: ctx.awayAlong || new THREE.Vector3(1, 0, 0) } : ctx.away ? (ctx.awayFlare || ctx.flare) : null,
     // who: 'home' (home team scored: home fans jump, away fans upset), 'away' (away fans go wild,
@@ -1843,6 +1850,11 @@ function grassDetail() {
 // along the touchlines get worn (tired yellowish grass — or MUD in the rain). main.js sets WEAR.value:
 // x = how worn (0 = perfect), y = how wet (0 dry … 1 mud), z/w = half the pitch length/width.
 export const WEAR = { value: new THREE.Vector4(0, 0, L / 2, W / 2) };
+// (5.0) A WET PITCH SHINES: in the rain the floodlights glint off the wet grass (and it's a touch darker).
+// WET.value 0 … 1 (main.js fades it in), WETL = where the 4 floodlight towers are.
+export const WET = { value: 0 };
+export const WETL = { value: [0, 1, 2, 3].map((i) => new THREE.Vector3((i & 1 ? 1 : -1) * (L / 2 + 20), 30, (i & 2 ? 1 : -1) * (W / 2 + 20))) };
+let LAST_PITCH = null;   // (5.0) the pitch picture, for the 3D grass blades round your feet (blades.js)
 export function grassMaterial(map, { stripeW = 0, x0 = 0, detail = 1, sheen = 0.07 } = {}) {
   const m = new THREE.MeshLambertMaterial({ map });
   const det = grassDetail();
@@ -1850,10 +1862,10 @@ export function grassMaterial(map, { stripeW = 0, x0 = 0, detail = 1, sheen = 0.
     sh.uniforms.uDetail = { value: det };
     sh.uniforms.uStripe = { value: new THREE.Vector3(stripeW, x0, sheen) };
     sh.uniforms.uDetAmt = { value: detail };
-    sh.uniforms.uWear = WEAR;
+    sh.uniforms.uWear = WEAR; sh.uniforms.uWet = WET; sh.uniforms.uWetL = WETL;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;\nuniform sampler2D uDetail;\nuniform vec3 uStripe;\nuniform float uDetAmt;\nuniform vec4 uWear;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;\nuniform sampler2D uDetail;\nuniform vec3 uStripe;\nuniform float uDetAmt;\nuniform vec4 uWear;\nuniform float uWet;\nuniform vec3 uWetL[4];')
       .replace('#include <map_fragment>', `#include <map_fragment>
         {
           vec2 p = vGW.xz;
@@ -1879,9 +1891,18 @@ export function grassMaterial(map, { stripeW = 0, x0 = 0, detail = 1, sheen = 0.
             vec3 worn = mix(vec3(0.38, 0.41, 0.21), vec3(0.25, 0.19, 0.12), uWear.y);   // dry: tired yellow-green · wet: mud
             diffuseColor.rgb = mix(diffuseColor.rgb, worn * (0.85 + 0.35 * (d1 - 1.0)), w * mix(0.55, 0.75, uWear.y));
           }
+          if (uWet > 0.001) {
+            vec3 Vw = normalize(cameraPosition - vGW);
+            float gl = 0.0;
+            for (int i = 0; i < 4; i++) { vec3 Hw = normalize(normalize(uWetL[i] - vGW) + Vw); gl += pow(max(Hw.y, 0.0), 220.0); }
+            float patchy = smoothstep(0.55, 1.35, d1) * (0.5 + 0.5 * clamp(d2, 0.0, 1.0));   // glints off wet patches, not a smooth mirror
+            float fres = pow(1.0 - max(Vw.y, 0.0), 5.0);
+            diffuseColor.rgb *= 1.0 - 0.12 * uWet;
+            totalEmissiveRadiance += (vec3(1.0, 0.96, 0.88) * min(gl, 1.5) * 0.9 * patchy + vec3(0.5, 0.6, 0.78) * fres * 0.1) * uWet;
+          }
         }`);
   };
-  m.customProgramCacheKey = () => 'vrcm-grass';
+  m.customProgramCacheKey = () => 'vrcm-grass-2';
   return m;
 }
 
@@ -1954,6 +1975,7 @@ function buildPitch(group, o) {
   }
   const tex = canvasTex(cv); tex.anisotropy = 16;
   const grass = new THREE.Mesh(new THREE.PlaneGeometry(GL, GW), o.snow ? new THREE.MeshLambertMaterial({ map: tex }) : grassMaterial(tex, { stripeW: L / 18, x0: -GL / 2 + margin }));
+  LAST_PITCH = o.snow ? null : { tex, GL, GW };   // (5.0) (no blades on the snow pitch)
   grass.rotation.x = -Math.PI / 2; group.add(grass);
   // razor-sharp markings: real geometry on top of the painted ones (stay crisp right up close)
   group.add(pitchLines(o.snow ? 0x3f8f3a : 0xffffff, o.snow ? 0.22 : 0.12));
@@ -2353,6 +2375,60 @@ function crowdStrip({ fill = 0.94, seat = '#1c1f27', hats = false, aisles = true
 }
 
 // a long banner in the away club's colours hung on the front of the away end
+// (5.0) FANS WAVING FLAGS: every flag is one instance of two shared meshes (cloth + pole) = 2 draw calls in all.
+// The flag swings from side to side and the cloth ripples — both in the shader, so nothing is updated per flag.
+// After a goal that end waves them faster and bigger.
+function crowdFlags(group, spots, team, awayKit) {
+  const n = spots.length, white = '#ffffff';
+  const two = (a, b) => [a, b === a ? white : b];
+  const home = two(team.c1, team.c2), away = awayKit ? two(awayKit.c1, awayKit.c2) : home;
+  // big two-colour flags (top half / bottom half) on tall poles, so they stand out over the crowd
+  const clothGeo = new THREE.PlaneGeometry(1.9, 1.2, 8, 2); clothGeo.translate(0.95, 1.85, 0);   // (attached to the pole along its left edge)
+  const poleGeo = new THREE.CylinderGeometry(0.02, 0.02, 2.5, 5); poleGeo.translate(0, 1.25, 0);
+  const colA = new Float32Array(n * 3), colB = new Float32Array(n * 3);
+  clothGeo.setAttribute('aColA', new THREE.InstancedBufferAttribute(colA, 3));
+  clothGeo.setAttribute('aColB', new THREE.InstancedBufferAttribute(colB, 3));
+  const uT = { value: 0 }, uCheer = { value: new THREE.Vector2(0, 0) };
+  const wave = (cloth) => (sh) => {
+    sh.uniforms.uT = uT; sh.uniforms.uCheer = uCheer;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+        uniform float uT; uniform vec2 uCheer;${cloth ? '\n        attribute vec3 aColA; attribute vec3 aColB; varying vec3 vColA; varying vec3 vColB; varying float vFY;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float ph = instanceMatrix[3][0] * 0.37 + instanceMatrix[3][2] * 0.23;
+        float ch = mix(uCheer.x, uCheer.y, step(0.5, fract(ph * 7.31)));   // how hard this end is cheering (home / away)
+        ${cloth ? 'vColA = aColA; vColB = aColB; vFY = uv.y; transformed.z += sin(position.x * 3.6 - uT * (6.5 + 5.0 * ch) + ph) * 0.11 * position.x;' : ''}
+        float a = sin(uT * (2.0 + 2.5 * ch) + ph * 3.0) * (0.3 + 0.35 * ch);
+        float ca = cos(a), sa = sin(a);
+        transformed.xy = vec2(transformed.x * ca - transformed.y * sa, transformed.x * sa + transformed.y * ca);`);
+    if (cloth) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vColA; varying vec3 vColB; varying float vFY;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n        diffuseColor.rgb = mix(vColB, vColA, step(0.5, vFY));');
+  };
+  const clothMat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  clothMat.onBeforeCompile = wave(true); clothMat.customProgramCacheKey = () => 'vrcm-flag-c';
+  const poleMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+  poleMat.onBeforeCompile = wave(false); poleMat.customProgramCacheKey = () => 'vrcm-flag-p';
+  const cloth = new THREE.InstancedMesh(clothGeo, clothMat, n), pole = new THREE.InstancedMesh(poleGeo, poleMat, n);
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
+  // the shader tells the away end's flags apart by their position (fract(ph * 7.31) ≥ 0.5): nudge each flag until it's right
+  spots.forEach((sp, i) => {
+    let x = sp.x, z = sp.z;
+    for (let k = 0; k < 40; k++) { const ph = x * 0.37 + z * 0.23, a = (((ph * 7.31) % 1) + 1) % 1 >= 0.5; if (a === !!sp.away) break; x += 0.013; z += 0.007; }
+    P.set(x, sp.y, z); Q.setFromAxisAngle(Y, sp.yaw); M.compose(P, Q, S);
+    cloth.setMatrixAt(i, M); pole.setMatrixAt(i, M);
+    const cs = sp.away ? away : home, flip = i % 2;   // (half of them the other way up)
+    C.set(cs[flip]).toArray(colA, i * 3); C.set(cs[1 - flip]).toArray(colB, i * 3);
+  });
+  cloth.frustumCulled = pole.frustumCulled = false;   // (they're spread all round the ground)
+  group.add(cloth, pole);
+  let t = 0, hc = 0, ac = 0;
+  return {
+    update(dt, homeCheer, awayCheer) {
+      t += dt; uT.value = t;
+      hc += ((homeCheer ? 1 : 0) - hc) * Math.min(1, dt * 3); ac += ((awayCheer ? 1 : 0) - ac) * Math.min(1, dt * 3);
+      uCheer.value.set(hc, ac);
+    },
+  };
+}
 // (5.0) where a DERBY-DAY giant banner goes in a bowl: laid over the home end's lower tier (the end the away fans aren't in)
 function tifoSpot(bowl, o0, h0, o1, h1, awayEnd) {
   const sx = awayEnd === 1 ? -1 : 1, off = (o0 + o1) / 2 + 0.6, len = Math.hypot(o1 - o0, h1 - h0);
@@ -2399,6 +2475,18 @@ function crowdTiers(outer, ctx, bowl, o0, h0, o1, h1, rows, opts = {}) {
     ctx.awayFlareAt = new THREE.Vector3(p[0], h0 + 1.2, 0); ctx.awayAlong = new THREE.Vector3(0, 0, 1);
     const f = ringPoint(bowl, tc, -0.15);
     if (ctx.awayTeam) awayBanner(group, ctx.awayTeam, 18, new THREE.Vector3(f[0], 0.8, 0), tc === 0 ? -Math.PI / 2 : Math.PI / 2);
+  }
+  // (5.0) FLAGS: fans here and there in the lower tier wave flags (home colours; away colours in the away end)
+  if (opts.awayHere) {
+    ctx.flagSpots = ctx.flagSpots || [];
+    const homeT = ctx.awayEnd === 1 ? Math.PI : 0;   // (not in front of the home end's derby banner)
+    for (let i = 0; i < 130; i++) {
+      const t = Math.random() * Math.PI * 2, d = Math.abs(Math.atan2(Math.sin(t - homeT), Math.cos(t - homeT)));
+      if (d < 0.42) continue;
+      const r = 1 + Math.floor(Math.random() * Math.max(1, rows - 4)), off = o0 + (o1 - o0) * (r + 0.5) / rows, h = h0 + (h1 - h0) * r / rows + 1.3;
+      const [x, z] = ringPoint(bowl, t, off), away = !!(A && Math.abs(Math.atan2(Math.sin(t - (A.t0 + A.t1) / 2), Math.cos(t - (A.t0 + A.t1) / 2))) < (A.t1 - A.t0) / 2);
+      ctx.flagSpots.push({ x, y: h, z, yaw: Math.atan2(-x, -z), away });
+    }
   }
   const prof = [];
   let perim = 0, prev = ringPoint(bowl, 0, o0);
@@ -2465,6 +2553,15 @@ function straightStand(group, len, x, z, rotY, crowdOpts, { rows = 8, roof = tru
   mergeByMaterial(grp);   // (0.8) a stand is a handful of meshes, not dozens
   grp.position.set(x, 0, z); grp.rotation.y = rotY;
   group.add(grp);
+  // (5.0) a few fans wave flags
+  if (ctx) {
+    ctx.flagSpots = ctx.flagSpots || [];
+    const n = Math.round(len / 5), c = Math.cos(rotY), s = Math.sin(rotY);
+    for (let i = 0; i < n; i++) {
+      const lx = (Math.random() - 0.5) * (len - 4), r = Math.floor(Math.random() * Math.max(1, rows - 1)), lz = -r * step - 0.35, y = 1.0 + r * rise + 1.3;
+      ctx.flagSpots.push({ x: x + lx * c + lz * s, y, z: z - lx * s + lz * c, yaw: rotY, away: !!away });
+    }
+  }
 }
 
 // (0.8) static scenery (trees, pylons, fence posts) goes in one sub-group that is merged at the end

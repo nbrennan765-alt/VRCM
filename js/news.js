@@ -10,6 +10,12 @@ export const NEWS = [
   {
     title: 'Version 5.0',
     items: [
+      'WET PITCH: in the rain the floodlights glint off the wet grass',
+      'SWEAT: late in a match the players\' skin gets a sweaty shine under the lights',
+      'NAMES ON SHIRTS: every AI player has his name across the back of his shirt, above his number',
+      'FLAGS: fans wave big flags in the stands (the away fans in their colours) · they wave them harder after a goal',
+      'GRASS FLIES UP: big kicks, tackles and fouls kick up bits of grass (and mud in the rain)',
+      '3D GRASS: real little grass blades stand up round your feet when you look down at the ball',
       'BALL CURLS MORE: hit it with the inside of your boot and it curls a lot more · swiping across the ball with the inside of your boot now curls it the right way (it used to go straight, or curl the wrong way)',
       'CHIPS: get your toe under the ball and it floats forward with backspin and drops (it used to go really high and only a little bit forward)',
       'NO MORE KICKS OUT TO THE SIDE: a kick that clips the side of your boot now goes close to where you swung (it used to fly off toward the sideline)',

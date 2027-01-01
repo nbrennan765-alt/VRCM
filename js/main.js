@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CONFIG, inOwnBox } from './config.js';
-import { buildWorld, disposeWorld, mapAvailable, MAPS, mirrorOnly, WEAR } from './world.js';
+import { buildWorld, disposeWorld, mapAvailable, MAPS, mirrorOnly, WEAR, WET as PITCH_WET, WETL } from './world.js';
 import { Ball, BALLS, ballById, makeBallTexture } from './ball.js';
 import { Foot, footTarget, yawQuat, legReach, BOOT_SHAPES } from './feet.js';
 import { XRInput, BTN } from './input.js';
@@ -47,7 +47,9 @@ import { pickRefKit } from './referee.js';
 import { FORMATIONS, formationOf, formationName } from './formations.js';
 import { makeHat } from './hats.js';
 import { Menu, BOOT_COLOURS, SOCK_COLOURS } from './menu.js';
-import { Match, DIFFICULTY, levelStrength, teamStyle, MUD } from './match.js';
+import { Match, DIFFICULTY, levelStrength, teamStyle, MUD, SWEAT } from './match.js';
+import { Turf } from './turf.js';       // (5.0) bits of grass fly up
+import { Blades } from './blades.js';   // (5.0) 3D grass blades round your feet
 import { ManagerCareer, slotPenalty, MENTALITY, PRESSING, SHAPES, TALKS, talkSet, talkResult, talkReaction, applyTactics, MAX_SUBS,
   ROLES, ROLE_NAME, CLAUSES, fmtM, fmtW, valueOf, MAX_SQUAD, MIN_SQUAD } from './manager.js';   // (4.0) MANAGER CAREER
 import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf, TIER_STARS, TIER_INFO, groundPoints, ELITE, AWARD_INFO, awardsOn } from './career.js';
@@ -88,6 +90,7 @@ rig.add(camera);
 scene.add(rig);
 
 const flares = new Flares(scene);   // fans' flares behind the goals (0.3)
+const turf = new Turf(scene), blades = new Blades(scene);   // (5.0)
 
 // ---------- maps ----------
 let world = null;
@@ -111,6 +114,9 @@ function loadMap(id, remember = true, venue = null) {
   Object.assign(CONFIG.ball, BALL_DEFAULTS, world.ballFeel || {});
   renderer.toneMappingExposure = world.exposure;
   if (ballReady) { ball.setStyle(ballStyleNow()); ball.setLights(world.ballLights); }
+  blades.setPitch(world.pitch);   // (5.0) the grass blades take their colour from this pitch
+  { const Ls = (world.ballLights || []).filter((l) => l.pos || l.dir);   // (5.0) where the lights glint off a wet pitch
+    WETL.value.forEach((v, i) => { const l = Ls[i % Math.max(1, Ls.length)]; if (!l) return; if (l.pos) v.copy(l.pos); else v.copy(l.dir).multiplyScalar(500); }); }
   if (typeof sound === 'object') sound.crowd(G_mode() !== 'menu' ? world.crowd : 0);
   if (remember) { try { localStorage.setItem('vrcm.map', world.id); } catch (e) { /* storage unavailable */ } }
   if (avatarReady) buildAvatar();
@@ -1419,7 +1425,11 @@ function frame(dt, cam = camera, draw = true) {
   if (G.match && G.match.venue) {
     const k = Math.min(1, (G.match.gameMin || 0) / 90), wet = !!(G.weather && G.weather.kind === 'rain');
     MUD.value = wet ? 0.12 + 0.8 * k : 0; WEAR.value.x = 0.2 + (wet ? 0.75 : 0.45) * k; WEAR.value.y = wet ? 1 : 0;
-  } else if (MUD.value || WEAR.value.x) { MUD.value = 0; WEAR.value.x = 0; }
+    SWEAT.value = Math.min(1, Math.max(0, ((G.match.gameMin || 0) - 35) / 50)) * 0.85;   // (5.0) sweaty later in the match
+    PITCH_WET.value += ((wet ? 1 : 0) - PITCH_WET.value) * Math.min(1, dt * 0.5);      // (5.0) the wet pitch shines
+  } else if (MUD.value || WEAR.value.x || SWEAT.value || PITCH_WET.value) { MUD.value = 0; WEAR.value.x = 0; SWEAT.value = 0; PITCH_WET.value = 0; }
+  turf.update(dt);
+  blades.update(dt, headWorld.x, headWorld.z, !(G.tunnel && headWorld.z < G.tunnel.mouthZ + 0.3));   // (5.0) (not on the tunnel floor)
   if (G.tifo && G.tifoT) G.tifoT.value += dt;
   for (const t of world.targets) { // hit targets pulse
     if (t.flash > 0) { t.flash -= dt; t.mesh.scale.setScalar(1 + 0.35 * Math.abs(Math.sin(t.flash * 10))); }
@@ -2261,7 +2271,9 @@ function beginMatch(keepWorld = false) {
       else if (kind === 'gksave' && !gloves.on) rateSave();                          // a keeper's save with the feet
     },
     wet: !!(G.weather && G.weather.kind === 'rain'),   // (0.9) rain: keepers spill more
-    onKick: (sp) => sound.kick(Math.min(1, sp / 25) * 0.7, ball.pos),
+    onKick: (sp) => { sound.kick(Math.min(1, sp / 25) * 0.7, ball.pos); if (sp > 17 && ball.pos.y < 0.3) turf.burst(ball.pos.x, ball.pos.z, ball.vel.x, ball.vel.z, Math.min(1, sp / 28), !!(G.weather && G.weather.kind === 'rain')); },   // (5.0: grass flies up on big kicks)
+    onTurf: (pos, k) => turf.burst(pos.x, pos.z, Math.random() - 0.5, Math.random() - 0.5, k, !!(G.weather && G.weather.kind === 'rain')),   // (5.0) tackles + fouls
+    shirtNames: [club, opp].map((t) => career.squad(t.id).map((p) => p.name)),   // (5.0) names on the backs of the shirts
     fight: fightThisMatch,
     injRate: AI_HURT,                     // (0.8) players can get hurt
     // (4.0) MANAGER CAREER: our players' own numbers / squad ids / names, your subs and set-piece takers
@@ -3357,6 +3369,7 @@ function onTouch(speed, power, grab = false) {
   if (online.active) online.localTouch(ball.vel.length());
   if (G.match) G.match.userTouch(G.time, grab ? 99 : speed);   // a keeper's catch always counts
   if (speed > 3) G.lastKick = ball.vel.length();
+  if (speed > 11 && !grab && ball.pos.y < 0.3) turf.burst(ball.pos.x, ball.pos.z, ball.vel.x, ball.vel.z, Math.min(1, speed / 22), !!(G.weather && G.weather.kind === 'rain'));   // (5.0) a big kick off the grass
   // (0.8) every touch makes a sound — soft touches a soft tap, kicks a thud (not twice for one touch)
   if (speed > 0.5 && G.time - (G.touchSndT || -9) > 0.09) { G.touchSndT = G.time; sound.kick(Math.min(1, speed / 20), ball.pos); }
 }
@@ -3818,7 +3831,7 @@ window.__sceneAction = () => sceneAction();
 window.__hurt = (kind) => hurtYou(rollInjury(kind || 'contact'));   // (0.8 tests)
 window.__hurtChoice = (off) => hurtChoice(off); window.__invitePoll = () => invitePoll(); window.__inviteCheck = (f) => inviteCheck(f); window.__hurtYou = (days, name = 'Test injury') => hurtYou({ name, days });   // (tests, 2.0)
 window.__med = { start: () => startMedical(), action: () => medAction(), near: () => medNear(), line: () => medLine(), view: () => bodyView() };
-window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, mgrCareer, menu, camera, renderer, scene, flares };
+window.VRCM = { G, ball, feet, CONFIG, calib, loco, legs, gloves, sound, career, mgrCareer, menu, camera, renderer, scene, flares, turf, blades };
 Object.defineProperty(window.VRCM, 'world', { get: () => world });   // (tests)
 window.VRCM.presence = presence; window.VRCM.online = online; window.VRCM.joinFriend = joinFriend;   // (tests)
 window.VRCM.replay = replay; window.VRCM.commentary = commentary; window.VRCM.ratings = ratings;   // (tests)
