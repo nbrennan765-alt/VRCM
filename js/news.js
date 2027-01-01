@@ -10,6 +10,7 @@ export const NEWS = [
   {
     title: 'Version 5.0',
     items: [
+      'PLAYERS TALK MORE: they call for the ball ("Pass!", "Switch it!"), warn you ("Man on!"), tell you to shoot, organise the defence, shout at corners, free kicks and throw-ins, waste time or hurry up late on · the other team talks too · about 3 times as many lines, lots more different ones',
       'WET PITCH: in the rain the floodlights glint off the wet grass',
       'SWEAT: late in a match the players\' skin gets a sweaty shine under the lights',
       'NAMES ON SHIRTS: every AI player has his name across the back of his shirt, above his number',

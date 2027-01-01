@@ -1084,8 +1084,8 @@ export class Match {
       d.vel.set(px * 3, 0, pz * 3);
       this.userStats.skills = (this.userStats.skills || 0) + 1;
       this.say('SKILL! He went the wrong way');
-      if (Math.random() < 0.5) this.mood(d, 'arms', 'user', pick(['Hey!', 'Come back!', 'Not again!']), 1.4, 0.9);
-      this.mateGood('thumbs', ['Nice skill!', 'Wow!', 'Go on!'], 0.4, 1.5, 0.6);
+      if (Math.random() < 0.5) this.mood(d, 'arms', 'user', pick(['Hey!', 'Come back!', 'Not again!', 'How?!', 'Too quick!', 'Stop him!']), 1.4, 0.9);
+      this.mateGood('thumbs', ['Nice skill!', 'Wow!', 'Go on!', 'Class!', 'Unreal!', 'Skills!'], 0.4, 1.5, 0.6);
       this.o.onSkill?.(true);
     } else {
       d.feintCD = time + 1.2;
@@ -1192,9 +1192,9 @@ export class Match {
     const team = victimIsUser ? 0 : victim.team;
     const spot = ball.pos.clone();
     if (!victimIsUser) { victim.fallT = 1.9; victim.fallDir = Math.random() < 0.5 ? -1 : 1; victim.vel.set(0, 0, 0); }
-    else if (Math.random() < 0.75) this.mood(offender, 'arms', 'user', pick(['I got the ball!', 'He dived!', 'No way, ref!', 'Get up!']), 2.2, 0.3);
+    else if (Math.random() < 0.75) this.mood(offender, 'arms', 'user', pick(['I got the ball!', 'He dived!', 'No way, ref!', 'Get up!', 'Never a foul!', 'I won it!', 'That\'s soft!']), 2.2, 0.3);
     const boss = this.manager(offender.team);
-    if (boss && Math.random() < 0.45) this.mood(boss, 'arms', 'ref', pick(['Never a foul!', 'Ref!', 'Come on, ref!']), 1.8, 0.5);
+    if (boss && Math.random() < 0.45) this.mood(boss, 'arms', 'ref', pick(['Never a foul!', 'Ref!', 'Come on, ref!', 'You\'re joking!', 'Open your eyes!']), 1.8, 0.5);
     offender.cool = 1.4; offender.vel.multiplyScalar(0.3);
     const d = this.dir(team);
     const inBox = spot.x * d > L / 2 - 16.5 && Math.abs(spot.z) < 20.16;
@@ -1228,7 +1228,7 @@ export class Match {
     const num = p.num ?? NUMBERS[p.slot];
     this.say(`#${num} is hurt!`); this.msgT = 2.5;
     const M = p.team === 0 && this.manager(0);
-    if (M) this.mood(M, 'arms', null, pick(['Is he OK?', 'Get the physio!', 'Oh no!']), 2, 0.4);
+    if (M) this.mood(M, 'arms', null, pick(['Is he OK?', 'Get the physio!', 'Oh no!', 'Stay down!', 'Medic!']), 2, 0.4);
   }
   // YOU came off injured: the rest of the match is played for you (diff = our team − theirs)
   simulateRest(diff = 0) {
@@ -1627,30 +1627,38 @@ export class Match {
       else if (mine < 0) this.mood(M, 'head', null, '', 2.5, 0.3);
       else this.mood(M, 'clap', null, '', 2, 0.3);
     }
+    // (5.0) …and a few of the players
+    const cam = this.camPos;
+    const close = this.players.filter((p) => !p.gk && (!cam || Math.hypot(p.pos.x - cam.x, p.pos.z - cam.z) < 30)).sort(() => Math.random() - 0.5).slice(0, 4);
+    close.forEach((p, i) => {
+      const mine = p.team === 0 ? d : -d;
+      const lines = mine > 0 ? ['Get in!', 'Three points!', 'Great win!', 'Yes, lads!'] : mine < 0 ? ['Good game.', 'Unlucky.', "We'll go again.", 'Not our day.'] : ['Good game!', 'Well played!', 'Fair result.', 'Tough game!'];
+      this.mood(p, mine > 0 ? 'pump' : mine < 0 ? 'head' : 'clap', null, pick(lines), 2.6, 0.8 + i * 0.7, mine >= 0);
+    });
   }
 
   goalMoods(team, aiScorer, youScored, time) {
     const losers = 1 - team, u = this.lastUser;
     const MW = this.manager(team), ML = this.manager(losers);
     if (MW) this.mood(MW, 'pump', null, pick(['YES!', 'Get in!', 'Come on!']), 2.6, 0.2, team === 0);
-    if (ML) this.mood(ML, Math.random() < 0.5 ? 'head' : 'arms', null, pick(['No!', 'Wake up!', 'Defend!']), 2.4, 0.6);
+    if (ML) this.mood(ML, Math.random() < 0.5 ? 'head' : 'arms', null, pick(['No!', 'Wake up!', 'Defend!', 'Concentrate!', 'Sloppy!']), 2.4, 0.6);
     const gk = this.players.find((p) => p.team === losers && p.gk);
     if (gk) this.mood(gk, 'stomp', null, '', 1.4, 0.4);
     if (team === 0) {
       // we scored: a defender wants offside (at the ref), another has a go at the cheering fans
-      if (youScored && u && Math.random() < 0.55) { const d = this.nearestTo(1, u.pos, 25); if (d) this.mood(d, 'claim', 'ref', pick(['Offside!', 'Ref!', 'Handball!']), 2, 0.5); }
-      if (Math.random() < 0.45) { const o = this.players.filter((p) => p.team === 1 && !p.gk && !p.emote); if (o.length) this.mood(pick(o), 'wave', 'fans', pick(['Be quiet!', 'Calm down!']), 2.2, 1.6); }
+      if (youScored && u && Math.random() < 0.55) { const d = this.nearestTo(1, u.pos, 25); if (d) this.mood(d, 'claim', 'ref', pick(['Offside!', 'Ref!', 'Handball!', 'Foul!', 'Check it, ref!']), 2, 0.5); }
+      if (Math.random() < 0.45) { const o = this.players.filter((p) => p.team === 1 && !p.gk && !p.emote); if (o.length) this.mood(pick(o), 'wave', 'fans', pick(['Be quiet!', 'Calm down!', 'Shhh!', 'Not so loud now!']), 2.2, 1.6); }
       // your team-mates love it
       this.goodCD = 0;
-      if (youScored) this.mateGood('pump', ['What a goal!', 'Get in!', 'Superb!', 'Yes!'], 0.85, 2.2, 0.8);
-      else if (aiScorer && this.touches.slice(-4).some((x) => x.user && time - x.t < 6)) this.mateGood('thumbs', ['Great ball!', 'What a pass!', 'Thanks!'], 0.85, 2.2, 1.0, aiScorer);
+      if (youScored) this.mateGood('pump', ['What a goal!', 'Get in!', 'Superb!', 'Yes!', 'Unbelievable!', 'What a strike!', 'Worldie!'], 0.85, 2.2, 0.8);
+      else if (aiScorer && this.touches.slice(-4).some((x) => x.user && time - x.t < 6)) this.mateGood('thumbs', ['Great ball!', 'What a pass!', 'Thanks!', 'Thanks, mate!', 'All you!'], 0.85, 2.2, 1.0, aiScorer);
     } else {
       // they scored: their scorer shushes our fans; if you gave the ball away, a team-mate lets you know
       if (aiScorer && Math.random() < 0.45) this.mood(aiScorer, 'shush', 'fans', 'Shhh!', 2.2, 2.2);
       const T = this.touches, mine = T.slice(-5).some((x) => x.user && time - x.t < 10);
       let blamed = false;
-      if (mine && u && Math.random() < 0.6) { const m = this.nearestTo(0, u.pos, 35); if (m) { blamed = this.mood(m, Math.random() < 0.5 ? 'point' : 'arms', 'user', pick(['Wake up!', 'Come on!', 'Track back!']), 2, 0.8); this.moodCD = (this.clock || 0) + 9; } }
-      if (!blamed) { this.goodCD = 0; this.mateGood('clap', ['Heads up!', 'Keep going!', "We'll get one back!", 'Come on lads!'], 0.6, 2.2, 2.4); }
+      if (mine && u && Math.random() < 0.6) { const m = this.nearestTo(0, u.pos, 35); if (m) { blamed = this.mood(m, Math.random() < 0.5 ? 'point' : 'arms', 'user', pick(['Wake up!', 'Come on!', 'Track back!', 'Mark him!', 'Where were you?!']), 2, 0.8); this.moodCD = (this.clock || 0) + 9; } }
+      if (!blamed) { this.goodCD = 0; this.mateGood('clap', ['Heads up!', 'Keep going!', "We'll get one back!", 'Come on lads!', 'Go again!', 'Shake it off!'], 0.6, 2.2, 2.4); }
     }
   }
 
@@ -1673,8 +1681,10 @@ export class Match {
   bubbleTex(text, good = false) {
     this.bubbles = this.bubbles || new Map();
     const key = (good ? 'g:' : 'b:') + text;
-    if (!this.bubbles.has(key)) this.bubbles.set(key, bubbleTexture(text, good));
-    return this.bubbles.get(key);
+    let t = this.bubbles.get(key);
+    if (t) { this.bubbles.delete(key); this.bubbles.set(key, t); return t; }   // (most recently used last)
+    if (this.bubbles.size >= 40) { const [k0, t0] = this.bubbles.entries().next().value; this.bubbles.delete(k0); t0.dispose(); }   // (5.0) more lines now: free the oldest
+    t = bubbleTexture(text, good); this.bubbles.set(key, t); return t;
   }
   // where "the fans" are for this player: the nearest stand
   fansSpot(p) {
@@ -1712,6 +1722,101 @@ export class Match {
     return false;
   }
   manager(team) { return this.managers && this.managers.find((m) => m.team === team); }
+  // ---------- (5.0) CHATTER: the players talk all through the match ----------
+  // Not just at the big moments any more: they call for the ball, warn you ("Man on!"), tell you to shoot,
+  // organise the defence, shout at corners, free kicks and throw-ins, waste time (or hurry up) late on,
+  // and the other team talks to each other too. One line at a time, a few seconds apart, from players near
+  // you so you can see it. (Talking doesn't slow anyone down: only his arms and the bubble change.)
+  chatter(ball, user, time, R) {
+    const now = this.clock || 0;
+    if (now < (this.chatGap || 0) || this.celeb || this.fight || this.finished || this.held || (this.frozen && !this.restart)) return;
+    this.chatGap = now + 0.5;   // (nothing to say: look again in half a second)
+    const cd = this.chatCD || (this.chatCD = {});
+    const cam = this.camPos || (user && user.pos);
+    const near = (p, d = 36) => !cam || Math.hypot(p.pos.x - cam.x, p.pos.z - cam.z) < d;
+    const free = (p) => !!p && !p.emote && !(p.fallT > 0) && !(p.receiveT > 0) && !this.leaving.some((o) => o.p === p) && near(p) &&
+      (R || p.gk || Math.hypot(p.pos.x - ball.pos.x, p.pos.z - ball.pos.z) > 3.5);   // (not the player about to get the ball)
+    const say = (k, p, kind, look, lines, cool, good = false, dur = 1.7) => {
+      if (now < (cd[k] || 0) || !free(p)) return false;
+      if (!this.mood(p, kind, look, pick(lines), dur, 0, good)) return false;
+      cd[k] = now + cool; this.chatGap = now + 3.4 + Math.random() * 3.2;
+      return true;
+    };
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+    const oppsNear = (team, spot, r) => this.players.some((q) => q.team !== team && !(q.fallT > 0) && dist(q.pos, spot) < r) || (team === 1 && user && dist(user.pos, spot) < r);
+    const mates = (team, f) => this.players.filter((q) => q.team === team && !q.gk && free(q) && f(q));
+    const keeper = (team) => this.players.find((q) => q.gk && q.team === team);
+    const nearest = (team, spot, not = null) => { let b = null, bd = 30; for (const q of this.players) if (q.team === team && !q.gk && q !== not && free(q)) { const d = dist(q.pos, spot); if (d < bd) { bd = d; b = q; } } return b; };
+    const lt = this.lastTouch, fresh = time - lt.t < 1.6, late = this.gameMin > 80, diff = this.score[0] - this.score[1];
+    // ---- set pieces
+    if (R) {
+      const att = R.team, def = 1 - att, goalX = this.dir(att) * L / 2;
+      const inBox = (q) => Math.abs(q.pos.x - goalX) < 20 && Math.abs(q.pos.z) < 22;
+      if (late && diff !== 0 && R.kind !== 'kickoff') {   // late on: the team in front slows it down, the other one hurries
+        const win = diff > 0 ? 0 : 1;
+        if (R.team === win && say('slow' + win, nearest(win, R.spot), 'talk', null, ['Take your time!', 'Slow it down!', 'No rush!', 'Keep it!'], 20)) return;
+        if (R.team === win && say('hurry', nearest(1 - win, R.spot), 'arms', 'ref', ['Hurry up!', 'Time-wasting, ref!', 'Get on with it!', 'Come on, ref!'], 20)) return;
+      }
+      if (R.kind === 'corner') {
+        if (Math.random() < 0.5 && say('corner-a', pick(mates(att, inBox)), 'claim', null, ['Near post!', 'Far post!', 'Put it in!', 'Whip it in!', 'Back post!', 'Here!', 'Float it!'], 5)) return;
+        if (say('corner-gk', keeper(def), 'claim', null, ["Keeper's!", 'Give me room!', 'Attack it!', 'Clear it!'], 12)) return;
+        say('corner-d', pick(mates(def, inBox)), 'point', null, ['Mark up!', 'Pick him up!', 'Watch the runner!', 'Stay tight!', 'Attack the ball!', "Who's got him?"], 5);
+      } else if (R.kind === 'free' && Math.abs(R.spot.x - goalX) < 34 && Math.abs(R.spot.z) < 30) {
+        if (say('fk-gk', keeper(def), 'point', null, ['Wall! Wall!', 'Left a bit!', 'Right a bit!', 'One more!', 'Hold the line!'], 7)) return;
+        if (say('fk-d', pick(mates(def, (q) => dist(q.pos, R.spot) < 16)), 'talk', null, ['Get in the wall!', "Don't jump!", 'Stay together!', 'Mark up!'], 7)) return;
+        say('fk-a', pick(mates(att, inBox)), 'claim', null, ['Bend it!', 'Go on!', 'Put it in!', 'Top corner!', 'Back post!'], 8);
+      } else if (R.kind === 'throw') {
+        if (say('throw-a', pick(mates(att, (q) => dist(q.pos, R.spot) < 16)), 'claim', R.userTakes ? 'user' : null, ['Throw it here!', 'Quick!', 'Down the line!', 'Mine!', 'Here, here!', 'Feet!'], 6)) return;
+        say('throw-d', pick(mates(def, (q) => dist(q.pos, R.spot) < 16)), 'point', null, ['Mark up!', 'Watch him!', 'Pick up!', 'Tight!'], 8);
+      } else if (R.kind === 'goalkick') {
+        if (say('gk-a', pick(mates(att, (q) => q.line === 'DEF')), 'point', null, ['Push up!', 'Out! Out!', 'Up the pitch!', 'Squeeze up!'], 9)) return;
+        say('gk-d', pick(mates(def, () => true)), 'talk', null, ['Win the header!', 'Second ball!', 'Watch the flick-on!'], 10);
+      } else if (R.kind === 'kickoff' && R.t > 0.5) {
+        say('ko', pick(mates(Math.random() < 0.6 ? 0 : 1, () => true)), 'clap', null, ['Come on lads!', "Let's go!", 'Focus now!', 'Big effort!', 'Switch on!', 'Here we go!'], 25, true);
+      }
+      return;
+    }
+    // ---- YOU have the ball
+    if (user && lt.user && fresh && dist(user.pos, ball.pos) < 3) {
+      const m = nearest(0, user.pos), up = this.dir(0);
+      const chaser = this.players.find((q) => q.team === 1 && !(q.fallT > 0) && dist(q.pos, user.pos) < 4.5 &&
+        (q.vel.x * (user.pos.x - q.pos.x) + q.vel.z * (user.pos.z - q.pos.z)) / Math.max(0.5, dist(q.pos, user.pos)) > 1.5);
+      if (chaser && say('manon', m, 'point', 'user', ['Man on!', 'Behind you!', 'Man on, man on!', 'Watch your back!'], 7)) return;
+      if (!chaser && !oppsNear(0, user.pos, 8) && say('time', m, 'clap', 'user', ['Time!', "You've got time!", 'Turn!', 'Head up!'], 14, true)) return;
+      if (Math.hypot(up * L / 2 - user.pos.x, user.pos.z) < 24 && say('shoot', m, 'arms', 'user', ['Shoot!', 'Hit it!', 'Have a go!', 'Bang it!'], 12)) return;
+      const open = mates(0, (q) => (q.pos.x - user.pos.x) * up > 2 && dist(q.pos, user.pos) > 7 && dist(q.pos, user.pos) < 32 && !oppsNear(0, q.pos, 5));
+      if (open.length) {
+        const q = pick(open), wide = Math.abs(q.pos.z) > W / 2 - 14;
+        if (say('call', q, 'claim', 'user', wide ? ['Switch it!', 'Out wide!', 'Here, wide!', 'Spread it!'] : ['Pass!', 'Here!', 'Yes!', 'On me!', "I'm free!", 'Play me in!', 'Through!', 'Square it!'], 5)) return;
+      }
+    }
+    // ---- an AI player has it: his team-mates call for it (both teams)
+    if (fresh && !lt.user && lt.p && !lt.p.gk) {
+      const c = lt.p, team = c.team;
+      const open = mates(team, (q) => q !== c && dist(q.pos, c.pos) > 6 && dist(q.pos, c.pos) < 28 && !oppsNear(team, q.pos, 5));
+      if (Math.random() < 0.6 && say('call-ai' + team, pick(open), 'claim', c, ['Here!', 'Yes!', 'Give it!', 'Square it!', 'Man on!', 'Turn!', 'Time!', 'Switch it!', 'Feet!'], 7)) return;
+    }
+    // ---- the other team has it: your team organises
+    if (lt.team === 1 && fresh) {
+      const ourEnd = ball.pos.x * this.dir(0) < 0;
+      if (ourEnd && Math.abs(ball.pos.x) > L / 2 - 30 && say('org-gk', keeper(0), 'point', null, ['Push out!', 'Mark up!', 'Talk to me!', 'Watch the runner!', 'Stay on your feet!', "Don't dive in!"], 11)) return;
+      if (say('org', pick(mates(0, (q) => q.line !== 'ATT')), 'point', null, ourEnd ? ['Mark up!', 'Pick him up!', 'Close him down!', 'Stay tight!', 'Drop!', 'Get back!', 'Track him!'] : ['Press!', 'Close him down!', 'Win it back!', 'Go on, press!', 'Push up!'], 9)) return;
+    }
+    // ---- a high ball coming down by a goal: "Keeper's!" / "Away!"
+    if (ball.pos.y > 2.2 && ball.vel.y < 0 && Math.abs(ball.pos.x) > L / 2 - 20 && Math.abs(ball.pos.z) < 20) {
+      const defT = Math.sign(ball.pos.x) === this.dir(0) ? 1 : 0, gk = keeper(defT);
+      if (gk && dist(gk.pos, ball.pos) < 9 && say('keepers' + defT, gk, 'claim', null, ["Keeper's!", 'Mine!', 'KEEPER!'], 6)) return;
+      if (say('away' + defT, pick(mates(defT, (q) => dist(q.pos, ball.pos) < 10)), 'claim', null, ['Away!', 'Head it!', 'Clear it!', 'Mine!'], 6)) return;
+    }
+    // ---- late on, and quiet moments
+    if (late && diff !== 0 && Math.random() < 0.25) {
+      const win = diff > 0 ? 0 : 1;
+      if (say('late-w', pick(mates(win, () => true)), 'talk', null, ['Concentrate!', 'Stay switched on!', 'Keep it tight!', 'Nearly there!', 'Stay solid!'], 22)) return;
+      if (say('late-l', pick(mates(1 - win, () => true)), 'arms', null, ['Push up!', 'Get forward!', 'Come on!', 'Keep going!', 'Still time!'], 22)) return;
+    }
+    if (Math.random() < 0.12) say('gen', pick(mates(0, () => true)), 'clap', null, ['Come on lads!', 'Keep going!', 'Good shape!', 'Talk to each other!', 'Keep it simple!', 'Nice and tidy!', 'Switch on!', 'Keep the ball!'], 30, true);
+  }
+
   // MANAGERS (0.6): walk about the technical area following the play, and shout instructions
   updateManagers(dt, ball) {
     if (!this.managers) return;
@@ -1738,9 +1843,9 @@ export class Match {
       if (M.talkT > 0) continue;
       M.talkT = 16 + Math.random() * 22;
       const diff = this.score[M.team] - this.score[1 - M.team], late = (this.minute || 0) >= 70;
-      const lines = diff > 0 ? (late ? ['Keep it tight!', 'See it out!', 'Stay calm!'] : ['Keep the ball!', 'Good, lads!', 'Stay switched on!'])
-        : diff < 0 ? (late ? ['Push up!', 'Everyone forward!', 'Come on!'] : ['Press them!', 'Get forward!', 'Win it back!'])
-        : ['Press them!', 'Width!', 'Pass and move!', 'Stay compact!', 'Talk to each other!'];
+      const lines = diff > 0 ? (late ? ['Keep it tight!', 'See it out!', 'Stay calm!', 'Game management!', 'No silly fouls!'] : ['Keep the ball!', 'Good, lads!', 'Stay switched on!', 'Keep it going!', 'More of the same!'])
+        : diff < 0 ? (late ? ['Push up!', 'Everyone forward!', 'Come on!', 'Throw the kitchen sink!', 'Get it in the box!'] : ['Press them!', 'Get forward!', 'Win it back!', 'Wake up!', 'Move the ball quicker!'])
+        : ['Press them!', 'Width!', 'Pass and move!', 'Stay compact!', 'Talk to each other!', 'Be brave on the ball!', 'Get on the ball!', 'Use the wings!'];
       this.mood(M, 'point', null, pick(lines), 2.4);
     }
   }
@@ -2002,7 +2107,7 @@ export class Match {
     this.say(inc ? `SUBSTITUTION · ${nm}: #${num} ${sur(inc.name)} on, #${offNum} ${sur(offName)} off${wasHurt ? ' (injured)' : ''}` : `SUBSTITUTION · ${nm}: #${num} on, #${offNum} off${wasHurt ? ' (injured)' : ''}`); this.msgT = 3.5;
     this.subs.push({ team, off: offNum, on: num, minute: Math.max(instant ? 46 : 0, Math.floor(this.gameMin)), offMid: inc ? this.mgrOff[this.mgrOff.length - 1] : undefined, onMid: inc ? inc.mid : undefined });
     const M = this.manager(team);
-    if (M) this.mood(M, 'clap', null, pick(['Go on, son!', 'Make a difference!', 'Fresh legs!', 'Get stuck in!']), 2.5, 0.5, true);
+    if (M) this.mood(M, 'clap', null, pick(['Go on, son!', 'Make a difference!', 'Fresh legs!', 'Get stuck in!', 'Enjoy it!', 'Show them!']), 2.5, 0.5, true);
     this.o.onSub?.(team, offNum, num);
     return true;
   }
@@ -2057,23 +2162,24 @@ export class Match {
     if (this.koTaker && (user || p !== this.koTaker)) this.koTaker = null; // someone else touched it: taker can play again
     const before = this.lastTouch;
     if (team === 1 && p && !p.gk && before.user && t - before.t < 3.5 && !this.restart) {
-      if (Math.random() < 0.35) this.mateGood('clap', ['Win it back!', 'Go again!', 'Keep going!'], 0.8);
-      else this.mateMad('arms', ['Come on!', 'Keep the ball!', 'Look up!', 'Hold it up!'], 0.55);
+      if (Math.random() < 0.22 && t - before.t < 1) this.mood(p, 'talk', 'user', pick(['Too slow!', 'Not today!', 'Nice try!', 'Mine!', 'Thank you!']), 1.5);   // (5.0) he gloats
+      else if (Math.random() < 0.35) this.mateGood('clap', ['Win it back!', 'Go again!', 'Keep going!', 'Next one!', 'Shake it off!'], 0.8);
+      else this.mateMad('arms', ['Come on!', 'Keep the ball!', 'Look up!', 'Hold it up!', 'Move it quicker!', 'Keep it simple!'], 0.55);
     }
     // ENCOURAGEMENT: you win the ball back (or save it, if you're in goal)
     if (team === 0 && user && before.team === 1 && before.p && t - before.t < 3 && !this.restart) {
       this.o.onStat?.(this.o.userSlot === 0 ? 'gksave' : 'tackle');   // (1.0) your player rating
       if (this.o.userSlot === 0) this.userStats.saves++; else this.userStats.tackles++;
-      if (this.o.userSlot === 0) this.mateGood('clap', ['Great save!', 'What a save!', 'Brilliant!'], 0.7);
-      else this.mateGood(Math.random() < 0.5 ? 'clap' : 'thumbs', ['Well won!', 'Great tackle!', 'Good work!', 'Yes!'], 0.45);
+      if (this.o.userSlot === 0) this.mateGood('clap', ['Great save!', 'What a save!', 'Brilliant!', 'Big hands!', 'Saved us!'], 0.7);
+      else this.mateGood(Math.random() < 0.5 ? 'clap' : 'thumbs', ['Well won!', 'Great tackle!', 'Good work!', 'Yes!', 'Get in there!', 'What a tackle!', 'Brilliant!'], 0.45);
     }
     // (1.0) your pass reached a team-mate: player rating (how far it went)
     if (team === 0 && !user && p && before.user && t - before.t < 3.5 && !this.restart && this.lastUser) { this.o.onStat?.('pass', Math.hypot(p.pos.x - this.lastUser.pos.x, p.pos.z - this.lastUser.pos.z)); this.userStats.passes++; }
     // a good pass from you: the team-mate who gets it says thanks
     if (team === 0 && !user && p && before.user && t - before.t < 3.5 && !this.restart && this.lastUser && Math.hypot(p.pos.x - this.lastUser.pos.x, p.pos.z - this.lastUser.pos.z) > 12)
-      this.mateGood('thumbs', ['Nice pass!', 'Great ball!', 'Lovely!', 'Good ball!'], 0.35, 1.6, 0.3, p);
+      this.mateGood('thumbs', ['Nice pass!', 'Great ball!', 'Lovely!', 'Good ball!', 'Cheers!', 'Perfect!', 'Lovely ball!'], 0.35, 1.6, 0.3, p);
     // your shot is saved: unlucky!
-    if (team === 1 && p && p.gk && before.user && t - before.t < 2 && !this.restart) { this.mateGood('clap', ['Unlucky!', 'Keep shooting!', 'So close!'], 0.6, 1.8, 0.5); this.o.onStat?.('onTarget'); this.userStats.shots++; }
+    if (team === 1 && p && p.gk && before.user && t - before.t < 2 && !this.restart) { this.mateGood('clap', ['Unlucky!', 'Keep shooting!', 'So close!', 'Good effort!', 'Next time!'], 0.6, 1.8, 0.5); this.o.onStat?.('onTarget'); this.userStats.shots++; }
     this.lastTouch = { team, user, p, t };
     const prev = this.touches[this.touches.length - 1];
     if (!prev || prev.user !== user || prev.p !== p) this.touches.push({ team, user, p, t });
@@ -2413,6 +2519,7 @@ export class Match {
       }
       presser[team] = best;
     }
+    this.chatter(ball, user, time, R);   // (5.0) the players talk
     const possTeam = this.lastTouch.team;
     const tmp = new THREE.Vector3();
     // the team without the ball marks up
@@ -3152,7 +3259,7 @@ export class Match {
     }
     if (Math.abs(p.z) > W / 2 + r) {
       const team = 1 - this.lastTouch.team;
-      if (team === 1 && this.lastTouch.user) this.mateMad('arms', ['What was that?!', 'Come on!', 'Keep it in!'], 0.4);
+      if (team === 1 && this.lastTouch.user) this.mateMad('arms', ['What was that?!', 'Come on!', 'Keep it in!', 'Row Z!', 'Calm down!'], 0.4);
       this.setRestart('throw', team, new THREE.Vector3(clamp(p.x, -L / 2 + 1, L / 2 - 1), r, Math.sign(p.z) * (W / 2 + 0.2)));
       return;
     }
@@ -3165,8 +3272,8 @@ export class Match {
         const LT = this.lastTouch, near = Math.abs(p.z) < 16;
         if (near) this.o.onMiss?.(LT.team, !!LT.user, p.y > GH ? 'over' : 'wide');   // (0.9) for the commentator
         if (near && LT.user && defending === 1) {
-          if (Math.random() < 0.5) this.mateGood('clap', ['Unlucky!', 'So close!', 'Next one!', 'Keep going!'], 0.8, 2);
-          else this.mateMad(Math.random() < 0.5 ? 'head' : 'arms', ['I was open!', 'Pass it!', 'Hit the target!', 'Square it!'], 0.7, 2);
+          if (Math.random() < 0.5) this.mateGood('clap', ['Unlucky!', 'So close!', 'Next one!', 'Keep going!', 'Nearly!', 'Inches!'], 0.8, 2);
+          else this.mateMad(Math.random() < 0.5 ? 'head' : 'arms', ['I was open!', 'Pass it!', 'Hit the target!', 'Square it!', 'Look up!', 'I was free!'], 0.7, 2);
         }
         else if (near && LT.p && !LT.p.gk && LT.p.team !== defending) {
           const shooter = LT.p;
