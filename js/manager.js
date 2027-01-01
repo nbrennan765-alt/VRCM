@@ -6,8 +6,8 @@
 // talk before the game and at half-time (3 things to say — it changes how they play), then watch
 // from the touchline and make the subs. Players get tired if they play every week (rotate!).
 // ============================================================
-import { Career, squadOf, hashS, FIRST, LAST, SHIRT, SLOT_POS, simulate, simulateCup } from './career.js';
-import { teamById, TEAMS } from './teams.js';
+import { Career, squadOf, hashS, FIRST, LAST, SHIRT, SLOT_POS, simulate, simulateCup, UP_DOWN } from './career.js';
+import { teamById, TEAMS, isTopDiv, isDerby, countryOfDiv } from './teams.js';
 import { FORMATIONS, formationOf } from './formations.js';
 
 const MKEY = 'vrcm.manager.v1';
@@ -136,7 +136,7 @@ export class ManagerCareer extends Career {
   load() { super.load(); if (this.data && this.data.mgr) this.upgradeMgr(); }
   // (4.0) older manager saves (and a brand new one): ages, contracts, money, the bench of 7
   upgradeMgr() {
-    const D = this.data, M = D.mgr; if (M.v >= 2) return;
+    const D = this.data, M = D.mgr; if (M.v >= 2) { this.upgrade5(); return; }
     const s0 = D.strengths[D.club] ?? 70;
     for (const p of M.squad) {
       if (p.base === undefined) p.base = s0 + (p.off || 0);
@@ -152,6 +152,14 @@ export class ManagerCareer extends Career {
     M.offers ??= []; M.log ??= []; M.bought ??= []; M.abroad ??= []; M.bids ??= {}; M.noTalk ??= {}; M.nextId ??= 1;
     if (!M.money) { const w = M.squad.reduce((a, p) => a + p.con.wage, 0); M.money = { bank: r2(valueOf(s0 + 2, 26) * 2.2), cap: Math.ceil(w * 1.2 + wageOf(s0 + 3, 26) * 1.5) }; }   // (room for one or two good signings)
     M.v = 2;
+    this.upgrade5();
+  }
+  // (5.0) the board's target for the season + the youth academy (older saves get them too)
+  upgrade5() {
+    const M = this.data.mgr;
+    if (!M.board) M.board = this.newTarget();
+    if (!M.academy) M.academy = { kids: [], report: [], nextReport: 0 };
+    if (!M.academy.report.length && !M.academy.kids.length) this.scoutReport();
   }
 
   startManager(clubId, difficulty = 'intermediate') {
@@ -272,7 +280,7 @@ export class ManagerCareer extends Career {
   // the week (more when they're very tired). Someone who plays every game settles at about 80% — a bit
   // slower; one game's rest and he's nearly fresh again.
   // (4.0) …and players who were promised games get unhappy when they don't play (resting a tired one is fine)
-  afterMatch(mine, theirs, mins = {}, started = null) {
+  afterMatch(mine, theirs, mins = {}, started = null, opp = null) {
     const M = this.M, S = M.stats; S.p++; S.gf += mine; S.ga += theirs;
     if (mine > theirs) S.w++; else if (mine < theirs) S.l++; else S.d++;
     const st = started || Object.keys(mins).filter((id) => mins[id] >= 90);
@@ -286,6 +294,9 @@ export class ManagerCareer extends Career {
       p.fit = clamp(Math.round(f + 7 + (100 - f) * 0.25), 30, 100);
     }
     this.windowTick();
+    this.academyTick();                                   // (5.0) the kids train, scouts report
+    if (opp) this.boardAfter(mine, theirs, opp);          // (5.0) what the board think
+    if (this.seasonOver && this.M.board && !this.M.board.review) this.seasonReview();
     this.save();
   }
   // QUICK SIM a whole match from the hub: your 11 (and how tired they are) decide how strong you are
@@ -297,13 +308,13 @@ export class ManagerCareer extends Career {
     else [hg, ag] = simulate(fx.home, fx.away, S);
     const perf = { goals: 0, assists: 0, rating: 0, skipped: true };
     const res = tie ? (tie.comp === 'elite' ? this.finishEliteMatch(hg, ag, perf, pens) : this.finishCupMatch(hg, ag, perf, pens)) : this.finishMatch(hg, ag, perf);
-    const mine = fx.isHome ? hg : ag, theirs = fx.isHome ? ag : hg;
+    const mine = fx.isHome ? hg : ag, theirs = fx.isHome ? ag : hg, opp = fx.home === D.club ? fx.away : fx.home;
     // (4.0) a quick sim makes 3 subs too: the 3 most tired starters come off for the bench players who need games
     const mins = Object.fromEntries(this.M.lineup.map((id) => [id, 90]));
     const tired = this.M.lineup.filter((id) => this.player(id).line !== 'GK').sort((a, b) => this.player(a).fit - this.player(b).fit).slice(0, 3);
     const need = this.benchIds.map((id) => this.player(id)).filter((p) => p.line !== 'GK').sort((a, b) => (b.noApp || 0) - (a.noApp || 0) || ROLES.indexOf(a.con.role) - ROLES.indexOf(b.con.role)).slice(0, tired.length);
     need.forEach((p, i) => { mins[tired[i]] = 68; mins[p.id] = 22; });
-    this.afterMatch(mine, theirs, mins, this.M.lineup.slice());
+    this.afterMatch(mine, theirs, mins, this.M.lineup.slice(), opp);
     return { ...res, hg, ag, fx, tie };
   }
   // (4.0) a new season: prize money, everyone a year older (young players improve, old ones slow down),
@@ -315,7 +326,7 @@ export class ManagerCareer extends Career {
     M.money.bank = r2(M.money.bank + prize);
     const left = [], youth = [];
     for (const p of M.squad) {
-      p.fit = 100; p.age++; p.base = clamp(p.base + growth(p.age), 40, 97); p.con.years--; p.apps = 0; p.starts = 0; p.noStart = 0;
+      p.fit = 100; p.age++; p.base = clamp(p.base + (p.pot ? Math.max(growth(p.age), Math.round((p.pot - p.base) * 0.3)) : growth(p.age)), 40, 97); p.con.years--; p.apps = 0; p.starts = 0; p.noStart = 0;
       if (p.con.years <= 0) left.push({ p, why: 'contract' });
       else if (p.age >= 36 || (p.age >= 34 && Math.random() < 0.4)) left.push({ p, why: 'retired' });
     }
@@ -333,10 +344,150 @@ export class ManagerCareer extends Career {
     M.money.cap = Math.ceil(Math.max(M.money.cap, this.wageBill * 1.08) * (r.promoted ? 1.2 : r.relegated ? 0.9 : 1.03));
     this.tidy();
     D.strengths[D.club] = clamp(Math.round(this.bestXI().reduce((a, id) => a + this.rating(this.player(id)), 0) / 11), 55, 95);
+    // (5.0) the academy: a year older; 19-year-olds must move up (or they leave)
+    const A = this.academyData;
+    for (const k of A.kids.slice()) {
+      k.age++;
+      if (k.age >= 19) { if (M.squad.length < MAX_SQUAD) { this.promoteKid(k.id); youth.push(k.name); } else { A.kids = A.kids.filter((x) => x.id !== k.id); this.log(`${k.name} left the academy (too old, no room in the squad)`); } }
+    }
+    this.scoutReport();
+    // (5.0) the board's new target (a trophy makes them happy)
+    const conf = M.board ? M.board.conf : 60;
+    const last = D.history[D.history.length - 1] || {};
+    M.board = this.newTarget(); M.board.conf = clamp(Math.round(55 + (conf - 55) * 0.5 + (last.wonCup || last.wonElite ? 15 : 0)), 20, 100);
+    M.jobOffers = null;
     M.seasonNote = { prize, left: left.map(({ p, why }) => `${p.name} (${why === 'retired' ? 'retired' : 'contract ended'})`), youth };
     this.windowTick();
     this.save();
     return { ...r, mgr: M.seasonNote };
+  }
+
+  // ================= (5.0) THE BOARD =================
+  // Every season the owners set a target from how good your squad is compared to the rest of the
+  // league. Results change their TRUST in you (a shock win is loved, a shock defeat isn't; derbies
+  // count more). Hit the target: bonus money. Fall a long way short (or their trust runs out): SACKED,
+  // and you pick a new job from the clubs that want you. Do really well and bigger clubs come calling.
+  newTarget() {
+    const D = this.data, div = this.div, ids = TEAMS.filter((t) => (D.divs[t.id] ?? t.div) === div).map((t) => t.id), n = ids.length;
+    const me = D.strengths[D.club] ?? 70, rank = 1 + ids.filter((id) => id !== D.club && (D.strengths[id] ?? 70) > me).length;
+    const [pos, text] = isTopDiv(div)
+      ? (rank === 1 ? [1, 'Win the league'] : rank <= 3 ? [3, 'Finish in the top 3'] : rank <= 6 ? [6, 'Finish in the top 6'] : rank <= 10 ? [10, 'Finish in the top half'] : rank <= 15 ? [15, 'Finish in the top 15'] : [n - UP_DOWN, 'Stay up (don\'t go down)'])
+      : (rank <= 4 ? [UP_DOWN, 'Get promoted'] : rank <= 9 ? [6, 'Finish in the top 6'] : rank <= 15 ? [12, 'Finish in the top 12'] : [16, 'Finish in the top 16']);
+    return { season: D.season, pos, text, conf: 60, warned: false, review: null };
+  }
+  boardAfter(mine, theirs, opp) {
+    const M = this.M, B = M.board, D = this.data; if (!B || M.sacked) return;
+    const me = D.strengths[D.club] ?? 70, them = D.strengths[opp] ?? 70, derby = isDerby(D.club, opp);
+    const exp = clamp(0.5 + (me - them) / 30, 0.1, 0.9), res = mine > theirs ? 1 : mine < theirs ? 0 : 0.5;
+    let d = (res - exp) * 12 * (derby ? 1.6 : 1);
+    if (D.week >= 6 && !this.seasonOver) { const pos = this.position(); d += pos <= B.pos ? 1.5 : pos > B.pos + 5 ? -2.5 : pos > B.pos + 2 ? -1 : 0; }
+    B.conf = clamp(Math.round((B.conf + d) * 10) / 10, 0, 100);
+    if (derby) this.log(`DERBY ${res === 1 ? 'WIN' : res === 0 ? 'DEFEAT' : 'DRAW'} v ${teamById(opp).name} (${mine}–${theirs})`);
+    if (B.conf < 30 && !B.warned) { B.warned = true; this.log('The board are worried about results'); }
+    if (B.conf >= 40) B.warned = false;
+    if (B.conf < 12 && D.week >= 8 && !this.seasonOver) this.sack('mid');
+  }
+  // the end of the league season: did you hit the target?
+  seasonReview() {
+    const M = this.M, B = M.board, D = this.data, pos = this.position(), s = D.strengths[D.club] ?? 70;
+    const relegated = this.movers().down.includes(D.club);
+    let verdict, bonus = 0;
+    if (pos <= B.pos && !relegated) { verdict = pos === 1 || pos <= B.pos - 3 ? 'great' : 'met'; bonus = r2(valueOf(s, 26) * (verdict === 'great' ? 1.2 : 0.7)); B.conf = clamp(B.conf + 20, 0, 100); }
+    else if (relegated || pos > B.pos + 4) verdict = 'sacked';
+    else { B.conf = clamp(B.conf - 20, 0, 100); verdict = B.conf < 15 ? 'sacked' : 'missed'; }
+    B.review = { season: D.season, pos, target: B.pos, text: B.text, verdict, bonus };
+    if (bonus) { M.money.bank = r2(M.money.bank + bonus); this.log(`The board are delighted: bonus ${fmtM(bonus)}`); }
+    if (verdict === 'great') M.jobOffers = this.jobOffers('up');
+    if (verdict === 'sacked' && !M.sacked) this.sack('end');
+  }
+  sack(when) {
+    const M = this.M, D = this.data, B = M.board, club = teamById(D.club);
+    const ord = (n) => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] || 'th');
+    M.sacked = { when, season: D.season, week: D.week, club: D.club,
+      reason: when === 'mid' ? 'Too many bad results. The board have lost faith in you.' : `You finished ${ord(this.position())}. The board wanted: ${B.text.toLowerCase()}.`,
+      offers: this.jobOffers('down') };
+    this.log(`SACKED by ${club.name}`);
+  }
+  // clubs that want you: smaller ones after a sacking, bigger ones after a great season (one from your country if possible)
+  jobOffers(kind) {
+    const D = this.data, me = D.strengths[D.club] ?? 70, here = countryOfDiv(this.div).name;
+    const all = TEAMS.filter((t) => t.id !== D.club).map((t) => ({ id: t.id, s: D.strengths[t.id] ?? t.strength, c: countryOfDiv(D.divs[t.id] ?? t.div).name }));
+    let pool = kind === 'up' ? all.filter((x) => x.s >= me + 2 && x.s <= me + 9) : all.filter((x) => x.s <= me - 2 && x.s >= me - 14);
+    if (pool.length < 3) pool = all.filter((x) => (kind === 'up' ? x.s > me : x.s < me)).sort((a, b) => Math.abs(a.s - me) - Math.abs(b.s - me)).slice(0, 8);
+    pool.sort(() => Math.random() - 0.5);
+    const out = [], home = pool.find((x) => x.c === here); if (home) out.push(home);
+    for (const x of pool) { if (out.length >= 3) break; if (!out.includes(x)) out.push(x); }
+    return out.sort((a, b) => b.s - a.s).map((x) => x.id);
+  }
+  takeJob(id) {
+    const M = this.M, ok = (M.sacked && M.sacked.offers.includes(id)) || (M.jobOffers && M.jobOffers.includes(id));
+    if (!ok) return false;
+    this.switchClub(id); M.sacked = null; M.jobOffers = null; this.save();
+    return true;
+  }
+  stayAtClub() { this.M.jobOffers = null; this.save(); }
+  // a new job: that club's squad, money, academy and board (your record and trophies come with you)
+  switchClub(id) {
+    const D = this.data, M = this.M, old = D.club;
+    (M.clubs = M.clubs || []).push({ club: old, from: M.joinedSeason || 1, to: D.season });
+    D.club = id; M.joinedSeason = D.season;
+    const sh = formationOf(teamById(id)), shape = SHAPES.includes(sh) ? sh : '433';
+    M.squad = buildSquad(id, shape);
+    M.tactics = { shape, mentality: 'balanced', press: 'normal', takers: { pen: null, fk: null, corner: null } };
+    M.lineup = this.bestXI(shape); M.bench = null; M.money = null; M.offers = []; M.bids = {}; M.noTalk = {}; M.academy = null; M.board = null; M.v = 1;
+    this.upgradeMgr();
+    this.log(`NEW JOB: you're the manager of ${teamById(id).name}`);
+  }
+
+  // ================= (5.0) THE YOUTH ACADEMY =================
+  // Your scouts find 15–16 year olds (a new report every 6 games). Sign the ones you like (small fee).
+  // They get better every week (faster the further they are from their POTENTIAL, and faster still if
+  // you make them a FOCUS player — 2 at a time). Move them up to the first team when they're ready.
+  // A rare WONDERKID can become a 90+.
+  get academyData() { const M = this.M; if (!M.academy) M.academy = { kids: [], report: [], nextReport: 0 }; return M.academy; }
+  makeKid() {
+    const M = this.M, D = this.data, seed = `${D.club}:kid:${M.nextId}:${D.season}:${D.week}`, h = hashS(seed);
+    const line = ['GK', 'DEF', 'DEF', 'MID', 'MID', 'MID', 'FWD', 'FWD'][h % 8];
+    const pos = { GK: ['GK'], DEF: ['CB', 'LB', 'RB', 'CB'], MID: ['CM', 'CDM', 'CAM', 'CM'], FWD: ['ST', 'LW', 'RW', 'ST'] }[line][(h >>> 4) % (line === 'GK' ? 1 : 4)];
+    const age = 15 + ((h >>> 7) % 2), wonder = Math.random() < 0.12;
+    const pot = wonder ? 88 + Math.floor(Math.random() * 9) : 64 + Math.floor(Math.random() * 22);
+    const rating = clamp(Math.round(pot - 26 - Math.random() * 8 + (age - 15) * 3), 40, 66);
+    const used = new Set([...M.squad, ...this.academyData.kids].map((q) => q.name.split(' ').pop()));
+    return { id: 'k' + M.nextId++, name: nameFor(D.club, seed, used), line, pos, age, rating, pot, focus: false,
+      cost: r2(0.02 + Math.max(0, pot - 60) * 0.006 * (wonder ? 1.5 : 1)), est: [pot - 3 - (h % 3), pot + 2 + ((h >>> 3) % 3)] };
+  }
+  scoutReport() { const A = this.academyData; A.report = [this.makeKid(), this.makeKid(), this.makeKid()]; A.nextReport = 6; }
+  academyTick() {
+    const A = this.academyData;
+    for (const k of A.kids) {
+      const ageF = k.age <= 15 ? 1.2 : k.age === 16 ? 1.1 : k.age === 17 ? 1.0 : 0.9;
+      k.rating = Math.min(k.pot, k.rating + Math.max(0.05, (k.pot - k.rating) * 0.012 * ageF * (k.focus ? 1.7 : 1) + (Math.random() - 0.5) * 0.08));
+    }
+    if (--A.nextReport <= 0) { this.scoutReport(); this.log('New scout report: 3 young players to look at'); }
+  }
+  signKid(id) {
+    const M = this.M, A = this.academyData, k = A.report.find((x) => x.id === id); if (!k) return { msg: 'He has gone.' };
+    if (A.kids.length >= 8) return { msg: 'Your academy is full (8). Release or move up a player first.' };
+    if (k.cost > M.money.bank + 1e-6) return { msg: `You need ${fmtM(k.cost)}.` };
+    M.money.bank = r2(M.money.bank - k.cost); A.report = A.report.filter((x) => x.id !== id); A.kids.push(k);
+    this.log(`Academy: signed ${k.name} (${k.age}, ${k.pos})`); this.save();
+    return { ok: true, msg: `${k.name} joins your academy!` };
+  }
+  focusKid(id) {
+    const A = this.academyData, k = A.kids.find((x) => x.id === id); if (!k) return { msg: '' };
+    if (!k.focus && A.kids.filter((x) => x.focus).length >= 2) return { msg: 'Only 2 focus players at a time.' };
+    k.focus = !k.focus; this.save(); return { ok: true };
+  }
+  releaseKid(id) { const A = this.academyData; A.kids = A.kids.filter((x) => x.id !== id); A.report = A.report.filter((x) => x.id !== id); this.save(); }
+  promoteKid(id) {
+    const M = this.M, A = this.academyData, k = A.kids.find((x) => x.id === id); if (!k) return { msg: '' };
+    if (M.squad.length >= MAX_SQUAD) return { msg: `Your squad is full (${MAX_SQUAD}).` };
+    const r = Math.round(k.rating);
+    const p = { id: 'y' + M.nextId++, name: k.name, line: k.line, pos: k.pos, num: this.freeNum(), base: r, age: k.age, pot: k.pot, fit: 100, happy: 85,
+      apps: 0, starts: 0, noStart: 0, listed: false, joined: this.data.season, con: { years: 3, wage: Math.max(0.5, Math.round(wageOf(r, k.age) * 0.7 * 2) / 2), role: 'backup', clause: 0 } };
+    M.squad.push(p); A.kids = A.kids.filter((x) => x.id !== id); this.tidy();
+    this.log(`${k.name} (${k.age}) moves up to the first team`); this.save();
+    return { ok: true, msg: `${k.name} is in your first-team squad!` };
   }
 
   // ================= (4.0) CONTRACTS, MONEY AND TRANSFERS =================

@@ -139,6 +139,49 @@ export function stadiumStars(t) { const top = isTopDiv(t.div); return STARS[top 
 
 export const teamById = (id) => TEAMS.find((t) => t.id === id);
 
+// ---------- (5.0) DERBIES: every club has a rival ----------
+// Clubs from the same city are rivals (Manchester Red v Manchester Blue, the two Mersey clubs, the
+// London clubs, Madrid, Seville…). A club with no neighbour gets the club nearest to it in strength in
+// its league. A DERBY = either club is the other's rival.
+const RIVAL_FIX = { nlon: 'lhot', lhot: 'nlon', wlon: 'slon', slon: 'wlon', mred: 'mblue', mblue: 'mred', mersa: 'meru', meru: 'mersa' };
+const cityOf = (t) => (t.city || t.name.replace(/^(North|South|East|West|Queens)\s+/i, '').split(' ')[0]).toLowerCase();
+const RIVALS = {};
+for (const t of TEAMS) {
+  if (RIVAL_FIX[t.id]) { RIVALS[t.id] = RIVAL_FIX[t.id]; continue; }
+  const ctry = COUNTRIES.find((c) => c.divs.includes(t.div));
+  const same = TEAMS.filter((o) => o.id !== t.id && cityOf(o) === cityOf(t) && ctry && ctry.divs.includes(o.div));
+  const pool = same.length ? same : TEAMS.filter((o) => o.id !== t.id && o.div === t.div);
+  RIVALS[t.id] = pool.sort((a, b) => Math.abs(a.strength - t.strength) - Math.abs(b.strength - t.strength) || a.id.localeCompare(b.id))[0].id;
+}
+export const rivalOf = (id) => RIVALS[id] || null;
+export const isDerby = (a, b) => !!a && !!b && (RIVALS[a] === b || RIVALS[b] === a);
+
+// ---------- (5.0) MAKE YOUR OWN CLUB ----------
+// Your club takes the place of a club you pick (in any league): your name, short name, colours,
+// badge shape + symbol and kit pattern, in every mode. All designs are drawn by the game — no real logos.
+export const MY_SYMBOLS = ['star', 'comet', 'bolt', 'compass', 'key', 'gem', 'arrows', 'chevrons', 'sunburst', 'anchor', 'horseshoe', 'laurel', 'gear', 'ball',
+  'flame', 'mountain', 'bridge', 'torch', 'wing', 'leaf', 'crown', 'tower', 'castle', 'wave', 'ship', 'tree', 'grapes'];
+export const MY_SHAPES = ['classic', 'heater', 'arch', 'round'];
+export const MY_KITS = ['plain', 'stripes', 'hoops', 'halves', 'sash', 'band', 'sleeves', 'pin', 'yoke'];
+export const MY_COLOURS = ['#d01c2a', '#7f1d1d', '#f97316', '#facc15', '#16a34a', '#14532d', '#38bdf8', '#1d4ed8', '#1e1b4b', '#7e22ce', '#111111', '#ffffff'];
+const ORIGINAL = new Map();
+let myBase = null;
+export const myClubId = () => myBase;
+export const originalTeam = (id) => ORIGINAL.get(id) || teamById(id);   // (the club before it became yours)
+export function applyMyClub(cfg) {
+  // put the old club back first
+  if (myBase && ORIGINAL.has(myBase)) { const t = teamById(myBase); for (const k of Object.keys(t)) if (!(k in ORIGINAL.get(myBase))) delete t[k]; Object.assign(t, ORIGINAL.get(myBase)); forgetBadge(myBase); }
+  myBase = null;
+  if (!cfg || !cfg.base) return null;
+  const t = teamById(cfg.base); if (!t) return null;
+  if (!ORIGINAL.has(t.id)) ORIGINAL.set(t.id, { ...t });
+  const away = [cfg.c1, cfg.c2].includes('#ffffff') ? '#111111' : '#ffffff';
+  Object.assign(t, { name: cfg.name, short: cfg.short, c1: cfg.c1, c2: cfg.c2, alt: cfg.alt || away, shape: cfg.shape === 'round' ? 'round' : 'shield',
+    variant: cfg.shape === 'round' ? null : cfg.shape, mySym: cfg.sym, kit: cfg.kit, stripes: cfg.kit === 'stripes', mine: true, ground: `${cfg.name.split(' ')[0]} Park` });
+  myBase = t.id; forgetBadge(t.id);
+  return t;
+}
+
 // Colour distance, used to pick an away kit when two kits clash
 function rgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
 function dist(a, b) { const x = rgb(a), y = rgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); }
@@ -171,6 +214,7 @@ export function homeKit(home) {
 
 // ---------- original badge drawing ----------
 const cache = new Map();
+function forgetBadge(id) { for (const k of [...cache.keys()]) if (k.startsWith(id) && /^\d+$/.test(k.slice(id.length))) cache.delete(k); }
 export function badgeCanvas(team, size = 128) {
   const key = team.id + size;
   if (cache.has(key)) return cache.get(key);
@@ -368,7 +412,7 @@ export function drawBadge(g, team, x, y, s) {
     g.fillStyle = '#facc15'; for (const cx of [54, 74]) { starPath(g, cx, 10, 7); g.fill(); }
   }
   // ---- outline shape
-  const variant = round ? 'round' : ['classic', 'heater', 'arch'][h % 3];
+  const variant = round ? 'round' : team.variant || ['classic', 'heater', 'arch'][h % 3];   // (5.0: your own club picks its shape)
   const path = () => {
     g.beginPath();
     if (variant === 'round') { g.arc(64, 72, 52, 0, Math.PI * 2); return; }
@@ -396,7 +440,7 @@ export function drawBadge(g, team, x, y, s) {
     arcText(g, topWord, 64, 72, 43.5, 13, true, Math.PI * 0.86);
     arcText(g, botWord, 64, 72, 43.5, 12, false, Math.PI * 0.7);
     g.font = '900 9px Arial, sans-serif'; g.fillText(yl, 23, 73); g.fillText(yr, 105, 73);
-    g.save(); g.translate(64, 72); g.scale(0.82, 0.82); drawSymbol(g, SYMBOL[team.id] || team.sym, ink, body); g.restore();
+    g.save(); g.translate(64, 72); g.scale(0.82, 0.82); drawSymbol(g, team.mySym || SYMBOL[team.id] || team.sym, ink, body); g.restore();
   } else {
     // name panel at the top
     g.fillStyle = panel; g.fillRect(0, 0, 128, 56);
@@ -415,7 +459,7 @@ export function drawBadge(g, team, x, y, s) {
     g.fillStyle = ink; g.font = '900 10px Arial, sans-serif';
     if (variant === 'heater') { g.fillText(yl, 33, 67); g.fillText(yr, 95, 67); } else { g.fillText(yl, 31, 84); g.fillText(yr, 97, 84); }
     starPath(g, 64, 114, 4.5); g.fill();
-    g.save(); g.translate(64, 86); g.scale(0.74, 0.74); drawSymbol(g, SYMBOL[team.id] || team.sym, ink, body); g.restore();
+    g.save(); g.translate(64, 86); g.scale(0.74, 0.74); drawSymbol(g, team.mySym || SYMBOL[team.id] || team.sym, ink, body); g.restore();
   }
   // a little shine
   const sh = g.createLinearGradient(20, 20, 90, 100); sh.addColorStop(0, 'rgba(255,255,255,0.16)'); sh.addColorStop(0.45, 'rgba(255,255,255,0)');

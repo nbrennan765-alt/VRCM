@@ -25,7 +25,7 @@ import { Ratings } from './rating.js';
 import { sendReport, sendPending } from './reportnet.js';   // (1.0) reports reach the helper dashboard
 import { VERSION } from './news.js';
 import { Gloves } from './gloves.js';
-import { checkName } from './names.js';
+import { checkName, checkClubName, checkShort } from './names.js';
 import { billing, initBilling, buyCoins } from './billing.js';
 import { START_COINS, SHOP_BOOTS, SHOP_BALLS, SHOP_HATS, SHOP_GLOVES, gloveById, BUNDLES, PAYMENTS_ON, localCurrency, bootDesignById, exclusiveOK } from './shop.js';
 import { OWNER_ID, checkOwnerCode, canGetLimited, indexFromId, claimPlayerId } from './ids.js';
@@ -51,7 +51,8 @@ import { Match, DIFFICULTY, levelStrength, teamStyle } from './match.js';
 import { ManagerCareer, slotPenalty, MENTALITY, PRESSING, SHAPES, TALKS, talkSet, talkResult, talkReaction, applyTactics, MAX_SUBS,
   ROLES, ROLE_NAME, CLAUSES, fmtM, fmtW, valueOf, MAX_SQUAD, MIN_SQUAD } from './manager.js';   // (4.0) MANAGER CAREER
 import { Career, positionById, overall, POSITIONS, UP_DOWN, simulateCup, squadOf, TIER_STARS, TIER_INFO, groundPoints, ELITE, AWARD_INFO, awardsOn } from './career.js';
-import { TEAMS, teamById, homeKit, awayKit, venueTier, badgeCanvas, stadiumStars, DIV_IDS, COUNTRIES, countryOfDiv, isTopDiv, divById } from './teams.js';
+import { TEAMS, teamById, homeKit, awayKit, venueTier, badgeCanvas, stadiumStars, DIV_IDS, COUNTRIES, countryOfDiv, isTopDiv, divById,
+  isDerby, rivalOf, applyMyClub, myClubId, originalTeam, MY_SYMBOLS, MY_SHAPES, MY_KITS, MY_COLOURS } from './teams.js';
 import { Voice } from './voice.js';
 import { Flares } from './flares.js';
 import { rollInjury, matchCost, speedScale, sprintScale, contactChance, muscleChance, AI_HURT, SESSIONS, daysText } from './injuries.js';
@@ -346,6 +347,11 @@ applyPrefs();
 const SNAPS = ['smooth', 'fast', 30, 45, 60, 90];   // (smooth speeds are set in applyPrefs)
 // (4.0) two saves: your PLAYER career and your MANAGER career. `career` is the one being played right now
 // (most of the game — fixtures, tables, cups, news, matches — works the same for both).
+// (5.0) YOUR OWN CLUB (it takes the place of the club you picked, in every mode)
+const MYCLUB_KEY = 'vrcm.myclub.v1';
+let myClub = null;
+try { myClub = JSON.parse(localStorage.getItem(MYCLUB_KEY)) || null; } catch (e) { myClub = null; }
+if (myClub) applyMyClub(myClub);
 const playerCareer = new Career(), mgrCareer = new ManagerCareer();
 let career = playerCareer;
 function useMgr(on) {
@@ -366,6 +372,8 @@ const menu = new Menu(scene, {
     career: career.exists ? careerSummary() : null,
     mgr: G.mgrMode ? mgrView() : null,   // (4.0)
     hasMgr: mgrCareer.exists ? { club: mgrCareer.club, season: mgrCareer.data.season } : null,
+    myClub: myClub ? { ...myClub, baseName: originalTeam(myClub.base).name } : null,   // (5.0)
+    myOpts: { symbols: MY_SYMBOLS, shapes: MY_SHAPES, kits: MY_KITS, colours: MY_COLOURS },
     rating: ratings.view(),   // (1.0)
     fulltime: G.fulltime,
     inVR: G.mode === 'vr',
@@ -521,8 +529,8 @@ const menu = new Menu(scene, {
   openManager: () => { useMgr(true); menu.go(mgrCareer.exists ? 'mgr' : 'mgrLevel'); },
   mgrStart: (clubId) => { mgrCareer.startManager(clubId, G.newLevel || 'intermediate'); useMgr(true); G.mgrTalk = null; menu.go('mgr'); },
   mgrReset: () => { mgrCareer.reset(); menu.go('mgrLevel'); },
-  mgrPlay: () => { if (online.active || online.phase === 'searching') online.leave(true); useMgr(true); G.mgrTalk = { pre: null, ht: null }; startLockerRoom(); },
-  mgrSimAll: () => mgrSimAll(),
+  mgrPlay: () => { if (mgrCareer.M && mgrCareer.M.sacked) { menu.go('mgrSacked'); return; } if (online.active || online.phase === 'searching') online.leave(true); useMgr(true); G.mgrTalk = { pre: null, ht: null }; startLockerRoom(); },
+  mgrSimAll: () => { if (mgrCareer.M && mgrCareer.M.sacked) { menu.go('mgrSacked'); return; } mgrSimAll(); },
   mgrSwap: (slot, id) => { if (mgrLive()) return; mgrCareer.setSlot(slot, id); },
   mgrAuto: () => { if (!mgrLive()) mgrCareer.autoPick(); },
   mgrShape: (sh) => mgrShape(sh),
@@ -533,7 +541,7 @@ const menu = new Menu(scene, {
   mgrUnsub: (off) => { const m = mgrLive(); if (m) m.mgrUnsub(off); },
   mgrGo: () => { menu.close(); leaveRoom(); },
   mgrSimRest: () => mgrSimRest(),
-  mgrNewSeason: () => { G.seasonEnd = mgrCareer.newSeason(); menu.draw(); },
+  mgrNewSeason: () => { if (mgrCareer.M && mgrCareer.M.sacked) { menu.go('mgrSacked'); return; } G.seasonEnd = mgrCareer.newSeason(); menu.draw(); },
   // (4.0) SQUAD, CONTRACTS AND TRANSFERS
   mgrBench: (i, id) => { if (!mgrLive()) mgrCareer.setBench(i, id); },
   mgrList: (id) => mgrCareer.toggleList(id),
@@ -548,6 +556,19 @@ const menu = new Menu(scene, {
   mgrLeaveOffice: () => leaveOffice(),
   mgrAccept: (oid) => { const r = mgrCareer.acceptOffer(oid); flash(r.msg, r.ok ? '#86efac' : '#fca5a5', 4); return r; },
   mgrReject: (oid) => mgrCareer.rejectOffer(oid),
+  // (5.0) THE BOARD + NEW JOBS + THE ACADEMY
+  mgrTakeJob: (id) => { if (G.match || G.halfMatch) return false; const ok = mgrCareer.takeJob(id); if (ok) { flash(`NEW JOB! You're the manager of ${mgrCareer.club.name}`, '#86efac', 5); sound.roar?.(); } return ok; },
+  mgrStay: () => mgrCareer.stayAtClub(),
+  mgrSignKid: (id) => { const r = mgrCareer.signKid(id); flash(r.msg, r.ok ? '#86efac' : '#fca5a5', 3); return r; },
+  mgrFocusKid: (id) => { const r = mgrCareer.focusKid(id); if (r.msg) flash(r.msg, '#fca5a5', 3); return r; },
+  mgrReleaseKid: (id) => mgrCareer.releaseKid(id),
+  mgrPromoteKid: (id) => { const r = mgrCareer.promoteKid(id); flash(r.msg, r.ok ? '#86efac' : '#fca5a5', 3); return r; },
+  // (5.0) YOUR OWN CLUB
+  myClubCheck: (name) => checkClubName(name),
+  myShortCheck: (sh) => checkShort(sh),
+  myClubBase: (id) => originalTeam(id),
+  saveMyClub: (cfg) => saveMyClub(cfg),
+  removeMyClub: () => { myClub = null; try { localStorage.removeItem(MYCLUB_KEY); } catch (e) { /* ignore */ } applyMyClub(null); flash('Your club is gone — the old club is back', '#fde047', 3); },
   pickPos: (id) => { G.newPos = id; },
   startCareer: (clubId) => { career.start(G.newPos || 'ST', clubId, G.newLevel || 'intermediate'); menu.go('hub'); },
   pickLevel: (lv) => { G.newLevel = lv; },
@@ -1352,6 +1373,8 @@ function frame(dt, cam = camera, draw = true) {
   hud.mesh.visible = G.mode !== 'menu' && v.y > -0.5 && !menu.isOpen && !G.cinema;
   world.update(dt);
   flares.update(dt);
+  // (5.0) derby day: the fans keep the flares going all match
+  if (G.match && G.match.derby && !G.match.finished && !G.match.htBreak && (G.derbyFlareT -= dt) <= 0) { flares.burst(Math.random() < 0.5 ? 1 : -1, world.flare, 3, 7); G.derbyFlareT = 22 + Math.random() * 20; }
   for (const t of world.targets) { // hit targets pulse
     if (t.flash > 0) { t.flash -= dt; t.mesh.scale.setScalar(1 + 0.35 * Math.abs(Math.sin(t.flash * 10))); }
     else t.mesh.scale.setScalar(1);
@@ -1413,10 +1436,12 @@ function careerSummary() {
     const r = L.results[w] && L.results[w].find((x) => x.h === gm[0] && x.a === gm[1]);
     let result = null;
     if (r) { const mine = isHome ? r.hg : r.ag, theirs = isHome ? r.ag : r.hg; result = { mine, theirs, outcome: mine > theirs ? 'W' : mine < theirs ? 'L' : 'D' }; }
-    return { isHome, opponent: teamById(isHome ? gm[1] : gm[0]), result };
+    const oid = isHome ? gm[1] : gm[0];
+    return { isHome, opponent: teamById(oid), result, derby: isDerby(D.club, oid) };   // (5.0: derbies are marked)
   });
   const movers = career.movers();
-  return { club, clubName: club.name, season: D.season, week: D.week, position: pos, row: table[pos - 1], table, next, fixtures,
+  const tieNow = career.specialTie(), nxtOpp = (tieNow || next) && (tieNow || next).opponent;
+  return { club, clubName: club.name, season: D.season, week: D.week, position: pos, row: table[pos - 1], table, next, fixtures, nextDerby: !!nxtOpp && isDerby(D.club, nxtOpp.id), rival: teamById(rivalOf(D.club)),
     div: career.div, divName: career.divName, tables: Object.fromEntries(DIV_IDS.map((d) => [d, career.sortedTable(d)])), upDown: UP_DOWN,
     country: career.country, cupName: career.cupName, cupFinal: finalGround(career.cupCountry),
     goingUp: movers.up.includes(D.club), goingDown: movers.down.includes(D.club), last: D.history[D.history.length - 1] || null,
@@ -1471,7 +1496,7 @@ function bigGame() {
   if (!fx) return null;
   const opp = fx.opponent, club = career.club, D = career.data;
   if (cupTie) return { kind: 'cup', label: cupTie.final ? `${cupTie.compName} final` : cupTie.comp === 'elite' ? `${cupTie.compName} · ${cupTie.round}` : `${cupTie.compName} tie` };
-  if (cityOf(opp) === cityOf(club)) return { kind: 'derby', label: 'Derby day' };
+  if (isDerby(club.id, opp.id) || cityOf(opp) === cityOf(club)) return { kind: 'derby', label: 'Derby day' };   // (5.0: every club has a rival)
   const T = career.sortedTable(), pos = (id) => T.findIndex((r) => r.team.id === id) + 1;
   if (D.week >= 4 && pos(opp.id) <= 2 && pos(club.id) <= 2) return { kind: 'title', label: 'Title decider' };
   if ((D.week >= 4 && pos(opp.id) <= 4) || (D.strengths[opp.id] || 0) >= 80) return { kind: 'top', label: `Big game v ${opp.name}` };
@@ -2190,6 +2215,12 @@ function beginMatch(keepWorld = false) {
   G.match.venue = { team: homeTeam, tier: career.groundTier(homeTeam.id), away: awayTeam, awayEnd: fx.isHome ? 1 : -1 };   // (to come back after half-time)
   G.match.cup = cupTie && cupTie.knockout ? cupTie.round : null;   // knockout: a draw goes to penalties (Elite Cup group games can be draws)
   G.match.comp = cupTie ? cupTie.comp : null; G.match.compName = cupTie ? cupTie.compName : null;
+  // (5.0) DERBY DAY: louder, flares all match, harder tackles and a bit of nerves (more mistakes)
+  if (isDerby(club.id, opp.id)) {
+    const m = G.match; m.derby = true; G.derbyFlareT = 8;
+    for (const t of [0, 1]) m.style[t] = { ...m.style[t], tackleMul: (m.style[t].tackleMul || 1) * 1.12, errMul: (m.style[t].errMul || 1) * 1.06 };
+    if (m.baseStyle0) m.baseStyle0 = { ...m.baseStyle0, tackleMul: (m.baseStyle0.tackleMul || 1) * 1.12, errMul: (m.baseStyle0.errMul || 1) * 1.06 };
+  }
   if (G.mgrMode) {   // (4.0) MANAGER CAREER: you watch from your technical area (our AI manager isn't there: that's you)
     const m = G.match, T = career.M.tactics;
     m.baseStyle0 = { ...m.style[0] }; m.startMids = career.M.lineup.slice(); m.startShape = T.shape; m.startBench = career.benchIds.slice();
@@ -2201,12 +2232,13 @@ function beginMatch(keepWorld = false) {
   } else
   // you start in your position (in your own half for kick-off)
   userToKickoff(0);
-  // pre-match atmosphere: flares at both ends
-  setTimeout(() => { if (G.match) { flares.burst(1, world.flare, 6, 8); flares.burst(-1, world.flare, 6, 8); } }, 600);
+  // pre-match atmosphere: flares at both ends (a derby: lots more)
+  setTimeout(() => { if (G.match) { const n = G.match.derby ? 12 : 6; flares.burst(1, world.flare, n, 10); flares.burst(-1, world.flare, n, 10); } }, 600);
   loco.stop(); loco.ballSprint = CONFIG.move.ballSprintSeconds;
   G.fulltime = null;
   menu.close();
-  sound.crowd(1);
+  sound.crowd(G.match.derby ? 1.4 : 1);
+  if (G.match.derby) setTimeout(() => { if (G.match) { flash(`DERBY DAY! v ${opp.name} · the fans are going wild`, '#f97316', 5); commentary.say('derby', 3); } }, 2500);
   { const os = teamStyle({ style: opp.style, trait: opp.trait, id: opp.id });
     if (G.mgrMode) flash(`${fx.isHome ? 'Home' : 'Away'} v ${opp.name} · they play: ${os.styleName} · hold Y (menu) for subs + tactics`, '#fde047', 6); else
     flash(fit < 70 ? `Fitness ${fit}%: you're tired · slower, a shorter sprint and more injuries` : `${fx.isHome ? 'Home' : 'Away'} v ${opp.name} · they play: ${os.styleName}${os.traitName ? ' · ' + os.traitName : ''}`, fit < 70 ? '#fdba74' : '#fde047', 5); }
@@ -2486,6 +2518,20 @@ function skipInjured() {
   if (menu.isOpen) menu.go('fulltime'); else openMenu('fulltime');
 }
 
+// ---------- (5.0) YOUR OWN CLUB ----------
+function saveMyClub(cfg) {
+  const n = checkClubName(cfg.name); if (!n.ok) return n;
+  const sh = checkShort(cfg.short); if (!sh.ok) return sh;
+  if (!teamById(cfg.base)) return { ok: false, reason: 'Pick which club yours replaces' };
+  if (cfg.c1 === cfg.c2) return { ok: false, reason: 'Pick two different colours' };
+  myClub = { base: cfg.base, name: n.name, short: sh.short, c1: cfg.c1, c2: cfg.c2, shape: MY_SHAPES.includes(cfg.shape) ? cfg.shape : 'classic',
+    sym: MY_SYMBOLS.includes(cfg.sym) ? cfg.sym : 'star', kit: MY_KITS.includes(cfg.kit) ? cfg.kit : 'plain' };
+  try { localStorage.setItem(MYCLUB_KEY, JSON.stringify(myClub)); } catch (e) { /* storage unavailable */ }
+  applyMyClub(myClub);
+  flash(`${myClub.name} is ready! Pick it in Career or Manager`, '#86efac', 4);
+  return { ok: true };
+}
+
 // ---------- (4.0) MANAGER CAREER ----------
 const mgrLive = () => { const m = G.match || G.halfMatch; return m && m.mgr ? m : null; };
 const surOf = (n) => (n ? n.split(' ').slice(1).join(' ') || n : '');
@@ -2527,7 +2573,14 @@ function mgrView() {
     window: { open: !!Wn.open, name: Wn.name, left: Wn.left || 0 },
     offers: M.offers.map((o) => { const p = C.player(o.pid); return p ? { id: o.id, pid: o.pid, name: p.name, pos: p.pos, rating: C.rating(p), club: teamById(o.club), fee: o.fee, value: valueOf(C.rating(p), p.age) } : null; }).filter(Boolean),
     log: M.log.slice(0, 8).map((l) => l.txt), lastClause: M.lastClause || null, note: M.seasonNote || null,
-    talk2: G.office ? officeView() : null };
+    talk2: G.office ? officeView() : null,
+    // (5.0) the board, new jobs, the academy
+    board: M.board ? { text: M.board.text, pos: M.board.pos, conf: Math.round(M.board.conf), review: M.board.review } : null,
+    sacked: M.sacked ? { reason: M.sacked.reason, when: M.sacked.when, offers: M.sacked.offers.map(teamById).filter(Boolean).map((t) => ({ t, s: D.strengths[t.id] ?? t.strength, div: divById(D.divs[t.id] ?? t.div).name })) } : null,
+    jobOffers: M.jobOffers ? M.jobOffers.map(teamById).filter(Boolean).map((t) => ({ t, s: D.strengths[t.id] ?? t.strength, div: divById(D.divs[t.id] ?? t.div).name })) : null,
+    academy: (() => { const A = C.academyData; const kid = (k) => ({ ...k, r: Math.round(k.rating), stars: k.pot >= 88 ? 5 : k.pot >= 80 ? 4 : k.pot >= 72 ? 3 : 2 });
+      return { kids: A.kids.map(kid), report: A.report.map(kid), next: A.nextReport, full: A.kids.length >= 8, focus: A.kids.filter((k) => k.focus).length }; })(),
+    clubsManaged: (M.clubs || []).length + 1 };
 }
 // tactics on the pitch: the club's own way of playing + your mentality and pressing (+ the team-talk mood)
 function mgrStyle(m) {
@@ -2612,7 +2665,8 @@ function endManagerMatch() {
   for (const id of m.startMids || []) mins[id] = end;
   for (const x of m.subs) if (x.team === 0 && x.onMid) { mins[x.offMid] = Math.min(mins[x.offMid] ?? end, x.minute); mins[x.onMid] = Math.max(1, end - x.minute); }
   const nOff = C.M.offers.length, gone = C.M.lastClause;
-  C.afterMatch(mine, theirs, mins, (m.startMids || []).slice());
+  C.afterMatch(mine, theirs, mins, (m.startMids || []).slice(), fx.home === C.data.club ? fx.away : fx.home);
+  if (C.M.sacked) flash(`You've been SACKED by ${teamById(C.M.sacked.club).name}!`, '#fca5a5', 7);
   if (C.M.lastClause && C.M.lastClause !== gone) flash(`${C.M.lastClause.name} has gone: ${C.M.lastClause.club} paid his release clause (${fmtM(C.M.lastClause.fee)})`, '#fca5a5', 6);
   else if (C.M.offers.length > nOff) flash(`New transfer offer${C.M.offers.length - nOff > 1 ? 's' : ''} for your players · check Offers`, '#fde047', 5);
   if (m.startShape && m.startShape !== C.M.tactics.shape) C.setShape(C.M.tactics.shape);   // (the line-up fits the new shape next time)

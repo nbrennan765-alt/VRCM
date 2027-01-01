@@ -10,6 +10,7 @@ const pick = (a) => a[(Math.random() * a.length) | 0];
 
 // {you} = your name · {us} / {them} = the clubs · {score} = "2–1" · {ground} = the stadium
 const LINES = {
+  derby: ['It\'s derby day! {us} against {them}, and this crowd is bouncing!', 'A derby! Bragging rights on the line between {us} and {them}!', 'Listen to this noise. It\'s {us} against {them}, and nobody wants to lose this one!'],   // (5.0)
   kickoff: ['And we\'re under way! {us} against {them}.', 'The referee blows, and we\'re off!', 'Here we go! {us} take on {them}.', 'Kick-off! A big game for {you} today.'],
   secondHalf: ['The second half is under way.', 'We\'re back for the second half. {score}.', 'Off we go again. Forty-five minutes to play.'],
   goalYou: ['GOAL! {you} scores! What a finish!', 'GOAL! It\'s {you}! Absolutely brilliant!', 'He\'s done it! {you} with a superb goal!', 'GOAL! {you} buries it! The fans are on their feet!', 'What a strike from {you}! GOAL!'],

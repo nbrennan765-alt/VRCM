@@ -55,6 +55,23 @@ export function checkName(input) {
   return { ok: true, name };
 }
 
+// (5.0) YOUR OWN CLUB's name (and its 3-letter short name)
+export function checkClubName(input) {
+  const name = String(input || '').replace(/\s+/g, ' ').trim();
+  if (name.length < 3) return { ok: false, reason: 'Club name needs at least 3 characters' };
+  if (name.length > 22) return { ok: false, reason: 'Club name can be 22 characters at most' };
+  if (!/^[A-Za-z0-9 .-]+$/.test(name)) return { ok: false, reason: 'Only letters, numbers, space . -' };
+  if (!/[A-Za-z]/.test(name)) return { ok: false, reason: 'Club name needs at least one letter' };
+  if (blocked(name) || name.split(' ').some((w) => blocked(w))) return { ok: false, reason: 'That name isn\'t allowed. Try another one' };
+  return { ok: true, name };
+}
+export function checkShort(input) {
+  const s = String(input || '').toUpperCase().replace(/[^A-Z]/g, '');
+  if (s.length !== 3) return { ok: false, reason: 'Short name = 3 letters' };
+  if (blocked(s)) return { ok: false, reason: 'That isn\'t allowed' };
+  return { ok: true, short: s };
+}
+
 // (0.8) gift messages: every word is checked (not the letters joined together,
 // so "hit the post" isn't caught by accident)
 export function checkMessage(input) {

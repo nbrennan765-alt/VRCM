@@ -2,11 +2,21 @@
 // news.js — the version number and "What's new" for players.
 // Add the newest update at the TOP. Plain words, no code.
 // ============================================================
-export const VERSION = '4.0';
+export const VERSION = '5.0';
 
 const AWARDS_AT = Date.UTC(2026, 11, 23, 13, 0, 0);   // (awards night switches on at 1 pm Irish / UK time, 23 Dec 2026)
 
 export const NEWS = [
+  {
+    title: 'Version 5.0',
+    items: [
+      'THE BOARD (Manager Career): every season the owners give you a target (win the league, top 6, stay up…) · results change how much they trust you · hit the target for bonus money',
+      'SACKED! If the board lose faith in you (or you miss the target by a long way) you\'re sacked · pick a new job from the clubs that want you · after a brilliant season, bigger clubs offer you a job too',
+      'YOUTH ACADEMY (Manager Career): your scouts find 15–16 year olds every 6 games · sign them, watch them get better every week · make 2 of them focus players to grow faster · move them up to your first team · find a rare WONDERKID who can become a 90+',
+      'MAKE YOUR OWN CLUB: your own club name, short name, 2 colours, badge shape, badge symbol and kit · it takes the place of a club you pick, in any league · play it in Career and Manager Career',
+      'DERBY DAYS: every club has a rival (the same city, or the closest club in its league) · derbies are louder, with flares all match and harder tackles · marked on your fixtures · in Manager Career a derby win (or defeat) counts extra with the board',
+    ],
+  },
   {
     title: 'Version 4.0',
     items: [
